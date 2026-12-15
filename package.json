@@ -70,7 +70,15 @@
       "types": "./dist/src/actors/beanVendor/three.d.ts",
       "default": "./dist/src/actors/beanVendor/three.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./figure": {
+      "types": "./dist/src/figure/three.d.ts",
+      "default": "./dist/src/figure/three.js"
+    },
+    "./model": {
+      "types": "./dist/src/model/index.d.ts",
+      "default": "./dist/src/model/index.js"
+    }
   },
   "files": [
     "dist",

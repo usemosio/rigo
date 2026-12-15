@@ -1,4 +1,36 @@
-# Evidence report · Mosio Character prototype (15 Dec 2026)
+# Evidence report · Rigo by Mosio
+
+Two parts. The first covers M5–M9 (branch `dev/m5-m9`, local only). The second is the earlier M0–M4 report
+(baseline b675cf4), kept unchanged because its gates still hold for the evaluator.
+
+All numbers were measured on 2026-12-15 in this container:
+- 4 vCPU, Node 22.23.5.
+- Chromium with **SwiftShader software WebGL**, ffmpeg 6.1 libx264.
+
+Nothing was run on GitHub Actions, macOS, Windows or a GPU.
+
+## M5–M9 summary
+
+| Item | Command | Result |
+|---|---|---|
+| Unit + regression tests | `npm test` | 78/78 pass (determinism, contacts, isolation, registration with minified bundles, 15 verify negative tests, 9 acting, 5 character) |
+| Typecheck | `npm run typecheck` | clean |
+| Clean install → pack → consumer | `npm run test:integration` | **20/20 PASS**. Steps: copy of the tracked tree → npm ci → typecheck → test → build → pack → fresh consumer installs the tarball. The consumer then exercises: typecheck with the public API only; exports incl. `/figure` and `/model`; shipped docs and skills; `rigo doctor`; a custom actor + custom verb and a `character()` + custom part, each through `verify core`, still, render and `verify full`; the built-in grandpa; `verify full` failing on a missing MP4; preview serving. Report: `out/integration-report.json` |
+| Release gate (cup scene) | `npm run verify` | PASS (fixture audit, supplied `fixtures/verify.mjs`, `verify core`, portrait + landscape MP4 with reference frames) |
+| Benchmarks A–D | see docs/M8-BENCHMARKS.md | 6 MP4s, all `verify full` PASS; timings, contact sheets, stills, limitations |
+| CI | `.github/workflows/ci.yml` | written; **not run** (pushing requires authorization) |
+| Authoring self-test | see "M9 authoring test" below | — |
+
+Milestone evidence: M5 → this table + docs/INSTALL.md; M6 → docs/M6-AUTHORING.md; M7 → test/acting.test.ts and
+benchmarks A/C; M8 → docs/M8-BENCHMARKS.md; M9 → README.md, docs/SDK.md, docs/ARCHITECTURE.md, skills/rigo/, below.
+
+<!-- AX -->
+
+---
+
+# Part 2 · M0–M4 evidence (baseline)
+
+## Evidence report · Mosio Character prototype (15 Dec 2026)
 
 **Host:** isolated harness. No Mosio checkout was available (no GitHub account linked to the session), so the HyperFrames
 bridge in `src/render/boot.ts` (`window.__hfThreeTime` + `hf-seek`) is written to the documented contract but **untested

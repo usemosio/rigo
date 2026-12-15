@@ -1,0 +1,207 @@
+{
+  "_comment": "Pak Arif · three objects. Scene data only: character, table, objects (solids the engine grips), choreography (frames at 24 fps, presentation turns). The head rests low on the collar: rig.headCenter is 3.2 cm below the default for these proportions.",
+  "fps": 24,
+  "frames": 384,
+  "size": [
+    1200,
+    900
+  ],
+  "start": [
+    0,
+    0
+  ],
+  "character": {
+    "id": "arif",
+    "skin": "#e6995c",
+    "hair": {
+      "style": "short",
+      "color": "#c7bab0"
+    },
+    "face": {
+      "eyes": {
+        "size": 0.209,
+        "height": 0.107,
+        "spacing": 0.365
+      },
+      "brows": {
+        "color": "#583528"
+      },
+      "mouth": {
+        "drop": 0.49
+      }
+    },
+    "headwear": {
+      "kind": "beret",
+      "color": "#184e49"
+    },
+    "accessories": [
+      {
+        "kind": "glasses",
+        "shape": "round",
+        "color": "#42251d",
+        "size": 1.45
+      }
+    ],
+    "outline": false,
+    "proportions": {
+      "height": 1.5,
+      "headRatio": 0.3,
+      "shoulders": 0.745,
+      "belly": 0.42,
+      "build": 0.44,
+      "legRatio": 0.45
+    },
+    "top": {
+      "kind": "shirt",
+      "sleeves": "long",
+      "color": "#b83926",
+      "pattern": "plaid",
+      "colors": [
+        "#cc4528",
+        "#772721",
+        "#f8b355"
+      ],
+      "collar": "#882d21",
+      "buttons": 5
+    },
+    "bottom": {
+      "kind": "pants",
+      "color": "#283f53"
+    },
+    "shoes": "#472d26",
+    "hands": "articulated",
+    "rig": {
+      "headCenter": 0.1225
+    }
+  },
+  "table": {
+    "id": "table",
+    "center": [
+      0.153,
+      0.735,
+      1.904
+    ],
+    "size": [
+      0.89,
+      0.046,
+      0.318
+    ]
+  },
+  "objects": [
+    {
+      "id": "botol",
+      "shape": {
+        "kind": "cylinder",
+        "radius": 0.026,
+        "height": 0.126
+      },
+      "rest": {
+        "p": [
+          0.376,
+          0.821,
+          1.877
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "id": "jeruk",
+      "shape": {
+        "kind": "sphere",
+        "radius": 0.054
+      },
+      "rest": {
+        "p": [
+          0.162,
+          0.812,
+          1.825
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "id": "kotak",
+      "shape": {
+        "kind": "box",
+        "size": [
+          0.084,
+          0.12,
+          0.074
+        ]
+      },
+      "rest": {
+        "p": [
+          -0.052,
+          0.818,
+          1.934
+        ],
+        "q": [
+          0,
+          -0.425939,
+          0,
+          0.904752
+        ]
+      }
+    }
+  ],
+  "actions": [
+    {
+      "object": "botol",
+      "hand": "L",
+      "start": 44.4,
+      "end": 152.4,
+      "present": {
+        "pitch": -0.37,
+        "yaw": -0.39,
+        "roll": -0.16,
+        "offset": [
+          -0.008,
+          0.014,
+          0
+        ]
+      }
+    },
+    {
+      "object": "jeruk",
+      "hand": "L",
+      "start": 152.4,
+      "end": 260.4,
+      "present": {
+        "pitch": -0.37,
+        "yaw": 0.46,
+        "roll": 0.22,
+        "offset": [
+          0.016,
+          -0.019,
+          0
+        ]
+      }
+    },
+    {
+      "object": "kotak",
+      "hand": "L",
+      "start": 260.4,
+      "end": 368.4,
+      "present": {
+        "pitch": -0.37,
+        "yaw": 0.7,
+        "roll": -0.13,
+        "offset": [
+          0.04,
+          -0.031,
+          0
+        ]
+      }
+    }
+  ]
+}

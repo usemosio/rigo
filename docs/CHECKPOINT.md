@@ -61,3 +61,14 @@ M9 (agent experience). M5–M8 done locally. Order: M5 → M6 → M7 → M8 → 
 1. `dev/m5-m9` is pushed and CI is green. Next decisions are the user's: PR/merge to `main`, commit author identity, LICENSE, npm publish.
 2. Open items: path planning for `take`, elbow crease artifacts, sky/time-of-day for sets, back-of-head art for
    bean cards, SVG/2D backend, audio + lip sync repeat AX test with a second fresh agent on the updated docs.
+
+## Pak Arif V5 integration (branch `exp/pak-arif-v5`, not merged)
+
+An opt-in object-handling path:
+- core `handmodel` / `grasp` / `handling`;
+- `@usemosio/rigo/locomotion` with the adopted three-procedural-locomotion v0.11.1;
+- the clothed arm with the articulated hand via `character({ hands: 'articulated' })`;
+- the example `examples/handling/pak-arif/`.
+
+The default path is unchanged: byte-identical stills against cf58cfb. It is not enabled by default and awaits visual
+review. Report, measurements and limitations are in `docs/v5/REPORT.md`.

@@ -1,0 +1,32 @@
+{
+  "frames": 384,
+  "props": {
+    "botol": {
+      "table_min_mm": 13.54783245659838,
+      "wall_min_mm": 0.20571971175443668,
+      "other_min_mm": 137.830171559731,
+      "peak_wrist_deg": 23.052427329552803,
+      "return_offset_mm": 0,
+      "max_held_error_mm": 5.551115123125783e-14,
+      "max_held_gap_mm": 0.2780530426772926
+    },
+    "jeruk": {
+      "table_min_mm": 12.998368118004054,
+      "wall_min_mm": 0.15588996981329845,
+      "other_min_mm": 44.63416690504281,
+      "peak_wrist_deg": 25.056567710750784,
+      "return_offset_mm": 0,
+      "max_held_error_mm": 0,
+      "max_held_gap_mm": 0.17621542857929745
+    },
+    "kotak": {
+      "table_min_mm": 8.184738352118657,
+      "wall_min_mm": 0.19509775675955604,
+      "other_min_mm": 41.10677270992764,
+      "peak_wrist_deg": 30.974943917666888,
+      "return_offset_mm": 0,
+      "max_held_error_mm": 5.551115123125783e-14,
+      "max_held_gap_mm": 0.1950977567602291
+    }
+  }
+}

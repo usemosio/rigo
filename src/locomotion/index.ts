@@ -22,6 +22,8 @@ export type LocomotionOptions = {
   readonly start?: { readonly position: readonly [number, number]; readonly heading?: number }
   /** Walk to a floor point, starting at a frame, then stop. */
   readonly walk?: { readonly to: readonly [number, number]; readonly at?: number; readonly speed?: number }
+  /** Arrival precision of the walk (metres): the library's arriveRadius / stopTolerance. Default 0.005 / 0.01. */
+  readonly arrive?: { readonly radius?: number; readonly tolerance?: number }
   /** Resting abduction of the upper arms the simulation is built with (radians). */
   readonly armRest?: number
 }
@@ -57,7 +59,7 @@ export function bakeLocomotion(rig: Rig, opt: LocomotionOptions): LocomotionTrac
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200)); ground.rotation.x = -Math.PI / 2; ground.updateMatrixWorld(); model.updateMatrixWorld(true)
   const leg = (s: string) => ({ thigh: `hip.${s}`, shin: `knee.${s}`, foot: `ankle.${s}`, toe: `toe.${s}` })
   const arm = (s: string) => ({ upperArm: `shoulder.${s}`, forearm: `elbow.${s}`, hand: `wrist.${s}` })
-  const human = createProceduralHuman({ model, ground: [ground], seed: opt.seed ?? 19, forward: new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading)), mapping: { hips: 'pelvis', spine: 'spine', chest: 'chest', neck: 'neck', head: 'head', left: leg('L'), right: leg('R'), leftArm: arm('L'), rightArm: arm('R') } })
+  const human = createProceduralHuman({ model, ground: [ground], seed: opt.seed ?? 19, config: { arriveRadius: opt.arrive?.radius ?? 0.005, stopTolerance: opt.arrive?.tolerance ?? 0.01 }, forward: new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading)), mapping: { hips: 'pelvis', spine: 'spine', chest: 'chest', neck: 'neck', head: 'head', left: leg('L'), right: leg('R'), leftArm: arm('L'), rightArm: arm('R') } })
   const joints = rig.joints.map(j => j.id)
   const ticks = Math.ceil((opt.frames - 1) * hz / fps) + 2
   const data = new Float64Array(ticks * joints.length * 7)

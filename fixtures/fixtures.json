@@ -1,0 +1,24 @@
+{
+ "version":1, "seed":1729, "fpsNum":24, "fpsDen":1, "durationFrames":336,
+ "frameConvention":"zero based, end exclusive", "lengthUnit":"meter",
+ "actors":["grandpa","stickman","beanVendor"],
+ "start":[-1.2,0,0], "destination":[0,0,0],
+ "tracks":[
+  ["wave",0,48,{"hand":"right","gaze":"camera"}],
+  ["walkTo",48,144,{"target":"destination","faceTravel":true}],
+  ["lookAt",104,148,{"target":"cup.handle"}],
+  ["turn",144,168,{"face":"+Z"}],
+  ["react",154,193,{"emotion":"surprise","weight":0.9}],
+  ["reach",176,208,{"hand":"right","target":"cup.handle"}],
+  ["grip",208,268,{"hand":"right","target":"cup.handle"}],
+  ["lift",212,236,{"delta":[0,0.12,0]}],
+  ["lower",244,268,{"delta":[0,-0.12,0]}],
+  ["release",268,280,{"hand":"right"}],
+  ["react",280,336,{"emotion":"joy","weight":0.85}]
+ ],
+ "cup":{"handleRelativeToRestRightShoulderAtDestination":[0,-0.28,0.48],"bindOnceAtBuild":true,"fixedWorldControl":[-0.28,1.50,0.36]},
+ "failureCases":[{"target":"cup.handle","overrideWorld":[8,4,8],"expect":"UNREACHABLE_TARGET"},{"removeCapability":"grip.right","expect":"UNSUPPORTED_CAPABILITY"}],
+ "seek":[0,207,48,335,208,50,268,112,207,0,154,236,267,208],
+ "orbitDegrees":[0,45,90,135,180,225,270,315],
+ "inspectFrames":[0,12,43,48,72,112,143,157,176,207,208,209,236,267,268,269,300,335]
+}

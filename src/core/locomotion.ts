@@ -1,0 +1,140 @@
+// Root path and world-space footstep plan. Planned once at compile time; queried analytically per frame.
+import { type V3, TAU, PI, add, clamp, lerp, lerp3, lerpAngle, qRotate, qY, smoother, sub, len, wrap, yawOf } from './math.ts'
+import type { Side } from './types.ts'
+
+export type Placement = { readonly p: V3; readonly yaw: number }
+export type RootSeg = {
+  readonly kind: 'walk' | 'turn' | 'approach' | 'march'
+  readonly track: string
+  readonly t0: number; readonly t1: number
+  readonly p0: V3; readonly p1: V3
+  readonly yaw0: number; readonly yaw1: number
+  /** Time at which the yaw transition completes (walks turn to face travel early). */
+  readonly yawT0: number; readonly yawT1: number
+}
+export type RootPath = { readonly start: Placement; readonly segs: readonly RootSeg[] }
+
+export type Step = {
+  readonly foot: Side
+  readonly t0: number; readonly t1: number
+  readonly from: Placement; readonly to: Placement
+  readonly height: number
+  readonly pitch: number
+  readonly seg: string
+}
+export type FootPlan = { readonly initial: Readonly<Record<Side, Placement>>; readonly steps: readonly Step[] }
+
+/** Trapezoidal velocity profile: accelerate over fraction r, cruise, decelerate. s(0)=0, s(1)=1, monotone. */
+export function trapezoid(u: number, r = 0.18): number {
+  u = clamp(u)
+  const v = 1 / (1 - r)
+  if (u < r) return (v * u * u) / (2 * r)
+  if (u > 1 - r) return 1 - (v * (1 - u) * (1 - u)) / (2 * r)
+  return v * (u - r / 2)
+}
+
+export function rootAt(path: RootPath, t: number): Placement {
+  let cur: Placement = path.start
+  for (const s of path.segs) {
+    if (t < s.t0) break
+    if (t >= s.t1) { cur = { p: s.p1, yaw: s.yaw1 }; continue }
+    const u = (t - s.t0) / (s.t1 - s.t0)
+    const pu = s.kind === 'walk' ? trapezoid(u) : s.kind === 'march' ? 0 : smoother(u)
+    const yu = s.yawT1 > s.yawT0 ? smoother((t - s.yawT0) / (s.yawT1 - s.yawT0)) : 1
+    return { p: lerp3(s.p0, s.p1, pu), yaw: lerpAngle(s.yaw0, s.yaw1, yu) }
+  }
+  return cur
+}
+
+export const footPlacement = (root: Placement, side: Side, stanceWidth: number): Placement => {
+  const x = side === 'L' ? stanceWidth : -stanceWidth
+  return { p: add(root.p, qRotate(qY(root.yaw), [x, 0, 0])), yaw: root.yaw }
+}
+
+export type GaitParams = { legLength: number; stanceWidth: number; footLength: number }
+
+/** Plan alternating steps for one locomotion segment, continuing from the current planted feet. */
+export function planSteps(path: RootPath, seg: RootSeg, feet: Record<Side, Placement>, g: GaitParams): Step[] {
+  const dur = seg.t1 - seg.t0
+  const distance = len(sub(seg.p1, seg.p0))
+  const turn = Math.abs(wrap(seg.yaw1 - seg.yaw0))
+  const maxStep = 0.62 * g.legLength
+  let n: number
+  if (seg.kind === 'march') n = Math.max(2, Math.round(dur * 2.1))
+  else n = Math.max(2, Math.ceil(distance / maxStep), Math.ceil(turn / 0.7), seg.kind === 'walk' ? Math.ceil(dur * 1.6) : 0)
+  const swingFrac = 0.8
+  const delta = dur / (n - 1 + swingFrac)
+  const swing = delta * swingFrac
+  // Lead with the foot that trails relative to the direction of travel (ties → right).
+  const travel = sub(seg.p1, seg.p0)
+  const behind = (s: Side) => (feet[s].p[0] - seg.p0[0]) * travel[0] + (feet[s].p[2] - seg.p0[2]) * travel[2]
+  let foot: Side = len(travel) > 1e-6 && behind('L') < behind('R') - 1e-9 ? 'L' : 'R'
+  if (seg.kind === 'turn' && wrap(seg.yaw1 - seg.yaw0) < 0) foot = 'R'
+  if (seg.kind === 'turn' && wrap(seg.yaw1 - seg.yaw0) > 0) foot = 'L'
+  const steps: Step[] = []
+  const stride = distance / n
+  for (let k = 0; k < n; k++) {
+    const t0 = seg.t0 + k * delta, t1 = t0 + swing
+    const tau = k >= n - 2 ? seg.t1 : Math.min(seg.t1, t1 + 0.5 * delta)
+    const to = footPlacement(rootAt(path, tau), foot, g.stanceWidth)
+    const from = feet[foot]
+    const travelLen = len(sub(to.p, from.p))
+    const height = seg.kind === 'march' ? 0.16 * g.legLength : Math.min(0.12 * g.legLength + 0.25 * travelLen, 0.22 * g.legLength)
+    const pitch = seg.kind === 'march' ? 0.25 : clamp(0.15 + 0.9 * (stride / g.legLength), 0, 0.45)
+    steps.push({ foot, t0, t1, from, to, height, pitch, seg: seg.track })
+    feet[foot] = to
+    foot = foot === 'L' ? 'R' : 'L'
+  }
+  return steps
+}
+
+export type FootState = {
+  p: V3 // sole marker world position (centre of sole on the floor when planted)
+  yaw: number
+  pitch: number // + = toe down
+  planted: boolean
+  swing: number // 0..1 while swinging, -1 when planted
+  step?: Step
+}
+
+export function footAt(plan: FootPlan, side: Side, t: number, footLength: number): FootState {
+  let last: Placement = plan.initial[side]
+  let lastStep: Step | undefined
+  for (const s of plan.steps) {
+    if (s.foot !== side) continue
+    if (t < s.t0) break
+    if (t >= s.t1) { last = s.to; lastStep = s; continue }
+    const u = (t - s.t0) / (s.t1 - s.t0)
+    const h = smoother(u)
+    const pxz = lerp3(s.from.p, s.to.p, h)
+    const pitch = s.pitch * Math.sin(TAU * u)
+    let y = s.height * Math.sin(PI * u)
+    // Keep heel and toe above the floor while the foot rolls.
+    const toeY = y - Math.sin(pitch) * 0.7 * footLength
+    const heelY = y + Math.sin(pitch) * 0.3 * footLength
+    const low = Math.min(toeY, heelY)
+    if (low < 0) y -= low
+    return { p: [pxz[0], y, pxz[2]], yaw: lerpAngle(s.from.yaw, s.to.yaw, h), pitch, planted: false, swing: u, step: s }
+  }
+  return { p: last.p, yaw: last.yaw, pitch: 0, planted: true, swing: -1, step: lastStep }
+}
+
+/** Stance windows per foot (half-open, seconds) between t0 and t1, for tests and diagnostics. */
+export function stanceWindows(plan: FootPlan, side: Side, t0: number, t1: number): [number, number][] {
+  const out: [number, number][] = []
+  let cursor = t0
+  for (const s of plan.steps) {
+    if (s.foot !== side || s.t1 <= t0 || s.t0 >= t1) continue
+    if (s.t0 > cursor) out.push([cursor, s.t0])
+    cursor = Math.max(cursor, s.t1)
+  }
+  if (cursor < t1) out.push([cursor, t1])
+  return out
+}
+
+export const travelYaw = (from: V3, to: V3, fallback: number): number => {
+  const d = sub(to, from)
+  return Math.hypot(d[0], d[2]) > 1e-6 ? yawOf(d) : fallback
+}
+
+export const mixYaw = (a: number, b: number, t: number) => lerp(a, a + wrap(b - a), t)

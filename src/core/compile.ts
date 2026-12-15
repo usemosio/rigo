@@ -1,0 +1,255 @@
+// Score + rig + world → immutable plan. All planning (root path, footsteps, contact windows,
+// grip bindings, blink events) happens here once; sampling a frame is a pure function of (plan, time).
+import { type Anchor, type Q, type V3, QI, add, addScaled, anchor, compose, dist, norm, qRotate, qX, qY, scale, sub, transformPoint, len } from './math.ts'
+import { blinkEvents, type BlinkEvent } from './face.ts'
+import { type FootPlan, type Placement, type RootPath, type RootSeg, type Step, footPlacement, planSteps, rootAt, travelYaw } from './locomotion.ts'
+import { getVerb, type VerbDef } from './registry.ts'
+import { parseSide, sideSign } from './rig.ts'
+import { hash32, seconds } from './score.ts'
+import type { Diagnostic, PropDef, Recipe, Rig, Score, Side, Track, WorldTargets } from './types.ts'
+import { handQuat } from './gestures.ts'
+import { sampleAt } from './sample.ts'
+
+export const SOLVER = 'mosio-character-solver@1'
+
+export type CompiledTrack = Track & {
+  readonly t0: number; readonly t1: number
+  readonly def: VerbDef
+  readonly side: Side
+  readonly envIn: number; readonly envOut: number
+}
+export type ReachPlan = { readonly track: string; readonly side: Side; readonly t0: number; readonly t1: number; readonly targetId: string; readonly target: V3; readonly grasp: Q; readonly approach: number; readonly followedByGrip: boolean }
+export type GripPlan = { readonly track: string; readonly side: Side; readonly t0: number; readonly t1: number; readonly prop: string; readonly targetId: string; readonly valid: boolean; readonly miss: number; readonly offset: V3; readonly release: Anchor; readonly grasp: Q }
+export type LiftPlan = { readonly track: string; readonly t0: number; readonly t1: number; readonly delta: V3 }
+export type ReleasePlan = { readonly track: string; readonly side: Side; readonly t0: number; readonly t1: number }
+
+export type Plan = {
+  readonly solver: string
+  readonly key: string
+  readonly actor: string
+  readonly seed: number
+  readonly rig: Rig
+  readonly fpsNum: number; readonly fpsDen: number
+  readonly durationFrames: number
+  readonly timingOffset: number
+  readonly baseline: string
+  readonly world: WorldTargets
+  readonly tracks: readonly CompiledTrack[]
+  readonly root: RootPath
+  readonly feet: FootPlan | null
+  readonly blinks: readonly BlinkEvent[]
+  readonly reaches: readonly ReachPlan[]
+  readonly grips: readonly GripPlan[]
+  readonly lifts: readonly LiftPlan[]
+  readonly releases: readonly ReleasePlan[]
+  readonly props: Readonly<Record<string, PropDef>>
+  readonly diagnostics: readonly Diagnostic[]
+  readonly maxLean: number
+}
+
+export type CompileInput = {
+  readonly rig: Rig
+  readonly score: Score
+  readonly world: WorldTargets
+  readonly seed: number
+  readonly actor?: string
+  readonly recipe?: Pick<Recipe, 'timingOffset' | 'actor'> & { baseline?: string }
+  readonly props?: readonly PropDef[]
+  /** Initial root placement; defaults to world.start (or origin) facing +Z. */
+  readonly start?: Placement
+}
+
+export const MAX_LEAN = 0.45 // radians of forward lean available to a reach
+
+/** Shoulder world position for the rest rig at a root placement with forward lean λ split over spine/chest. */
+export function shoulderAt(rig: Rig, root: Placement, side: Side, lean: number): V3 | undefined {
+  const j = Object.fromEntries(rig.joints.map(d => [d.id, d]))
+  const sh = j[`shoulder.${side}`]
+  if (!sh) return undefined
+  let w: Anchor = anchor(root.p, qY(root.yaw))
+  w = compose(w, j.pelvis.rest)
+  w = compose(w, { p: j.spine.rest.p, q: qX(0.4 * lean) })
+  w = compose(w, { p: j.chest.rest.p, q: qX(0.6 * lean) })
+  return transformPoint(w, sh.rest.p)
+}
+
+const armLen = (rig: Rig) => (rig.dims.upperArm + rig.dims.forearm) * 0.995
+
+function reachable(rig: Rig, root: Placement, side: Side, wrist: V3): boolean {
+  const s = shoulderAt(rig, root, side, MAX_LEAN)
+  return !!s && dist(s, wrist) <= armLen(rig)
+}
+
+export function compile(input: CompileInput): Plan {
+  const { rig, score, world, seed } = input
+  const actor = input.actor ?? input.recipe?.actor ?? rig.id
+  const clock = { fpsNum: score.fpsNum, fpsDen: score.fpsDen }
+  const diags: Diagnostic[] = []
+  const has = (c: string) => rig.capabilities.includes(c)
+  const props: Record<string, PropDef> = Object.fromEntries((input.props ?? []).map(p => [p.id, p]))
+
+  // Targets: world targets plus prop sockets ("cup.handle").
+  const targets: Record<string, V3> = { ...world }
+  for (const p of Object.values(props)) targets[`${p.id}.handle`] = transformPoint(p.rest, p.handle)
+  const resolve = (id: unknown): V3 | undefined => (Array.isArray(id) ? (id as unknown as V3) : typeof id === 'string' ? targets[id] : undefined)
+
+  // 1. Resolve verbs, capabilities and explicit fallbacks.
+  const tracks: CompiledTrack[] = []
+  for (const tr of score.tracks) {
+    let def = getVerb(tr.verb)
+    if (!def) { diags.push({ code: 'UNKNOWN_VERB', actor, frame: tr.start, severity: 'error', suggestion: `Register a verb named "${tr.verb}" with registerVerb() or fix the score.` }); continue }
+    const missing = (d: VerbDef) => (d.requires?.(tr.opts) ?? []).filter(c => !has(c))
+    let miss = missing(def)
+    if (miss.length) {
+      const alt = (def.fallbacks ?? []).map(v => getVerb(v)).find(d => d && missing(d).length === 0)
+      if (alt) {
+        diags.push({ code: 'CAPABILITY_FALLBACK', actor, frame: tr.start, severity: 'info', suggestion: `"${tr.verb}" needs ${miss.join(', ')}; using declared fallback "${alt.verb}".` })
+        def = alt; miss = []
+      } else {
+        diags.push({ code: 'UNSUPPORTED_CAPABILITY', actor, frame: tr.start, severity: 'warning', target: miss.join(','), suggestion: `Track ${tr.id} "${tr.verb}" needs ${miss.join(', ')} which rig ${rig.id} does not declare. Declare a fallback verb or remove the track.` })
+        continue
+      }
+    }
+    const t0 = seconds(tr.start, clock), t1 = seconds(tr.end, clock)
+    tracks.push({ ...tr, verb: def.verb, t0, t1, def, side: parseSide(tr.opts.hand), envIn: def.envelope?.in ?? 0.2, envOut: def.envelope?.out ?? 0.3 })
+  }
+
+  // 2. Root path: locomotion tracks and reach approaches in time order.
+  const start: Placement = input.start ?? { p: world.start ?? [0, 0, 0], yaw: 0 }
+  const segs: RootSeg[] = []
+  const path = (): RootPath => ({ start, segs: [...segs].sort((a, b) => a.t0 - b.t0) })
+  const overlaps = (t0: number, t1: number) => segs.some(s => t0 < s.t1 && s.t0 < t1)
+  const reaches: ReachPlan[] = []
+  const timeline = [...tracks].sort((a, b) => a.t0 - b.t0 || (a.id < b.id ? -1 : 1))
+  for (const tr of timeline) {
+    const here = rootAt(path(), tr.t0)
+    if (tr.verb === 'walkTo' || tr.verb === 'turn' || tr.verb === 'march') {
+      if (overlaps(tr.t0, tr.t1)) { diags.push({ code: 'LOCOMOTION_OVERLAP', actor, frame: tr.start, severity: 'error', suggestion: `Track ${tr.id} overlaps another locomotion track; it was skipped. Shift it in time.` }); continue }
+      if (tr.verb === 'walkTo') {
+        const dest = resolve(tr.opts.target)
+        if (!dest) { diags.push({ code: 'UNKNOWN_TARGET', actor, frame: tr.start, severity: 'error', target: String(tr.opts.target), suggestion: 'Add the target to the world targets.' }); continue }
+        const p1: V3 = [dest[0], 0, dest[2]]
+        const face = tr.opts.faceTravel !== false
+        const yaw1 = face ? travelYaw(here.p, p1, here.yaw) : here.yaw
+        const dur = tr.t1 - tr.t0
+        segs.push({ kind: 'walk', track: tr.id, t0: tr.t0, t1: tr.t1, p0: here.p, p1, yaw0: here.yaw, yaw1, yawT0: tr.t0, yawT1: tr.t0 + Math.min(0.5, 0.3 * dur) })
+      } else if (tr.verb === 'turn') {
+        const f = tr.opts.face
+        const dirs: Record<string, number> = { '+Z': 0, '-Z': Math.PI, '+X': Math.PI / 2, '-X': -Math.PI / 2 }
+        const tgt = typeof f === 'string' && !(f in dirs) ? resolve(f) : undefined
+        const yaw1 = typeof f === 'number' ? f : typeof f === 'string' && f in dirs ? dirs[f] : tgt ? travelYaw(here.p, tgt, here.yaw) : here.yaw
+        segs.push({ kind: 'turn', track: tr.id, t0: tr.t0, t1: tr.t1, p0: here.p, p1: here.p, yaw0: here.yaw, yaw1, yawT0: tr.t0, yawT1: tr.t1 })
+      } else {
+        segs.push({ kind: 'march', track: tr.id, t0: tr.t0, t1: tr.t1, p0: here.p, p1: here.p, yaw0: here.yaw, yaw1: here.yaw, yawT0: tr.t0, yawT1: tr.t0 })
+      }
+    } else if (tr.verb === 'reach') {
+      const targetId = String(tr.opts.target ?? '')
+      const target = resolve(tr.opts.target)
+      if (!target) { diags.push({ code: 'UNKNOWN_TARGET', actor, frame: tr.start, severity: 'error', target: targetId, suggestion: 'Add the target to the world targets or props.' }); continue }
+      const side = tr.side, s = sideSign(side)
+      const endRoot = rootAt(path(), tr.t1)
+      const sh = shoulderAt(rig, endRoot, side, 0)!
+      let fwd = sub(target, sh); fwd = [fwd[0], 0, fwd[2]]
+      const fingers = len(fwd) > 1e-6 ? norm(fwd) : qRotate(qY(endRoot.yaw), [0, 0, 1])
+      const palm = qRotate(qY(endRoot.yaw), [-s, 0, 0])
+      const grasp = handQuat(fingers, palm, side)
+      const wristFor = (_r: Placement): V3 => addScaled(target, fingers, -rig.dims.gripDistance)
+      let approach = 0
+      if (!reachable(rig, endRoot, side, wristFor(endRoot)) && has('locomotion.biped') && tr.opts.approach !== 'none') {
+        const dirH = norm([target[0] - endRoot.p[0], 0, target[2] - endRoot.p[2]], [0, 0, 1])
+        const maxApproach = 1.5 * rig.dims.legLength
+        const moved = (d: number): Placement => ({ p: addScaled(endRoot.p, dirH, d), yaw: endRoot.yaw })
+        // Scan for the first reachable approach distance (moving too far overshoots), then refine.
+        const ok = (m: number) => reachable(rig, moved(m), side, wristFor(moved(m)))
+        let hit = -1
+        for (let i = 1; i <= 64; i++) { if (ok((maxApproach * i) / 64)) { hit = i; break } }
+        if (hit > 0) {
+          let lo = (maxApproach * (hit - 1)) / 64, hi = (maxApproach * hit) / 64
+          for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (ok(m)) hi = m; else lo = m }
+          approach = hi + 0.005
+          const dur = Math.min(0.75, 0.5 * (tr.t1 - tr.t0))
+          if (overlaps(tr.t0, tr.t0 + dur)) {
+            diags.push({ code: 'APPROACH_BLOCKED', actor, frame: tr.start, severity: 'warning', target: targetId, observed: approach, unit: 'm', suggestion: 'A locomotion track overlaps the reach; move it or walk closer beforehand.' })
+            approach = 0
+          } else {
+            const p1 = moved(approach).p
+            segs.push({ kind: 'approach', track: tr.id, t0: tr.t0, t1: tr.t0 + dur, p0: endRoot.p, p1, yaw0: endRoot.yaw, yaw1: endRoot.yaw, yawT0: tr.t0, yawT1: tr.t0 })
+            diags.push({ code: 'REACH_APPROACH', actor, frame: tr.start, severity: 'info', target: targetId, observed: approach, limit: maxApproach, unit: 'm', suggestion: `Target is outside arm + lean reach; inserted a ${approach.toFixed(3)} m approach step. Pass approach:"none" to forbid it.` })
+          }
+        }
+      }
+      const finalRoot = rootAt(path(), tr.t1)
+      if (!reachable(rig, finalRoot, side, wristFor(finalRoot))) {
+        const shMax = shoulderAt(rig, finalRoot, side, MAX_LEAN)!
+        const over = dist(shMax, wristFor(finalRoot)) - armLen(rig)
+        const maxY = Math.max(shMax[1], shoulderAt(rig, finalRoot, side, 0)![1]) + armLen(rig) + rig.dims.gripDistance
+        diags.push({
+          code: 'UNREACHABLE_TARGET', actor, frame: tr.start, severity: 'error', target: targetId, observed: over, limit: 0, unit: 'm',
+          suggestion: target[1] > maxY
+            ? `Target is ${(target[1] - maxY).toFixed(2)} m above the highest grip point (${maxY.toFixed(2)} m). Lower it, or give ${actor} something to stand on.`
+            : `Target is ${over.toFixed(2)} m beyond reach after lean${approach ? ' and approach' : ''}. Add a walkTo closer to it before the reach.`,
+        })
+      }
+      const followedByGrip = tracks.some(g => g.verb === 'grip' && g.side === side && g.start === tr.end)
+      reaches.push({ track: tr.id, side, t0: tr.t0, t1: tr.t1, targetId, target, grasp, approach, followedByGrip })
+    }
+  }
+  const root = path()
+
+  // 3. Footsteps, continuing planted feet across segments.
+  let feet: FootPlan | null = null
+  if (has('locomotion.biped')) {
+    const cur: Record<Side, Placement> = { L: footPlacement(root.start, 'L', rig.dims.stanceWidth), R: footPlacement(root.start, 'R', rig.dims.stanceWidth) }
+    const initial = { ...cur }
+    const steps: Step[] = []
+    for (const seg of root.segs) steps.push(...planSteps(root, seg, cur, { legLength: rig.dims.legLength, stanceWidth: rig.dims.stanceWidth, footLength: rig.dims.footLength }))
+    steps.sort((a, b) => a.t0 - b.t0)
+    feet = { initial, steps }
+  }
+
+  // 4. Lift/lower deltas and releases.
+  const lifts: LiftPlan[] = tracks.filter(t => t.verb === 'lift' || t.verb === 'lower').map(t => ({ track: t.id, t0: t.t0, t1: t.t1, delta: (t.opts.delta as V3) ?? [0, t.verb === 'lift' ? 0.1 : -0.1, 0] }))
+  const releases: ReleasePlan[] = tracks.filter(t => t.verb === 'release').map(t => ({ track: t.id, side: t.side, t0: t.t0, t1: t.t1 }))
+
+  const base: Plan = {
+    solver: SOLVER, key: '', actor, seed, rig, ...clock, durationFrames: score.durationFrames,
+    timingOffset: input.recipe?.timingOffset ?? 0, baseline: input.recipe?.baseline ?? 'happy',
+    world: targets, tracks, root, feet, blinks: blinkEvents(seed, actor, seconds(score.durationFrames, clock)),
+    reaches, grips: [], lifts, releases, props, diagnostics: diags, maxLean: MAX_LEAN,
+  }
+
+  // 5. Grip bindings: probe the pose (props off) at grip start; bind once; never slide the prop.
+  const grips: GripPlan[] = []
+  for (const tr of tracks.filter(t => t.verb === 'grip')) {
+    const targetId = String(tr.opts.target ?? '')
+    const propId = targetId.split('.')[0]
+    const prop = props[propId]
+    const reach = reaches.find(r => r.side === tr.side && r.t1 === tr.t0)
+    if (!prop || !reach) {
+      diags.push({ code: 'GRIP_WITHOUT_REACH', actor, frame: tr.start, severity: 'error', target: targetId, suggestion: 'A grip must start where a reach to the same prop handle ends, on the same hand.' })
+      continue
+    }
+    const provisional: GripPlan = { track: tr.id, side: tr.side, t0: tr.t0, t1: tr.t1, prop: propId, targetId, valid: false, miss: 0, offset: [0, 0, 0], release: prop.rest, grasp: reach.grasp }
+    const probe = sampleAt({ ...base, grips: [provisional] }, tr.t0, { probe: true, forceGrip: tr.id })
+    const sock = probe.sockets[`grip.${tr.side}`]
+    const handle = targets[targetId]
+    const miss = sock ? dist(sock, handle) : Infinity
+    const limit = 0.01 * rig.height
+    const valid = miss <= limit
+    if (!valid) diags.push({ code: 'GRIP_MISS', actor, frame: tr.start, severity: 'error', target: targetId, observed: miss, limit, unit: 'm', suggestion: `Hand is ${miss.toFixed(3)} m from ${targetId} at grip start; the prop stays put. Fix the reach (see UNREACHABLE_TARGET) instead of moving the prop.` })
+    const offset = sub(prop.rest.p, sock ?? handle)
+    grips.push({ track: tr.id, side: tr.side, t0: tr.t0, t1: tr.t1, prop: propId, targetId, valid, miss, offset, release: prop.rest, grasp: reach.grasp })
+  }
+  // Release anchor: where the prop is when the grip ends (probe with the grip active, just before the end).
+  const withGrips: Plan = { ...base, grips }
+  const finalGrips = grips.map(g => {
+    if (!g.valid) return g
+    const at = sampleAt(withGrips, g.t1, { probe: true, forceGrip: g.track })
+    return { ...g, release: { p: add(at.sockets[`grip.${g.side}`]!, g.offset), q: props[g.prop].rest.q } }
+  })
+  const plan: Plan = { ...base, grips: finalGrips }
+  const key = hash32(JSON.stringify([SOLVER, rig, score, targets, seed, Object.values(props), plan.timingOffset, plan.baseline])).toString(16)
+  return { ...plan, key }
+}
+
+export const _keep = { QI, scale }

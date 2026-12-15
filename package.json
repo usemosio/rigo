@@ -1,0 +1,29 @@
+{
+  "name": "mosio-character",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Isolated prototype: TypeScript actors and reusable performances across visual styles (integration with the Mosio host unverified).",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node --test --test-reporter=spec test/*.test.ts",
+    "audit": "node tools/audit.ts",
+    "build": "node tools/build.ts",
+    "preview": "node tools/preview.ts",
+    "still": "node tools/render.ts still",
+    "render": "node tools/render.ts video",
+    "verify": "node tools/verify.ts"
+  },
+  "dependencies": {
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/three": "^0.172.0",
+    "esbuild": "^0.24.2",
+    "typescript": "5.7"
+  }
+}

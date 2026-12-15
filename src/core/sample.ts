@@ -1,0 +1,335 @@
+// sample(plan, frame) → pose + diagnostics. Pure: no globals, no history, no DOM, no renderer.
+// Order per DESIGN.md: root path → gait/contacts → base pose → torso/gesture layers → head & gaze
+// → limits and contact solve (legs, arms) → socket-bound props → face → (adapter, outside).
+import {
+  type Anchor, type Q, type V3, QI, add, addScaled, clamp, compose, dist, lerp, lerp3, norm, qAimDown, qConj, qMul, qNorm,
+  qRotate, qSlerp, qX, qY, qZ, ramp, scale, smoother, sub, transformPoint, inverseTransformPoint, PI, TAU,
+} from './math.ts'
+import { EXPRESSIONS, NEUTRAL, blinkAt, clampFace, type Face } from './face.ts'
+import { footAt, rootAt, type FootState } from './locomotion.ts'
+import { solveTwoBone } from './ik.ts'
+import type { ArmGoal, BodyDelta, GestureCtx } from './registry.ts'
+import { sideSign } from './rig.ts'
+import { frameAt, seconds } from './score.ts'
+import { handQuat } from './gestures.ts'
+import type { CompiledTrack, Plan } from './compile.ts'
+import type { Diagnostic, JointDef, Pose, Rig, Side } from './types.ts'
+
+export type Sample = {
+  readonly pose: Pose
+  readonly diagnostics: readonly Diagnostic[]
+  /** World positions of every rig socket. */
+  readonly sockets: Readonly<Record<string, V3>>
+  /** World transforms of every joint. */
+  readonly world: Readonly<Record<string, Anchor>>
+}
+export type SampleOptions = { readonly probe?: boolean; readonly forceGrip?: string }
+
+const jointCache = new WeakMap<Rig, Record<string, JointDef>>()
+const joints = (rig: Rig) => {
+  let j = jointCache.get(rig)
+  if (!j) { j = Object.fromEntries(rig.joints.map(d => [d.id, d])); jointCache.set(rig, j) }
+  return j
+}
+
+export function sample(plan: Plan, frame: number): Sample {
+  return sampleAt(plan, seconds(frame, plan))
+}
+
+type Act = { tr: CompiledTrack; w: number; local: number; u: number }
+
+function envelope(tr: CompiledTrack, t: number): number {
+  if (t < tr.t0 || t >= tr.t1) return 0
+  const dur = tr.t1 - tr.t0
+  const k = Math.min(1, dur / Math.max(1e-9, tr.envIn + tr.envOut))
+  const a = tr.envIn * k, b = tr.envOut * k
+  return (a > 0 ? ramp(t, tr.t0, tr.t0 + a) : 1) * (b > 0 ? 1 - ramp(t, tr.t1 - b, tr.t1) : 1)
+}
+
+function liftDelta(plan: Plan, t: number): V3 {
+  let d: V3 = [0, 0, 0]
+  for (const l of plan.lifts) if (t >= l.t0) d = addScaled(d, l.delta, smoother((t - l.t0) / (l.t1 - l.t0)))
+  return d
+}
+
+type Contact = { w: number; target: V3; grasp: Q; gripping: boolean; grip?: Plan['grips'][number] }
+function contactFor(plan: Plan, side: Side, t: number, forceGrip?: string): Contact | null {
+  for (const g of plan.grips) {
+    if (g.side !== side) continue
+    const inside = (t >= g.t0 && t < g.t1) || forceGrip === g.track
+    if (inside) return { w: 1, target: add(plan.world[g.targetId], g.valid ? liftDelta(plan, t) : [0, 0, 0]), grasp: g.grasp, gripping: g.valid, grip: g }
+    const rel = plan.releases.find(r => r.side === side && r.t0 === g.t1)
+    if (rel && t >= rel.t0 && t < rel.t1) {
+      const u = (t - rel.t0) / (rel.t1 - rel.t0)
+      return { w: 1 - smoother(u), target: add(plan.world[g.targetId], g.valid ? liftDelta(plan, g.t1) : [0, 0, 0]), grasp: g.grasp, gripping: false }
+    }
+  }
+  for (const r of plan.reaches) {
+    if (r.side !== side || t < r.t0 || t >= r.t1) continue
+    const dur = r.t1 - r.t0
+    let w = smoother((t - r.t0) / dur)
+    if (!r.followedByGrip) w *= 1 - ramp(t, r.t1 - Math.min(0.35, 0.3 * dur), r.t1)
+    return { w, target: r.target, grasp: r.grasp, gripping: false }
+  }
+  return null
+}
+
+const yawPitchRoll = (yaw: number, pitch: number, roll: number): Q => qNorm(qMul(qY(yaw), qMul(qX(pitch), qZ(roll))))
+
+export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample {
+  const rig = plan.rig, d = rig.dims, J = joints(rig)
+  const frame = frameAt(t, plan)
+  const diags: Diagnostic[] = []
+  const diag = (x: Omit<Diagnostic, 'actor' | 'frame'>) => diags.push({ ...x, actor: plan.actor, frame })
+  const has = (c: string) => rig.capabilities.includes(c)
+  const local: Record<string, Anchor> = {}
+  for (const j of rig.joints) local[j.id] = j.rest
+
+  // 1. Root path.
+  const rp = rootAt(plan.root, t)
+  const root: Anchor = { p: rp.p, q: qY(rp.yaw) }
+
+  // 2. Active tracks, weights from analytic envelopes.
+  const acts: Act[] = []
+  for (const tr of plan.tracks) {
+    const w = envelope(tr, t)
+    if (w <= 0) continue
+    const dur = tr.t1 - tr.t0
+    const lt = Math.max(0, t - tr.t0 - (tr.def.core ? 0 : plan.timingOffset))
+    acts.push({ tr, w, local: lt, u: clamp(lt / dur) })
+  }
+  acts.sort((a, b) => (a.tr.def.priority ?? 0) - (b.tr.def.priority ?? 0) || (a.tr.id < b.tr.id ? -1 : 1))
+
+  // 3. Gait: feet from the world-space plan.
+  const feet: Partial<Record<Side, FootState>> = {}
+  if (plan.feet) for (const s of ['L', 'R'] as const) feet[s] = footAt(plan.feet, s, t, d.footLength)
+  let loco = 0
+  for (const s of plan.root.segs) if (t >= s.t0 && t < s.t1) loco = Math.max(loco, ramp(t, s.t0, s.t0 + 0.15) * (1 - ramp(t, s.t1 - 0.15, s.t1)))
+  let sMax = 0, sway = 0, zL = 0, zR = 0
+  if (feet.L && feet.R) {
+    for (const s of ['L', 'R'] as const) {
+      const f = feet[s]!
+      if (!f.planted) { const k = Math.sin(PI * f.swing); sMax = Math.max(sMax, k); sway += (s === 'L' ? -1 : 1) * k }
+    }
+    zL = inverseTransformPoint(root, feet.L.p)[2]; zR = inverseTransformPoint(root, feet.R.p)[2]
+  }
+  const stepScale = Math.max(0.05, 0.62 * d.legLength)
+  const twist = -0.18 * clamp((zL - zR) / stepScale, -1.2, 1.2) * loco
+
+  // 4. Gesture context helpers (rest arms include gait swing).
+  const sh: Partial<Record<Side, V3>> = {}
+  for (const s of ['L', 'R'] as const) if (J[`shoulder.${s}`]) sh[s] = add(J[`shoulder.${s}`].rest.p, [0, 0, 0])
+  const reach = d.upperArm + d.forearm + d.gripDistance
+  const rest: Partial<Record<Side, ArmGoal>> = {}
+  for (const s of ['L', 'R'] as const) {
+    if (!sh[s]) continue
+    const k = sideSign(s)
+    const zOpp = s === 'L' ? zR : zL, zSame = s === 'L' ? zL : zR
+    const swing = 0.42 * clamp((zOpp - zSame) / stepScale, -1.2, 1.2) * loco
+    const base = norm([k * Math.sin(d.armSpread), -Math.cos(d.armSpread), 0.05])
+    const dir = qRotate(qX(-swing), base)
+    rest[s] = { target: add(sh[s]!, scale(dir, 0.965 * reach)), pole: [k * 0.35, -0.1, -1], hand: handQuat(dir, [-k, 0, 0.15], s), open: NEUTRAL[`hand.${s}.open`], point: 0 }
+  }
+  const ctxFor = (a: Act, toChest: (p: V3) => V3): GestureCtx => ({
+    t, local: a.local, dur: a.tr.t1 - a.tr.t0, u: a.u, weight: a.w, opts: a.tr.opts, side: a.tr.side, rig, actor: plan.actor, seed: plan.seed,
+    shoulder: sh, reach, rest, toChest, target: id => plan.world[id],
+  })
+
+  // 5. Body layers.
+  const body: Required<BodyDelta> = { pelvisX: 0, pelvisY: 0, spinePitch: 0, spineRoll: 0, spineYaw: 0, chestPitch: 0, chestRoll: 0, chestYaw: 0, headPitch: 0, headYaw: 0, headRoll: 0 }
+  const restChest = compose(compose(compose(root, J.pelvis.rest), J.spine.rest), J.chest.rest)
+  const toRestChest = (p: V3) => inverseTransformPoint(restChest, p)
+  for (const a of acts) {
+    const b = a.tr.def.body?.(ctxFor(a, toRestChest))
+    if (b) for (const k of Object.keys(b) as (keyof BodyDelta)[]) body[k] += (b[k] ?? 0) * a.w
+  }
+  // Breathing on the chest only; weight shift is slow and small. No constant sine on every joint.
+  const breath = Math.sin(TAU * (t / 3.7) + 0.4 * (plan.seed % 7))
+  body.chestPitch += 0.012 * breath
+  body.pelvisX += 0.004 * Math.sin(TAU * t / 9.1)
+
+  // 6. Contact targets (reach/grip) are known before the torso so the torso can lean toward them.
+  const contacts: Partial<Record<Side, Contact>> = {}
+  for (const s of ['L', 'R'] as const) { const c = sh[s] ? contactFor(plan, s, t, opt.forceGrip) : null; if (c && c.w > 0) contacts[s] = c }
+
+  // 7. Pelvis and spine, with leg reach constraint (pelvis drops instead of legs hyper-extending).
+  const pelvisQ = yawPitchRoll(twist, 0, 0.05 * sway * loco)
+  let pelvisY = J.pelvis.rest.p[1] + body.pelvisY + loco * 0.022 * d.legLength * (sMax - 0.35)
+  const pelvisX = body.pelvisX + 0.12 * d.stanceWidth * sway * loco
+  if (feet.L && feet.R) {
+    const L = (d.thigh + d.shin) * 0.995
+    for (const s of ['L', 'R'] as const) {
+      const f = feet[s]!
+      const ankle = add(f.p, qRotate(yawPitchRoll(f.yaw, f.pitch, 0), [0, d.ankleHeight, 0]))
+      const pel: Anchor = compose(root, { p: [pelvisX, pelvisY, 0], q: pelvisQ })
+      const hip = transformPoint(pel, J[`hip.${s}`].rest.p)
+      const dxz = Math.hypot(hip[0] - ankle[0], hip[2] - ankle[2])
+      if (dxz >= L) { diag({ code: 'STRIDE_TOO_LONG', joint: `hip.${s}`, observed: dxz, limit: L, unit: 'm', severity: 'warning', suggestion: 'Lengthen the walk duration or shorten the travel.' }); continue }
+      const maxHipY = ankle[1] + Math.sqrt(L * L - dxz * dxz)
+      if (hip[1] > maxHipY) pelvisY -= hip[1] - maxHipY
+    }
+  }
+  local.pelvis = { p: [pelvisX, pelvisY, 0], q: pelvisQ }
+
+  let lean = 0
+  const leanFor = (lam: number) => {
+    const pel = compose(root, local.pelvis)
+    const sp = compose(pel, { p: J.spine.rest.p, q: yawPitchRoll(body.spineYaw, body.spinePitch + 0.4 * lam, body.spineRoll) })
+    return compose(sp, { p: J.chest.rest.p, q: yawPitchRoll(body.chestYaw - 0.8 * twist, body.chestPitch + 0.6 * lam, body.chestRoll) })
+  }
+  for (const s of ['L', 'R'] as const) {
+    const c = contacts[s]
+    if (!c) continue
+    const wrist = sub(c.target, qRotate(c.grasp, [0, -d.gripDistance, 0]))
+    const ok = (lam: number) => dist(transformPoint(leanFor(lam), sh[s]!), wrist) <= (d.upperArm + d.forearm) * 0.995
+    let need = 0
+    if (!ok(0)) {
+      if (!ok(plan.maxLean)) need = plan.maxLean
+      else { let lo = 0, hi = plan.maxLean; for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (ok(m)) hi = m; else lo = m } need = hi }
+    }
+    lean = Math.max(lean, need * c.w)
+  }
+  local.spine = { p: J.spine.rest.p, q: yawPitchRoll(body.spineYaw, body.spinePitch + 0.4 * lean, body.spineRoll) }
+  local.chest = { p: J.chest.rest.p, q: yawPitchRoll(body.chestYaw - 0.8 * twist, body.chestPitch + 0.6 * lean, body.chestRoll) }
+  const pelvisW = compose(root, local.pelvis)
+  const chestW = compose(compose(pelvisW, local.spine), local.chest)
+  const toChest = (p: V3) => inverseTransformPoint(chestW, p)
+
+  // 8. Head and gaze: gaze leads, head follows within limits, eyes take the remainder.
+  let gazeWorld: V3 | undefined
+  let eyeX = 0, eyeY = 0
+  {
+    const neckW0 = compose(chestW, J.neck.rest)
+    const headCenter = transformPoint(compose(neckW0, J.head.rest), [0, d.headCenter, 0])
+    const fwd = qRotate(chestW.q, [0, 0, 1])
+    const sources: { dir: V3; w: number; p: V3 }[] = []
+    const addSource = (tgt: V3 | string | null | undefined, w: number) => {
+      const p = typeof tgt === 'string' ? plan.world[tgt] : tgt
+      if (p) sources.push({ dir: norm(sub(p, headCenter)), w, p })
+    }
+    for (const a of acts) {
+      if (a.tr.verb === 'lookAt') addSource(String(a.tr.opts.target ?? ''), a.w)
+      else if (a.tr.def.gaze) addSource(a.tr.def.gaze(ctxFor(a, toChest)), a.w)
+    }
+    let tw = sources.reduce((s, x) => s + x.w, 0)
+    const k = tw > 1 ? 1 / tw : 1
+    let dir: V3 = scale(fwd, Math.max(0, 1 - tw * k))
+    for (const s of sources) dir = addScaled(dir, s.dir, s.w * k)
+    dir = norm(dir, fwd)
+    if (sources.length) gazeWorld = sources.reduce((best, s) => (s.w > best.w ? s : best)).p
+    const dl = qRotate(qConj(chestW.q), dir)
+    const yaw = Math.atan2(dl[0], dl[2]), pitch = Math.atan2(-dl[1], Math.hypot(dl[0], dl[2]))
+    const hy = 0.85 * clamp(yaw, -1.05, 1.05), hp = 0.85 * clamp(pitch, -0.45, 0.55)
+    const ry = yaw - hy, rpitch = pitch - hp
+    eyeX = clamp(ry / 0.38, -1, 1); eyeY = clamp(-rpitch / 0.3, -1, 1)
+    if (Math.abs(ry) > 0.38 + 1e-3 || Math.abs(rpitch) > 0.3 + 1e-3)
+      diag({ code: 'GAZE_LIMIT', joint: 'head', observed: Math.max(Math.abs(ry) - 0.38, Math.abs(rpitch) - 0.3), limit: 0, unit: 'rad', severity: 'info', suggestion: 'Gaze target is outside head + eye range; turn the body toward it.' })
+    tw = 0
+    local.neck = { p: J.neck.rest.p, q: yawPitchRoll(0.35 * hy, 0.35 * hp, 0) }
+    local.head = { p: J.head.rest.p, q: yawPitchRoll(0.65 * hy + body.headYaw, 0.65 * hp + body.headPitch, body.headRoll) }
+  }
+
+  // 9. Legs: analytic two-bone IK to the planned feet, stable forward knee pole.
+  if (feet.L && feet.R) {
+    const fwd = qRotate(root.q, [0, 0, 1])
+    for (const s of ['L', 'R'] as const) {
+      const f = feet[s]!
+      const footQ = yawPitchRoll(f.yaw, f.pitch, 0)
+      const ankleT = add(f.p, qRotate(footQ, [0, d.ankleHeight, 0]))
+      const hipW = compose(pelvisW, J[`hip.${s}`].rest)
+      const pole = norm(add(fwd, scale(qRotate(root.q, [1, 0, 0]), sideSign(s) * 0.12)))
+      const ik = solveTwoBone(hipW.p, ankleT, d.thigh, d.shin, pole, 0.9995)
+      if (ik.miss > 1e-3) diag({ code: 'FOOT_UNREACHABLE', joint: `ankle.${s}`, observed: ik.miss, limit: 1e-3, unit: 'm', severity: 'warning', suggestion: 'Foot target is out of leg reach; check stride and pelvis height.' })
+      const thighQ = qAimDown(sub(ik.mid, hipW.p), ik.bend)
+      const shinQ = qAimDown(sub(ik.end, ik.mid), ik.bend)
+      local[`hip.${s}`] = { p: J[`hip.${s}`].rest.p, q: qNorm(qMul(qConj(pelvisW.q), thighQ)) }
+      local[`knee.${s}`] = { p: J[`knee.${s}`].rest.p, q: qNorm(qMul(qConj(thighQ), shinQ)) }
+      local[`ankle.${s}`] = { p: J[`ankle.${s}`].rest.p, q: qNorm(qMul(qConj(shinQ), footQ)) }
+    }
+  }
+
+  // 10. Arms: blend gesture goals in chest space by priority; contacts (reach/grip) override last.
+  const handOpen: Partial<Record<Side, number>> = {}, handPoint: Partial<Record<Side, number>> = {}
+  const goals: Partial<Record<Side, { target: V3; pole: V3; hand: Q; open: number; point: number }>> = {}
+  for (const s of ['L', 'R'] as const) if (rest[s]) { const r = rest[s]!; goals[s] = { target: r.target, pole: r.pole, hand: r.hand ?? QI, open: r.open ?? 0.55, point: 0 } }
+  for (const a of acts) {
+    const g = a.tr.def.arms?.(ctxFor(a, toChest))
+    if (!g) continue
+    for (const s of ['L', 'R'] as const) {
+      const x = g[s], cur = goals[s]
+      if (!x || !cur) continue
+      goals[s] = { target: lerp3(cur.target, x.target, a.w), pole: lerp3(cur.pole, x.pole, a.w), hand: x.hand ? qSlerp(cur.hand, x.hand, a.w) : cur.hand, open: lerp(cur.open, x.open ?? cur.open, a.w), point: lerp(cur.point, x.point ?? 0, a.w) }
+    }
+  }
+  const handW: Partial<Record<Side, Q>> = {}
+  for (const s of ['L', 'R'] as const) {
+    const gl = goals[s]
+    if (!gl) continue
+    const k = sideSign(s)
+    let target = gl.target, pole = gl.pole, hand = gl.hand, open = gl.open, point = gl.point
+    const c = contacts[s]
+    if (c) {
+      const tC = toChest(c.target), gC = qNorm(qMul(qConj(chestW.q), c.grasp))
+      target = lerp3(target, tC, c.w); pole = lerp3(pole, [k * 0.8, -1, -0.5], c.w); hand = qSlerp(hand, gC, c.w)
+      open = lerp(open, c.gripping ? 0.12 : 0.95, c.w); point = lerp(point, 0, c.w)
+    }
+    const shW = compose(chestW, J[`shoulder.${s}`].rest)
+    const hq = qNorm(qMul(chestW.q, hand))
+    const gripW = transformPoint(chestW, target)
+    const wristT = sub(gripW, qRotate(hq, [0, -d.gripDistance, 0]))
+    const ik = solveTwoBone(shW.p, wristT, d.upperArm, d.forearm, qRotate(chestW.q, norm(pole)), 0.9995)
+    if (c && c.w > 0.999 && ik.miss > 0.01 * rig.height)
+      diag({ code: 'REACH_SHORT', joint: `wrist.${s}`, observed: ik.miss, limit: 0.01 * rig.height, unit: 'm', severity: 'warning', suggestion: 'Hand cannot reach the contact target; see UNREACHABLE_TARGET in the plan diagnostics.' })
+    const bendBack = scale(ik.bend, -1)
+    const upperQ = qAimDown(sub(ik.mid, shW.p), bendBack)
+    const foreQ = qAimDown(sub(ik.end, ik.mid), bendBack)
+    local[`shoulder.${s}`] = { p: J[`shoulder.${s}`].rest.p, q: qNorm(qMul(qConj(chestW.q), upperQ)) }
+    local[`elbow.${s}`] = { p: J[`elbow.${s}`].rest.p, q: qNorm(qMul(qConj(upperQ), foreQ)) }
+    local[`wrist.${s}`] = { p: J[`wrist.${s}`].rest.p, q: qNorm(qMul(qConj(foreQ), hq)) }
+    handOpen[s] = open; handPoint[s] = point; handW[s] = hq
+  }
+
+  // 11. World transforms and sockets.
+  const pose0: Pose = { root, local, face: {}, contacts: [], props: {} }
+  const world: Record<string, Anchor> = {}
+  for (const j of rig.joints) world[j.id] = compose(j.parent ? world[j.parent] : pose0.root, local[j.id])
+  const sockets: Record<string, V3> = {}
+  for (const [id, s] of Object.entries(rig.sockets)) if (world[s.joint]) sockets[id] = transformPoint(world[s.joint], s.local.p)
+
+  // 12. Props bound to sockets (attach/release without pops; invalid grips never move the prop).
+  const props: Record<string, Anchor> = {}
+  for (const p of Object.values(plan.props)) {
+    let a: Anchor = p.rest
+    for (const g of plan.grips) {
+      if (g.prop !== p.id || !g.valid) continue
+      if ((t >= g.t0 && t < g.t1) || opt.forceGrip === g.track) a = { p: add(sockets[`grip.${g.side}`], g.offset), q: p.rest.q }
+      else if (t >= g.t1) a = g.release
+    }
+    props[p.id] = a
+  }
+
+  // 13. Face: baseline expression, acting deltas, gaze, blinks, hands.
+  const face: Face = { ...NEUTRAL }
+  let replace = 0
+  for (const a of acts) if (a.tr.def.replacesBaseline && a.tr.def.face) replace += a.w
+  const baseline = EXPRESSIONS[plan.baseline] ?? {}
+  for (const [ch, v] of Object.entries(baseline)) face[ch] = (face[ch] ?? 0) + v * (1 - clamp(replace))
+  for (const a of acts) {
+    const f = a.tr.def.face?.(ctxFor(a, toChest))
+    if (f) for (const [ch, v] of Object.entries(f)) face[ch] = (face[ch] ?? 0) + v * a.w
+  }
+  face['eye.x'] += eyeX; face['eye.y'] += eyeY
+  const blink = blinkAt(plan.blinks, t) * (1 - clamp(face.squint * 1.5))
+  face['lid.L'] = face['lid.L'] + (1 - face['lid.L']) * blink
+  face['lid.R'] = face['lid.R'] + (1 - face['lid.R']) * blink
+  for (const s of ['L', 'R'] as const) { if (handOpen[s] !== undefined) face[`hand.${s}.open`] = handOpen[s]!; if (handPoint[s] !== undefined) face[`hand.${s}.point`] = handPoint[s]! }
+
+  const contactList: { socket: string; target: string; weight: number }[] = []
+  for (const s of ['L', 'R'] as const) if (feet[s]?.planted) contactList.push({ socket: `sole.${s}`, target: 'floor', weight: 1 })
+  for (const s of ['L', 'R'] as const) { const c = contacts[s]; if (c?.gripping && c.grip) contactList.push({ socket: `grip.${s}`, target: c.grip.targetId, weight: 1 }) }
+
+  const pose: Pose = { root, local, face: clampFace(face), gazeWorld, contacts: contactList, props }
+  return { pose, diagnostics: diags, sockets, world }
+}
+
+export const _keep = { QI, has: 0 }

@@ -69,9 +69,11 @@ export function verifyMedia(file: string, exp: Expectation & { refs?: string }, 
   const flagged: number[] = []
   for (let i = 1; i < gray.length; i++) {
     if (!(exp.motion?.[i] > eps)) continue
-    let d = 0; const p = gray[i - 1], c = gray[i]
-    for (let k = 0; k < c.length; k++) d += Math.abs(c[k] - p[k])
-    if (d / c.length < 0.02) flagged.push(i)
+    // Unchanged = tiny mean difference AND no local change: small movements of flat-shaded shapes barely move the
+    // mean of a 96×96 downscale, but they always leave a few clearly changed pixels; a frozen frame does not.
+    let d = 0, mx = 0; const p = gray[i - 1], c = gray[i]
+    for (let k = 0; k < c.length; k++) { const v = Math.abs(c[k] - p[k]); d += v; if (v > mx) mx = v }
+    if (d / c.length < 0.02 && mx < 4) flagged.push(i)
   }
   let run1 = 0, longest = 0
   for (let i = 0; i < flagged.length; i++) { run1 = i && flagged[i] === flagged[i - 1] + 1 ? run1 + 1 : 1; longest = Math.max(longest, run1) }

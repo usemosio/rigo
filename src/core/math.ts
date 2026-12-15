@@ -13,6 +13,8 @@ export const smoother = (t: number): number => { t = clamp(t); return t * t * t 
 /** Ramp 0→1 across [a, b] in absolute units, smoothed. */
 export const ramp = (x: number, a: number, b: number): number => (b <= a ? (x >= b ? 1 : 0) : smoother((x - a) / (b - a)))
 /** Overshoot then settle (back easing), t in [0,1]. */
+/** Attack curve: starts at rest (zero speed), reaches 1 at u = 1, overshoots softly and settles by u = 1.6. */
+export const attack = (u: number, overshoot = 1): number => smoother(Math.min(1, u)) + 0.12 * overshoot * (u > 0.6 && u < 1.6 ? Math.sin(Math.PI * (u - 0.6)) ** 2 : 0)
 export const back = (t: number, s = 1.6): number => { t = clamp(t) - 1; return t * t * ((s + 1) * t + s) + 1 }
 /** Damped settle used for secondary motion: analytic in t, never integrated. */
 export const settle = (t: number, freq = 2.2, damp = 6): number => (t <= 0 ? 0 : 1 - Math.exp(-damp * t) * Math.cos(TAU * freq * t))

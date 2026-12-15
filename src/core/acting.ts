@@ -1,6 +1,6 @@
 // Acting verbs built from a few shared primitives (timing curves, head gestures, arm poses, personality factors).
 // No per-character branches: proportions come from the rig, energy and size from the personality.
-import { type V3, PI, TAU, add, back, clamp, lerp, norm, ramp, scale, settle, smoother, sub } from './math.ts'
+import { type V3, PI, TAU, QI, qSlerp, add, attack as attackCurve, clamp, lerp, norm, ramp, scale, settle, smoother, sub } from './math.ts'
 import { EXPRESSIONS, resolveExpression } from './face.ts'
 import { handQuat } from './hand.ts'
 import { motionFactors } from './personality.ts'
@@ -14,7 +14,9 @@ import type { Side } from './types.ts'
 export function actionCurve(local: number, o: { antic?: number; attack?: number; overshoot?: number } = {}): number {
   const antic = o.antic ?? 0.12, attack = o.attack ?? 0.25
   if (local < antic) return -0.08 * Math.sin((PI * local) / antic) // small wind-up the other way
-  return back((local - antic) / attack, 1.2 * (o.overshoot ?? 1))
+  // Attack from rest with zero initial speed, then a soft overshoot that settles (easeOutBack started at ~4.7× the
+  // mean speed: most of the travel happened in the first frame, a visible snap at 24 fps).
+  return attackCurve((local - antic) / attack, o.overshoot ?? 1)
 }
 /** Damped oscillation for nods and head shakes: count cycles over `dur`, decaying. */
 export const damped = (local: number, dur: number, count: number) => Math.sin((TAU * count * local) / dur) * Math.exp((-2.2 * local) / dur)
@@ -101,9 +103,9 @@ def({
   arms: c => {
     const out: Partial<Record<Side, ArmGoal>> = {}, k = actionCurve(c.local, { antic: 0.08, attack: 0.22, overshoot: F(c).overshoot })
     for (const side of ['L', 'R'] as const) {
-      const rest = c.rest[side]; if (!rest || !c.shoulder[side]) continue
+      const rest = c.prior[side] ?? c.rest[side]; if (!rest || !c.shoulder[side]) continue
       const s = sideSign(side), v: V3 = [s * 0.48, -0.5, 0.35]
-      out[side] = { target: add(scale(rest.target, 1 - clamp(k)), scale(at(c, side, v), clamp(k))), pole: [s, -0.6, -0.3], hand: handQuat([s * 0.7, 0.1, 0.7], [0, 1, 0], side), open: 1 }
+      out[side] = { target: add(scale(rest.target, 1 - clamp(k)), scale(at(c, side, v), clamp(k))), pole: add(scale(rest.pole, 1 - clamp(k)), scale([s, -0.6, -0.3], clamp(k))), hand: qSlerp(rest.hand ?? QI, handQuat([s * 0.7, 0.1, 0.7], [0, 1, 0], side), clamp(k)), open: 1 }
     }
     return out
   },
@@ -120,8 +122,8 @@ def({
     const w = c.target(String(c.opts.target ?? 'camera')), dir = w ? norm(sub(c.toChest(w), sh)) : norm([s * 0.4, 0, 1])
     const k = clamp(actionCurve(c.local, { antic: 0.06, attack: 0.3, overshoot: F(c).overshoot }), 0, 1.15)
     const goal = add(sh, scale(norm(add(dir, [0, -0.35, 0])), 0.82 * c.reach))
-    const rest = c.rest[side]!
-    return { [side]: { target: add(scale(rest.target, 1 - Math.min(1, k)), scale(goal, Math.min(1, k))), pole: [s * 0.7, -1, -0.4], hand: handQuat(norm(add(dir, [0, 0.1, 0])), [0, 1, 0.2], side), open: 1 } }
+    const rest = c.prior[side] ?? c.rest[side]!
+    return { [side]: { target: add(scale(rest.target, 1 - Math.min(1, k)), scale(goal, Math.min(1, k))), pole: add(scale(rest.pole, 1 - Math.min(1, k)), scale([s * 0.7, -1, -0.4], Math.min(1, k))), hand: qSlerp(rest.hand ?? QI, handQuat(norm(add(dir, [0, 0.1, 0])), [0, 1, 0.2], side), Math.min(1, k)), open: 1 } }
   },
   gaze: c => String(c.opts.look ?? c.opts.target ?? 'camera'),
 })
@@ -134,8 +136,8 @@ def({
     const side = c.side, s = sideSign(side), sh = c.shoulder[side]; if (!sh) return {}
     const w = c.target(String(c.opts.target ?? 'camera')), dir = w ? norm(sub(c.toChest(w), sh)) : norm([s * 0.3, 0.2, 1])
     const k = clamp(actionCurve(c.local, { antic: 0.1, attack: 0.25, overshoot: F(c).overshoot }), -0.1, 1.1)
-    const rest = c.rest[side]!, goal = add(sh, scale(dir, 0.94 * c.reach))
-    return { [side]: { target: add(scale(rest.target, 1 - k), scale(goal, k)), pole: [s * 0.5, -1, -0.3], hand: handQuat(dir, [-s, 0, 0], side), open: 0.08, point: 1 } }
+    const rest = c.prior[side] ?? c.rest[side]!, goal = add(sh, scale(dir, 0.94 * c.reach))
+    return { [side]: { target: add(scale(rest.target, 1 - k), scale(goal, k)), pole: add(scale(rest.pole, 1 - k), scale([s * 0.5, -1, -0.3], k)), hand: qSlerp(rest.hand ?? QI, handQuat(dir, [-s, 0, 0], side), k), open: 0.08, point: 1 } }
   },
   body: c => ({ chestYaw: 0.08 * smoother(c.local / 0.3) * (c.side === 'R' ? 1 : -1) }),
   gaze: c => String(c.opts.target ?? 'camera'),

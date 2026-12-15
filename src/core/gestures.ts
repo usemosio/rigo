@@ -1,6 +1,6 @@
 // Built-in acting vocabulary. Gestures speak in chest space and in units of the actor's own reach,
 // so the same wave reads correctly on a short-armed grandpa and a long-limbed stickman.
-import { type Q, type V3, PI, TAU, add, back, clamp, cross, norm, qFromBasis, ramp, reject, scale, settle, sub, smoother, len } from './math.ts'
+import { type Q, type V3, PI, TAU, QI, qSlerp, add, attack, clamp, cross, norm, qFromBasis, ramp, reject, scale, settle, sub, smoother, len } from './math.ts'
 import { EXPRESSIONS, resolveExpression } from './face.ts'
 import type { ArmGoal, GestureCtx, VerbDef } from './registry.ts'
 import type { Side } from './types.ts'
@@ -23,13 +23,13 @@ registerVerb({ id: 'mosio.hold@1', verb: 'hold', envelope: { in: 0.1, out: 0.1 }
 
 // Wave: weight shift, elbow leads, hand overshoots, wrist lags the forearm, fingers soft, then settle.
 registerVerb({
-  id: 'mosio.wave@1', verb: 'wave', requires: armReq, fallbacks: ['antennaWave'], envelope: { in: 0.05, out: 0.38 }, priority: 20,
+  id: 'mosio.wave@1', verb: 'wave', requires: armReq, fallbacks: ['antennaWave'], envelope: { in: 0.15, out: 0.38 }, priority: 20,
   arms: c => {
     const side = c.side, s = sideSign(side)
     const pf = motionFactors(c.personality)
-    const raise = back((c.local * pf.tempo) / 0.42, 1.4 * pf.overshoot) // overshoot on arrival
+    const raise = attack((c.local * pf.tempo) / 0.42, 1.4 * pf.overshoot) // smooth start, overshoot on arrival
     const elbowLead = smoother(c.local / 0.22)
-    const rest = c.rest[side]
+    const rest = c.prior[side] ?? c.rest[side]
     if (!rest || !c.shoulder[side]) return {}
     const amp = 0.17 * pf.amplitude * ramp(c.local, 0.3, 0.55)
     const ph = TAU * 2.0 * pf.tempo * Math.max(0, c.local - 0.3)
@@ -100,6 +100,10 @@ registerVerb({
   gaze: c => String(c.opts.target ?? 'camera'),
 })
 
+/** Built-in emotion name for body/arm acting; an extension expression without a built-in counterpart → 'custom'
+ * (face only plus a small lift), never the surprise flinch. */
+const reactKind = (c: GestureCtx): string => { const b = resolveExpression(c.opts.emotion); return b ?? (c.expression(c.opts.emotion) ? 'custom' : 'surprise') }
+
 // React: gaze and pupils lead, brows follow, the body recoils last, then settles.
 registerVerb({
   id: 'mosio.react@1', verb: 'react', envelope: { in: 0.02, out: 0.4 }, priority: 12, replacesBaseline: true,
@@ -117,8 +121,9 @@ registerVerb({
     return out
   },
   body: c => {
-    const e = resolveExpression(c.opts.emotion) ?? 'surprise'
+    const e = reactKind(c)
     const k = typeof c.opts.weight === 'number' ? c.opts.weight : 1
+    if (e === 'custom') { const b = smoother(c.local / 0.3); return { headPitch: -0.05 * b * k, chestPitch: -0.03 * b * k } }
     if (e === 'surprise') { const r = settle(Math.max(0, c.local - 0.08), 1.4, 5) ; const hit = Math.exp(-4 * Math.max(0, c.local - 0.1)) * smoother((c.local - 0.06) / 0.1); return { chestPitch: -0.16 * hit * k - 0.05 * r * k, spinePitch: -0.04 * k * r, headPitch: -0.12 * hit * k - 0.03 * k, pelvisY: 0.01 * hit * k } }
     if (e === 'joy' || e === 'laugh') { const b = Math.abs(Math.sin(TAU * 2.2 * c.local)); return { pelvisY: 0.012 * b * k, chestPitch: -0.05 * k - 0.03 * b * k, headPitch: -0.1 * k, headRoll: 0.05 * Math.sin(TAU * 1.1 * c.local) * k } }
     if (e === 'sad') return { chestPitch: 0.12 * k, headPitch: 0.18 * k, spinePitch: 0.04 * k }
@@ -126,20 +131,20 @@ registerVerb({
     return {}
   },
   arms: c => {
-    const e = resolveExpression(c.opts.emotion) ?? 'surprise'
+    const e = reactKind(c)
     const out: Partial<Record<Side, ArmGoal>> = {}
     for (const side of ['L', 'R'] as const) {
-      const rest = c.rest[side]
+      const rest = c.prior[side] ?? c.rest[side]
       if (!rest || !c.shoulder[side]) continue
       const s = sideSign(side)
       if (e === 'surprise') {
-        const lift = smoother((c.local - 0.1) / 0.18)
+        const lift = smoother((c.local - 0.08) / 0.3)
         const v: V3 = [s * 0.42, -0.42 + 0.0 * lift, 0.32]
-        out[side] = { target: add(scale(rest.target, 1 - lift), scale(at(c, side, v), lift)), pole: [s * 0.8, -1, -0.4], hand: handQuat([s * 0.25, 1, 0.3], [0, 0, 1], side), open: 1 }
+        out[side] = { target: add(scale(rest.target, 1 - lift), scale(at(c, side, v), lift)), pole: add(scale(rest.pole, 1 - lift), scale([s * 0.8, -1, -0.4], lift)), hand: qSlerp(rest.hand ?? QI, handQuat([s * 0.25, 1, 0.3], [0, 0, 1], side), lift), open: 1 }
       } else if (e === 'joy' || e === 'laugh') {
         const open = smoother((c.local - 0.12) / 0.3)
         const v: V3 = [s * 0.62, -0.22 + 0.04 * Math.sin(TAU * 2.2 * c.local), 0.28]
-        out[side] = { target: add(scale(rest.target, 1 - open), scale(at(c, side, v), open)), pole: [s, -1, -0.3], hand: handQuat([s * 0.6, 0.6, 0.3], [0, 0.4, 1], side), open: 1 }
+        out[side] = { target: add(scale(rest.target, 1 - open), scale(at(c, side, v), open)), pole: add(scale(rest.pole, 1 - open), scale([s, -1, -0.3], open)), hand: qSlerp(rest.hand ?? QI, handQuat([s * 0.6, 0.6, 0.3], [0, 0.4, 1], side), open), open: 1 }
       }
     }
     return out

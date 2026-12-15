@@ -164,7 +164,7 @@ export function styledMaterial(spec: MaterialSpec, repeat: [number, number] = [2
   let m: THREE.Material
   if (tech === 'toon') m = new THREE.MeshToonMaterial({ color, map, gradientMap: toonGradient(), emissive: spec.emissive ? new THREE.Color(spec.emissive) : undefined })
   else if (tech === 'flat') m = new THREE.MeshBasicMaterial({ color, map })
-  else if (tech === 'clay') m = new THREE.MeshStandardMaterial({ color, map, roughness: 0.97, metalness: 0, bumpMap: clayBumpTexture(), bumpScale: 0.9 })
+  else if (tech === 'clay') m = new THREE.MeshStandardMaterial({ color, map, roughness: 0.92, metalness: 0, bumpMap: clayBumpTexture(), bumpScale: 6 })
   else m = new THREE.MeshStandardMaterial({ color, map, roughness: spec.roughness ?? 0.7, metalness: spec.metalness ?? 0.05, flatShading: true })
   m.userData.rigoCached = true
   styled.set(key, m); return m

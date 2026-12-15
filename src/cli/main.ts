@@ -14,6 +14,8 @@ const HELP = `rigo <command> [options]
   verify  render <shot.ts> <video.mp4>...                    media + provenance checks against the current shot
   verify  full   <shot.ts> <video.mp4>...                    core + render + provenance + frames re-rendered from the
                                                              current source (release gate; --fresh false skips the re-render)
+  inspect <shot.ts> [--json f] [--sheet false]               visual diagnostics: hidden expressions, out-of-frame beats,
+                                                             occluded props, clipping, sliding, pops (+ contact sheet)
   doctor                                                     check node, three, esbuild, playwright, chromium, ffmpeg
 
 Common options: --cast role=grandpa|stickman|beanVendor  --camera shop|fixed|closeup|orbit:<az>[:<el>]
@@ -29,6 +31,7 @@ export async function main(argv: string[]): Promise<number> {
   if (cmd === 'still') { const { still } = await import('./render.ts'); const r = await still({ shot: need(rest[0]), ...opt }); console.log(r.outs.join('\n')); return 0 }
   if (cmd === 'render') { const { video } = await import('./render.ts'); const r = await video({ shot: need(rest[0]), ...opt }); console.log(JSON.stringify({ out: r.out, frames: r.frames, size: r.size, elapsedMs: Math.round(r.elapsedMs), errors: r.errors, frameDiagnostics: r.frameDiagnostics }, null, 2)); return r.errors.length ? 1 : 0 }
   if (cmd === 'verify') return verifyCmd(rest, opt)
+  if (cmd === 'inspect') { const { inspectCmd } = await import('./inspect-cmd.ts'); return inspectCmd(need(rest[0]), opt) }
   console.error(`Unknown command "${cmd}".\n\n${HELP}`); return 2
 }
 

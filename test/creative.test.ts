@@ -16,7 +16,7 @@ test('look, limbs and silhouette options reach the figure spec', () => {
 
 test('extensions add expressions usable by express/react; unknown names are diagnosed', () => {
   const smug = defineExtension({ id: 'sitcom', expressions: { smug: { smile: 0.4, 'brow.L': 0.5, 'brow.R': -0.2, squint: 0.4, 'mouth.side': 0.8 } } })
-  const s = shot({ fps: 24, frames: 48, size: [64, 64], cast: { lead: character({ id: 'a' }) }, extensions: [smug],
+  const s = shot({ fps: 24, frames: 48, size: [64, 64], seed: 1, camera: () => ({ pos: [0, 1, 4], look: [0, 1, 0], fov: 30 }), cast: { lead: character({ id: 'a' }) }, extensions: [smug],
     performance: performance('lead', [['express', 0, 48, { emotion: 'smug' }], ['react', 24, 48, { emotion: 'nope' }]], { frames: 48 }) })
   const { plans } = evaluateShot(s)
   const face = sample(plans.lead, 20).pose.face

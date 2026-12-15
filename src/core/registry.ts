@@ -38,6 +38,9 @@ export type GestureCtx = {
   readonly reach: number
   /** Resting arm goal per side (already includes gait swing). */
   readonly rest: Readonly<Partial<Record<Side, ArmGoal>>>
+  /** Arm goal per side from the layers applied before this one (lower priority, carries, seat) — start gestures here so
+   *  overlapping actions blend from the current pose instead of snapping back to rest. Equals `rest` outside arms(). */
+  readonly prior: Readonly<Partial<Record<Side, ArmGoal>>>
   /** World → chest space conversion at this frame. */
   readonly toChest: (world: V3) => V3
   readonly target: (id: string) => V3 | undefined

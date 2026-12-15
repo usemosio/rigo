@@ -3,7 +3,7 @@
 Read this first after any context reset. Then `git log --oneline -15` and `git status`.
 
 - Repo: local `/home/user/mosio-character`, remote `origin = github.com/usemosio/rigo` (main = b675cf4).
-- Working branch: `dev/m5-m9` (local only; **no push/publish without explicit authorization**).
+- Working branch: `dev/m5-m9`, pushed to origin with the user's authorization (2026-12-15). Do not touch `main` and do not publish without explicit authorization.
 - Review baseline: b675cf4. No later remote commits existed when M5 started.
 
 ## Existing architecture (at b675cf4)
@@ -41,13 +41,13 @@ M9 (agent experience). M5–M8 done locally. Order: M5 → M6 → M7 → M8 → 
 ## Status
 | Milestone | Status | Evidence |
 |---|---|---|
-| M5 | COMPLETE (local) | registration tests (src, minified); verify negative tests (15); `npm run test:integration` PASS 20/20 (clean copy → npm ci → build → pack → fresh consumer: custom actor + verb, character() + custom part, built-in; still/render/verify full/preview; docs+skills shipped); `npm run verify` PASS; CI workflow written (never run on GitHub: no push authorization) |
+| M5 | COMPLETE (local) | registration tests (src, minified); verify negative tests (15); `npm run test:integration` PASS 20/20 (clean copy → npm ci → build → pack → fresh consumer: custom actor + verb, character() + custom part, built-in; still/render/verify full/preview; docs+skills shipped); `npm run verify` PASS; GitHub Actions CI green on ubuntu/macOS/windows × node 22/24 + integration (run 49554776142) |
 | M6 | COMPLETE (local) | `character()` + `@usemosio/rigo/model` + `definePart`/`figureAdapterWith`/`defineAnatomy`; 3 unseen characters (nenek, pakBudi, bolt) 13 lines each, no core branches; docs/M6-AUTHORING.md; test/character.test.ts |
 | M7 | COMPLETE (local) | sit/stand, take/carry/place (two-hand, handover), run, enter/exit, turnTo, nod/shake/glance/lean/listen/speak/shrug/present/pointAt/think/pose, personality, masks/priorities, saccades, PROP_IN_BODY; test/acting.test.ts (9) |
 | M8 | COMPLETE (local) | 4 benchmarks, 6 MP4s all `verify full` PASS, contact sheets + stills in docs/benchmarks, numbers + limitations in docs/M8-BENCHMARKS.md; verifier now pixel-space |
 | M9 | COMPLETE (local; AX = self-test) | CLI `rigo preview/still/render/verify/doctor`; README, docs/SDK.md, docs/ARCHITECTURE.md, skills/rigo (7 files); freeze dd9ee35 → fresh-agent authoring test: success, first valid MP4 6.9 min, 14 errors, 11 doc gaps → docs fixed + hijab drape/hair fix; docs/ax/, EVIDENCE.md |
 
 ## Exact next steps
-1. Waiting for the user: authorization to push `dev/m5-m9` (and later to publish). Nothing has been pushed.
+1. `dev/m5-m9` is pushed and CI is green. Next decisions are the user's: PR/merge to `main`, commit author identity, LICENSE, npm publish.
 2. Open items: path planning for `take`, elbow crease artifacts, sky/time-of-day for sets, back-of-head art for
-   bean cards, SVG/2D backend, audio + lip sync, run CI on GitHub, repeat AX test with a second fresh agent on the updated docs.
+   bean cards, SVG/2D backend, audio + lip sync repeat AX test with a second fresh agent on the updated docs.

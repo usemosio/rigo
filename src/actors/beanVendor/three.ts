@@ -5,7 +5,7 @@
 // (front / three-quarter / profile / rear) comes from the actor's yaw relative to the camera.
 import * as THREE from 'three'
 import type { Pose, Recipe, Rig } from '../../core/index.ts'
-import { type ActorAdapter, type ApplyContext, registerAdapter } from '../../render/adapter.ts'
+import { type ActorAdapter, type ApplyContext, defineAdapter } from '../../render/adapter.ts'
 import { disposeDeep, radialShadow } from '../../render/util.ts'
 
 const LINE = '#3b2316'
@@ -226,4 +226,5 @@ export function createBeanVendor(recipe: Recipe, rig: Rig): ActorAdapter {
   }
 }
 
-registerAdapter('mosio.beanVendor@1', (r, rig) => createBeanVendor(r, rig))
+/** Pass to mount()/boot(): `{ adapters: [beanVendorAdapter] }`. */
+export const beanVendorAdapter = defineAdapter('mosio.beanVendor@1', (r, rig) => createBeanVendor(r, rig))

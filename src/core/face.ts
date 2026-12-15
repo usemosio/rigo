@@ -66,10 +66,13 @@ export function blinkAt(events: readonly BlinkEvent[], t: number): number {
   return v
 }
 
+const KNOWN = new Set<string>(FACE_CHANNELS)
+/** Clamp the standard channels; custom channels (e.g. "antenna.wave", "lid.open") pass through unchanged. */
 export const clampFace = (f: Face): Face => {
   const o: Face = {}
   for (const k of Object.keys(f)) {
     const v = f[k]
+    if (!KNOWN.has(k)) { o[k] = Number.isFinite(v) ? v : 0; continue }
     o[k] = k === 'pupil' ? clamp(v, 0.25, 1.6) : k.startsWith('eye.') || k.startsWith('brow') || k === 'smile' ? clamp(v, -1, 1) : clamp(v, 0, 1)
   }
   return o

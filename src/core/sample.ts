@@ -6,7 +6,7 @@ import {
   qRotate, qSlerp, qX, qY, qZ, ramp, scale, smoother, sub, transformPoint, inverseTransformPoint, PI, TAU,
 } from './math.ts'
 import { EXPRESSIONS, NEUTRAL, blinkAt, clampFace, type Face } from './face.ts'
-import { footAt, rootAt, type FootState } from './locomotion.ts'
+import { footAt, rootAt, travelAt, type FootState } from './locomotion.ts'
 import { solveTwoBone } from './ik.ts'
 import type { ArmGoal, BodyDelta, GestureCtx } from './registry.ts'
 import { sideSign } from './rig.ts'
@@ -132,7 +132,7 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
   }
   const ctxFor = (a: Act, toChest: (p: V3) => V3): GestureCtx => ({
     t, local: a.local, dur: a.tr.t1 - a.tr.t0, u: a.u, weight: a.w, opts: a.tr.opts, side: a.tr.side, rig, actor: plan.actor, seed: plan.seed,
-    shoulder: sh, reach, rest, toChest, target: id => plan.world[id],
+    shoulder: sh, reach, rest, toChest, target: id => plan.world[id], personality: plan.personality,
   })
 
   // 5. Body layers.
@@ -328,7 +328,7 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
   for (const s of ['L', 'R'] as const) if (feet[s]?.planted) contactList.push({ socket: `sole.${s}`, target: 'floor', weight: 1 })
   for (const s of ['L', 'R'] as const) { const c = contacts[s]; if (c?.gripping && c.grip) contactList.push({ socket: `grip.${s}`, target: c.grip.targetId, weight: 1 }) }
 
-  const pose: Pose = { root, local, face: clampFace(face), gazeWorld, contacts: contactList, props }
+  const pose: Pose = { root, local, face: clampFace(face), gazeWorld, contacts: contactList, props, travel: travelAt(plan.root, t) }
   return { pose, diagnostics: diags, sockets, world }
 }
 

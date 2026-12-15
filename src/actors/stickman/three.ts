@@ -1,7 +1,7 @@
 // Stickman · minimal 3D strokes. Imports nothing from any other actor: it reads only its own pose.
 import * as THREE from 'three'
 import type { Pose, Recipe, Rig } from '../../core/index.ts'
-import { type ActorAdapter, type ApplyContext, registerAdapter } from '../../render/adapter.ts'
+import { type ActorAdapter, type ApplyContext, defineAdapter } from '../../render/adapter.ts'
 import { disposeDeep, flat, radialShadow, setAnchor } from '../../render/util.ts'
 
 const U = 0.4
@@ -128,4 +128,5 @@ export function createStickman(recipe: Recipe, rig: Rig): ActorAdapter {
   return { id: 'mosio.stickman.three@1', object: root, apply, landmarks: () => ({ ...landmarks }), dispose: () => { disposeDeep(root); root.removeFromParent() } }
 }
 
-registerAdapter('mosio.stickman@1', (r, rig) => createStickman(r, rig))
+/** Pass to mount()/boot(): `{ adapters: [stickmanAdapter] }`. */
+export const stickmanAdapter = defineAdapter('mosio.stickman@1', (r, rig) => createStickman(r, rig))

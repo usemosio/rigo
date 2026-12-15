@@ -12,3 +12,4 @@ export { compile, shoulderAt, SOLVER, MAX_LEAN, type Plan, type CompileInput, ty
 export { sample, sampleAt, type Sample } from './sample.ts'
 export * from './recipe.ts'
 export * from './audit.ts'
+export * from './personality.ts'

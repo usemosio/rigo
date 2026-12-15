@@ -1,7 +1,7 @@
 // Author-facing API: one source file imports an actor recipe, a performance and a camera.
 // A Shot is pure data + pure functions; it can be evaluated in Node without a renderer.
 import fixturesJson from '../fixtures/fixtures.json' with { type: 'json' }
-import { type Plan, type PropDef, type Recipe, type Rig, type Score, type V3, type WorldTargets, type Placement, compile, rigFromRecipe, rootAt, seconds, lerp, lerp3, smoother, ramp, clamp, scoreFromTuples, type TrackTuple } from './core/index.ts'
+import { type Extension, type Plan, type PropDef, type Recipe, type Rig, type Score, type V3, type WorldTargets, type Placement, compile, rigFromRecipe, rootAt, seconds, lerp, lerp3, smoother, ramp, clamp, scoreFromTuples, type TrackTuple } from './core/index.ts'
 import { cupScene as cupFixture, type Fixtures } from './scenes/fixtureCup.ts'
 
 export type PerformanceBuild = { score: Score; world: WorldTargets; props: PropDef[]; start?: Placement }
@@ -17,7 +17,12 @@ export type ShotSpec = {
   performance: Performance
   camera: CameraFn
   stage?: StageSpec
-  /** Extra trusted modules the renderer must load (custom adapters/verbs), relative to the project root. */
+  /** Pure extensions passed by value (custom verbs, fallbacks). */
+  extensions?: readonly Extension[]
+  /** Modules exporting adapter definitions (defineAdapter) for custom actors, relative to this shot file.
+   *  Only the renderer loads them, so the shot stays evaluable in Node without Three.js. */
+  adapters?: readonly string[]
+  /** @deprecated use `adapters` (paths relative to the shot file). Paths relative to the working directory. */
   modules?: readonly string[]
   name?: string
 }
@@ -39,7 +44,7 @@ export function evaluateShot(s: Shot): { rigs: Record<string, Rig>; plans: Recor
     const b = s.performance.build(role, rig, recipe)
     if (b.score.fpsNum / b.score.fpsDen !== s.fps / s.fpsDen) throw new Error(`shot: performance clock ${b.score.fpsNum}/${b.score.fpsDen} differs from shot fps ${s.fps}/${s.fpsDen}`)
     rigs[role] = rig; builds[role] = b
-    plans[role] = compile({ rig, score: b.score, world: b.world, props: b.props, seed: s.seed, recipe, start: b.start })
+    plans[role] = compile({ rig, score: b.score, world: b.world, props: b.props, seed: s.seed, recipe, start: b.start, verbs: (s.extensions ?? []).flatMap(e => e.verbs ?? []) })
   }
   return { rigs, plans, builds }
 }

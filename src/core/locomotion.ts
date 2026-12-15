@@ -46,6 +46,17 @@ export function rootAt(path: RootPath, t: number): Placement {
   return cur
 }
 
+/** Arc length travelled along the (piecewise straight) root path at time t. */
+export function travelAt(path: RootPath, t: number): number {
+  let d = 0
+  for (const s of path.segs) {
+    if (t < s.t0) break
+    if (t >= s.t1) { d += len(sub(s.p1, s.p0)); continue }
+    d += len(sub(rootAt(path, t).p, s.p0)); break
+  }
+  return d
+}
+
 export const footPlacement = (root: Placement, side: Side, stanceWidth: number): Placement => {
   const x = side === 'L' ? stanceWidth : -stanceWidth
   return { p: add(root.p, qRotate(qY(root.yaw), [x, 0, 0])), yaw: root.yaw }

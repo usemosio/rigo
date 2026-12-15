@@ -9,7 +9,7 @@ import { parseArgs } from './args.ts'
 import { CATALOG, byName } from '../src/actors/catalog.ts'
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-export type BuildOptions = { shot: string; cast?: string; size?: string; camera?: string; disable?: string; out?: string; frames?: string }
+export type BuildOptions = { shot: string; cast?: string; size?: string; camera?: string; disable?: string; out?: string; frames?: string; stage?: string; style?: string }
 
 export async function build(o: BuildOptions): Promise<{ dir: string; html: string; name: string; size: [number, number]; frames: number; fps: number; castIds: string[] }> {
   const shotPath = path.resolve(o.shot)
@@ -18,7 +18,7 @@ export async function build(o: BuildOptions): Promise<{ dir: string; html: strin
   for (const kv of (o.cast ?? '').split(',').filter(Boolean)) { const [role, name] = kv.split('='); if (!byName(name)) throw new Error(`Unknown actor "${name}". Known: ${Object.values(CATALOG).map(c => c.name).join(', ')}`); overrides[role] = name }
   const castIds = Object.entries(base.cast as Record<string, { id: string }>).map(([role, r]) => (overrides[role] ? byName(overrides[role])![0] : r.id))
   const size: [number, number] = o.size ? (o.size.split('x').map(Number) as [number, number]) : base.size
-  const name = o.out ? path.basename(o.out) : `${base.name ?? path.basename(shotPath, '.ts')}${o.cast ? '-' + Object.values(overrides).join('-') : ''}-${size[0]}x${size[1]}`
+  const name = o.out ? path.basename(o.out) : `${base.name ?? path.basename(shotPath, '.ts')}${o.cast ? '-' + Object.values(overrides).join('-') : ''}${o.stage ? '-' + o.stage : ''}${o.style ? '-styled' : ''}${o.disable ? '-no-' + o.disable : ''}-${size[0]}x${size[1]}`
   const dir = path.resolve(o.out ?? path.join(ROOT, 'out', 'pages', name))
   fs.mkdirSync(dir, { recursive: true })
   const imp = (p: string) => JSON.stringify(path.resolve(ROOT, p))
@@ -28,13 +28,16 @@ export async function build(o: BuildOptions): Promise<{ dir: string; html: strin
   const castExpr = `{ ...base.cast${Object.keys(overrides).map(role => `, ${JSON.stringify(role)}: __r_${role}()`).join('')} }`
   const cam = o.camera ?? ''
   const camExpr = !cam ? 'base.camera' : cam === 'fixed' ? 'S.fixedCamera()' : cam === 'shop' ? 'S.shopCamera()' : cam === 'closeup' ? 'S.shopCamera({ closeUps: [{ from: 150, to: 200 }] })'
-    : cam.startsWith('orbit') ? `S.orbitCamera({ azimuth: ${Number(cam.split(':')[1] ?? 0)}, elevation: ${Number(cam.split(':')[2] ?? 8)} })` : 'base.camera'
+    : cam.startsWith('orbit') ? `S.orbitCamera({ azimuth: ${Number(cam.split(':')[1] ?? 0)}, elevation: ${Number(cam.split(':')[2] ?? 8)}${cam.split(':')[3] ? `, distance: ${Number(cam.split(':')[3])}, lookAt: ${Number(cam.split(':')[4] ?? 0.5)}` : ''} })` : 'base.camera'
   const entry = [
     `import base from ${JSON.stringify(shotPath)}`,
     `import * as S from ${imp('src/shot.ts')}`,
     `import { boot } from ${imp('src/render/boot.ts')}`,
     ...adapterImports, ...extra, ...recipeImports,
-    `const s = S.shot({ ...base, cast: ${castExpr}, size: ${JSON.stringify(size)}, camera: ${camExpr} })`,
+    `const cast0 = ${castExpr}`,
+    `const style = ${o.style ? o.style : '{}'}`,
+    `const cast = Object.fromEntries(Object.entries(cast0).map(([k, r]) => [k, { ...r, style: { ...r.style, ...style } }]))`,
+    `const s = S.shot({ ...base, cast, size: ${JSON.stringify(size)}, camera: ${camExpr}${o.stage === 'studio' ? ", stage: { kind: 'studio', post: null, shelf: false, tableUnder: ['cup'] }" : ''} })`,
     `boot(s)`,
   ].join('\n')
   const disabled = (o.disable ?? '').split(',').filter(Boolean)
@@ -43,8 +46,9 @@ export async function build(o: BuildOptions): Promise<{ dir: string; html: strin
     setup(b) {
       for (const n of disabled) {
         const c = byName(n)?.[1]; if (!c) throw new Error(`--disable: unknown actor ${n}`)
-        const abs = path.resolve(ROOT, c.adapter)
-        b.onLoad({ filter: new RegExp(abs.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '$') }, () => ({ contents: `throw new Error(${JSON.stringify(`adapter ${n} disabled for this build`)})`, loader: 'js' }))
+        // Every module of that actor (recipe and adapter) becomes a module that throws when loaded.
+        const dirAbs = path.dirname(path.resolve(ROOT, c.adapter))
+        b.onLoad({ filter: new RegExp(dirAbs.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '/.*\\.ts$') }, () => ({ contents: `throw new Error(${JSON.stringify(`actor ${n} disabled for this build`)})`, loader: 'js' }))
       }
     },
   }

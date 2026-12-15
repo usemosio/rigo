@@ -81,13 +81,13 @@ export function createGrandpa(recipe: Recipe, rig: Rig): ActorAdapter {
     ball(head, skin, s * 1.015, -0.1, 0, 0.125, 0.16, 0.105) // ears
     const x = s * 0.368, y = 0.028
     // Glasses sit closer to the skull than the legacy PoC (which floated them 0.07 u off the surface).
-    line(black, 0.027, arr(60, t => [x + 0.316 * cos(2 * P * t), y + 0.365 * sin(2 * P * t)]), 0.04, true)
+    line(black, 0.027, arr(60, t => [x + 0.316 * cos(2 * P * t), y + 0.365 * sin(2 * P * t)]), 0.03, true)
     tube(head, black, 0.017, [[s * 0.681, 0.04, 0.78], [s * 0.916, 0.06, 0.55], [s * 1.06, 0.05, 0.23], [s * 1.07, 0.008, -0.024]])
-    const eye = group(head, ...(F(x, y, 0.012) as [number, number, number])); eye.rotation.y = s * 0.335; eye.rotation.x = -0.03
-    ball(eye, black, 0, 0, 0, 0.264, 0.337, 0.05)
-    ball(eye, white, 0, 0, 0.012, 0.244, 0.318, 0.05)
-    const pupil = group(eye, 0, 0, 0.05)
-    ball(pupil, black, 0, 0, 0, 0.18, 0.241, 0.03)
+    const eye = group(head, ...(F(x, y, -0.012) as [number, number, number])); eye.rotation.y = s * 0.335; eye.rotation.x = -0.03
+    ball(eye, black, 0, 0, 0, 0.264, 0.337, 0.04)
+    ball(eye, white, 0, 0, 0.01, 0.244, 0.318, 0.04)
+    const pupil = group(eye, 0, 0, 0.034)
+    ball(pupil, black, 0, 0, 0, 0.18, 0.241, 0.022)
     ball(pupil, white, -0.073, 0.115, 0.028, 0.058, 0.061, 0.01); ball(pupil, white, 0.062, 0.046, 0.032, 0.021)
     ball(pupil, flat(0xffb455), 0, -0.186, 0.02, 0.078, 0.026, 0.009)
     const brow = group(head, ...(F(x, 0.45, 0.04) as [number, number, number])); brow.rotation.y = s * 0.38
@@ -192,7 +192,7 @@ export function createGrandpa(recipe: Recipe, rig: Rig): ActorAdapter {
       e.lid.visible = closed; e.eye.visible = !closed
       e.eye.scale.y = Math.max(0.05, op * (1 - 0.6 * sq))
       e.pupil.scale.setScalar(f.pupil ?? 1)
-      e.pupil.position.set(0.06 * (f['eye.x'] ?? 0), 0.06 * (f['eye.y'] ?? 0), 0.05)
+      e.pupil.position.set(0.06 * (f['eye.x'] ?? 0), 0.06 * (f['eye.y'] ?? 0), 0.034)
       const raise = e.s > 0 ? f['brow.L'] : f['brow.R'], ang = f.browAngle ?? 0
       e.brow.rotation.z = e.s * (0.62 * Math.max(0, ang) - 0.7 * Math.max(0, -ang) - 0.55 * Math.max(0, raise) * (1 - Math.max(0, ang)))
       const by = 0.436 + 0.07 * raise - 0.12 * Math.max(0, ang)

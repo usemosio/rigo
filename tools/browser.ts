@@ -14,8 +14,12 @@ export async function openPage(html: string, size: [number, number], o: { gpu?: 
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
   const t0 = performance.now()
   await page.goto(pathToFileURL(html).href + (o.query ?? ''))
-  try { await page.waitForFunction(() => window.__mc !== undefined, null, { timeout: 60000 }) }
-  catch (e) { await browser.close(); throw new Error(`Page never mounted (timeout). Errors: ${errors.join(' | ') || 'none'}`) }
+  // Wait for mount, but fail fast on load errors (missing asset, disabled module, no WebGL).
+  const deadline = performance.now() + 60000
+  while (!(await page.evaluate(() => window.__mc !== undefined))) {
+    if (errors.length || performance.now() > deadline) { await browser.close(); throw new Error(`Page never mounted. Errors: ${errors.join(' | ') || 'timeout after 60 s'}`) }
+    await new Promise(r => setTimeout(r, 100))
+  }
   const state = await page.evaluate(() => ({ ready: window.__mc!.ready, error: window.__mc!.error }))
   if (!state.ready) { await browser.close(); throw new Error(`Page failed to mount: ${state.error}\n${errors.join('\n')}`) }
   const readyMs = performance.now() - t0

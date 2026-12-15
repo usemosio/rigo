@@ -104,14 +104,14 @@ export function fixedCamera(o: { pos?: V3; look?: V3; fov?: number } = {}): Came
 }
 
 /** Orbit around a role at fixed azimuth/elevation (degrees). Azimuth 0 = in front (+Z). */
-export function orbitCamera(o: { role?: string; azimuth: number; elevation?: number; distance?: number; fov?: number; follow?: boolean }): CameraFn {
+export function orbitCamera(o: { role?: string; azimuth: number; elevation?: number; distance?: number; fov?: number; follow?: boolean; lookAt?: number }): CameraFn {
   return Object.assign(((frame, c) => {
     const r = c.root(o.role ?? 'lead'), plan = c.plans[o.role ?? 'lead']
     const h = plan?.rig.height ?? 1.6
     const az = (o.azimuth * Math.PI) / 180, el = ((o.elevation ?? 8) * Math.PI) / 180
     const fov = o.fov ?? 30
     const dist = o.distance ?? (h * 1.35) / 2 / Math.tan((fov * Math.PI) / 360) / Math.min(1, c.aspect < 1 ? 0.75 : 1)
-    const look: V3 = [r.p[0], h * 0.5, r.p[2]]
+    const look: V3 = [r.p[0], h * (o.lookAt ?? 0.5), r.p[2]]
     void frame
     return { pos: [look[0] + dist * Math.sin(az) * Math.cos(el), look[1] + dist * Math.sin(el), look[2] + dist * Math.cos(az) * Math.cos(el)], look, fov }
   }) as CameraFn, { id: `orbit(${o.azimuth},${o.elevation ?? 8})` })

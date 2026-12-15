@@ -152,7 +152,7 @@ export function createBeanVendor(recipe: Recipe, rig: Rig): ActorAdapter {
           ellipse(eye.x + pxo - ew * 0.2, eye.y + pyo - eh * 0.25, ew * 0.18, ew * 0.2, 0, '#ffffff', 0)
         }
         const br = feat(s * 0.36, 0.42 + 0.12 * raise - 0.08 * Math.max(0, ang))
-        const tilt = s * (0.5 * ang - 0.15 * Math.max(0, raise))
+        const tilt = -s * (0.5 * ang + 0.12 * Math.max(0, raise))
         g.save(); g.translate(br.x, br.y); g.rotate(tilt); g.scale(br.squash, 1)
         g.beginPath(); g.moveTo(-0.055 * PPM, 0.008 * PPM); g.quadraticCurveTo(0, -0.025 * PPM, 0.055 * PPM, 0.008 * PPM); g.lineWidth = 0.022 * PPM; g.strokeStyle = LINE; g.stroke(); g.restore()
         if ((f.tear ?? 0) > 0.3) ellipse(eye.x + s * 0.02 * PPM, eye.y + 0.08 * PPM, 0.014 * PPM, 0.025 * PPM, 0, '#6ac3ea', lw * 0.4)

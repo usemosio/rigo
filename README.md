@@ -1,4 +1,4 @@
-# Mosio Character · prototype
+# Rigo by Mosio
 
 A TypeScript framework in which a coding agent designs original actors and directs **one reusable performance**
 across radically different visual styles: a procedural 3D grandpa, a 3D stroke stickman, an illustrated Canvas card,
@@ -27,21 +27,21 @@ Every command takes `--shot <file>` (default `examples/cup-scene.ts`). Useful fl
 
 ```bash
 npm run build:lib          # dist/ (ESM + .d.ts)
-npm pack                   # mosio-character-0.1.0.tgz (private: not published)
-npm install ./mosio-character-0.1.0.tgz three        # in your app (+ @types/three for TypeScript)
+npm pack                   # usemosio-rigo-0.1.0.tgz (private: not published)
+npm install ./usemosio-rigo-0.1.0.tgz three        # in your app (+ @types/three for TypeScript)
 npm run test:package       # does exactly that in an empty project and renders a frame
 ```
 
 | Import | What | Needs |
 |---|---|---|
-| `mosio-character` | evaluator (`compile`, `sample`), author API (`shot`, `cupScene`, `performance`, cameras), recipes (`grandpa`, `stickman`, `beanVendor`), `registerVerb` | nothing (runs in Node) |
-| `mosio-character/render` | `mount`, `boot`, `registerAdapter`, `buildStage` | browser + `three` |
-| `mosio-character/actors/<grandpa\|stickman\|beanVendor>/three` | one built-in adapter each; import only the actors you cast | browser + `three` |
+| `@usemosio/rigo` | evaluator (`compile`, `sample`), author API (`shot`, `cupScene`, `performance`, cameras), recipes (`grandpa`, `stickman`, `beanVendor`), `registerVerb` | nothing (runs in Node) |
+| `@usemosio/rigo/render` | `mount`, `boot`, `registerAdapter`, `buildStage` | browser + `three` |
+| `@usemosio/rigo/actors/<grandpa\|stickman\|beanVendor>/three` | one built-in adapter each; import only the actors you cast | browser + `three` |
 
 ```ts
-import { shot, cupScene, shopCamera, stickman } from 'mosio-character'
-import { boot } from 'mosio-character/render'
-import 'mosio-character/actors/stickman/three'
+import { shot, cupScene, shopCamera, stickman } from '@usemosio/rigo'
+import { boot } from '@usemosio/rigo/render'
+import '@usemosio/rigo/actors/stickman/three'
 
 boot(shot({ fps: 24, frames: 336, size: [1080, 1920], seed: 1729, cast: { lead: stickman() }, performance: cupScene('lead'), camera: shopCamera() }))
 ```

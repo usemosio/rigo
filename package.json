@@ -1,9 +1,22 @@
 {
-  "name": "mosio-character",
+  "name": "@usemosio/rigo",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "TypeScript library for designing actors and directing one reusable performance across visual styles (3D, stroke, Canvas card). Mosio host integration unverified.",
+  "description": "Rigo by Mosio: a TypeScript library for designing actors and directing one reusable performance across visual styles (3D, stroke, Canvas card).",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/usemosio/rigo.git"
+  },
+  "homepage": "https://github.com/usemosio/rigo#readme",
+  "keywords": [
+    "animation",
+    "character",
+    "three.js",
+    "procedural",
+    "video",
+    "typescript"
+  ],
   "engines": {
     "node": ">=22.18"
   },

@@ -13,7 +13,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-consumer-'))
 fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'consumer', private: true, type: 'module' }))
 sh(`npm install --silent ${path.join(ROOT, tgz)} three@0.172.0 @types/three@0.172.0 esbuild@0.24`, dir)
 fs.writeFileSync(path.join(dir, 'node-use.mjs'), `
-import { shot, cupScene, shopCamera, evaluateShot, sample, stickman, grandpa, SOLVER } from 'mosio-character'
+import { shot, cupScene, shopCamera, evaluateShot, sample, stickman, grandpa, SOLVER } from '@usemosio/rigo'
 const s = shot({ fps: 24, frames: 336, size: [1080, 1920], seed: 1729, cast: { lead: stickman() }, performance: cupScene('lead'), camera: shopCamera() })
 const { plans } = evaluateShot(s)
 const p = plans.lead, a = sample(p, 24), b = sample(p, 144)
@@ -21,9 +21,9 @@ console.log(JSON.stringify({ solver: SOLVER, joints: p.rig.joints.length, waveRa
 `)
 const nodeOut = sh('node node-use.mjs', dir).trim()
 fs.writeFileSync(path.join(dir, 'browser-use.ts'), `
-import { shot, cupScene, shopCamera, beanVendor } from 'mosio-character'
-import { boot, registeredAdapters } from 'mosio-character/render'
-import 'mosio-character/actors/beanVendor/three'
+import { shot, cupScene, shopCamera, beanVendor } from '@usemosio/rigo'
+import { boot, registeredAdapters } from '@usemosio/rigo/render'
+import '@usemosio/rigo/actors/beanVendor/three'
 boot(shot({ fps: 24, frames: 336, size: [540, 960], seed: 1729, cast: { lead: beanVendor() }, performance: cupScene('lead'), camera: shopCamera() }))
 ;(window as any).__adapters = registeredAdapters()
 `)

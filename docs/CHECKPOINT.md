@@ -35,12 +35,15 @@ diagnostics, MP4 export + supplied verify.mjs, 4th actor via extension.
 - D4 Character SDK: `character(spec)` → serializable recipe incl. a part-based model spec; a generic procedural 3D
   adapter (`rigo.figure@1`) renders it; custom parts/adapters/verbs via extensions.
 
-## M10–M15 (brief: production reliability, natural acting, creative freedom)
+## M10–M15 — PAUSED by the owner (character quality first)
+Read docs/review/STATE-REVIEW.md. Do not render videos or continue M12–M15/QRIS until the owner has reviewed it.
 | Milestone | Status | Notes |
 |---|---|---|
-| M10 | COMPLETE (local) | provenance (src/cli/provenance.ts) + verify recomputes from current source + fresh re-render pixel check; codes STALE_RENDER/SOURCE_CHANGED/DEPENDENCY_CHANGED/ASSET_CHANGED/CONFIG_CHANGED/ARTIFACT_MISMATCH/PROVENANCE_MISSING; test/provenance.test.ts 16 cases; examples use public imports via `source` export condition; integration 30/30 incl. every shipped example from the packed package; docs/LICENSING.md (no license chosen) |
-| M11 | COMPLETE (local) | src/core/nuance.ts (anticipation/settle, gaze lead, aperiodic idle + hold stillness, overshoot, wrist/finger follow-through, face lead/lag); take arc + auto approach + UNREACHABLE; walk detours around obstacles (stage footprints, PATH_DETOUR); hands out of torso; limb fillets fix elbow/knee crease (src/model/limb.ts); test/motion.test.ts 9; before/after in out/m11 (regenerate: render examples/lab/motion-lab.ts). Benchmark MP4s are now stale → re-render at the end |
-| M12–M15, final short | pending | |
+| M10 | COMPLETE (local) | provenance + stale-render verification, public example imports, packed-example checks (integration 30/30 at 300eed4) |
+| M11 | COMPLETE (local), with later fixes | motion nuance, approach/arcs/detours, fillets; 13 sampler defects fixed during M12/M13 (docs/M12-FRAMEWORK-CHANGES.md) |
+| M12 | PARTIAL — paused | engine options + six characters, turnarounds, expression sheets, reels rendered; reels A/C/D/F `verify full` PASS, B/E FAIL with 3–5 FROZEN frames (verifier false positive, unresolved). The benchmark exposed body-construction problems (detached arms, tiny hands) |
+| M13 | PARTIAL | `rigo inspect` + 12 tests; no construction/anatomy checks yet |
+| M14, M15, QRIS short | NOT STARTED | |
 
 ## Active milestone
 M9 (agent experience). M5–M8 done locally. Order: M5 → M6 → M7 → M8 → M9.

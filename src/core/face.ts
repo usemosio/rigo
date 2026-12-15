@@ -9,6 +9,7 @@ export const FACE_CHANNELS = [
   'brow.L', 'brow.R', // raise −1…1
   'browAngle', // −1 worried/sad … +1 angry
   'mouth.open', // 0…1
+  'mouth.round', // 0…1 (O/U shapes)
   'smile', // −1 frown … 1 smile
   'cheek', // 0…1
   'tear', // 0…1
@@ -21,7 +22,7 @@ export type Face = Record<string, number>
 
 export const NEUTRAL: Face = {
   'lid.L': 0, 'lid.R': 0, 'eye.x': 0, 'eye.y': 0, pupil: 1, 'brow.L': 0, 'brow.R': 0, browAngle: 0,
-  'mouth.open': 0, smile: 0, cheek: 0, tear: 0, squint: 0,
+  'mouth.open': 0, 'mouth.round': 0, smile: 0, cheek: 0, tear: 0, squint: 0,
   'hand.L.open': 0.55, 'hand.R.open': 0.55, 'hand.L.point': 0, 'hand.R.point': 0,
 }
 

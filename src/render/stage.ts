@@ -3,9 +3,11 @@
 import * as THREE from 'three'
 import type { PropDef } from '../core/index.ts'
 import type { StageSpec } from '../shot.ts'
+import type { SetDef, PropModelDef } from './adapter.ts'
+import { BUILTIN_SETS, propModelFor } from './sets.ts'
 import { canvasTexture, mat } from './util.ts'
 
-export type Stage = { group: THREE.Group; props: Record<string, THREE.Object3D>; dispose(): void }
+export type Stage = { group: THREE.Group; props: Record<string, THREE.Object3D>; update?(t: number, frame: number): void; dispose(): void }
 
 function cupMesh(): THREE.Group {
   const g = new THREE.Group()
@@ -19,7 +21,10 @@ function cupMesh(): THREE.Group {
   return g
 }
 
-export function buildStage(spec: StageSpec, props: Record<string, PropDef>): Stage {
+export function buildStage(spec: StageSpec, props: Record<string, PropDef>, extras: { sets?: readonly SetDef[]; propModels?: readonly PropModelDef[] } = {}): Stage {
+  const updaters: ((t: number, frame: number) => void)[] = []
+  const setDefs = [...(extras.sets ?? []), ...BUILTIN_SETS]
+  const buildSet = (name: string, params: Record<string, unknown> = {}) => { const d = setDefs.find(x => x.name === name); if (!d) throw new Error(`Unknown set or set piece "${name}". Built-in: ${BUILTIN_SETS.map(x => x.name).join(', ')}. Add one with defineSet().`); const inst = d.build({ three: THREE, params, stage: spec }); if (inst.update) updaters.push(inst.update); return inst.object }
   const group = new THREE.Group(); group.name = 'stage'
   const disposables: { dispose(): void }[] = []
   const floorTex = canvasTexture(1024, 1024, g => {
@@ -30,9 +35,11 @@ export function buildStage(spec: StageSpec, props: Record<string, PropDef>): Sta
   })
   floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping; floorTex.repeat.set(2, 2)
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.95 }))
-  floor.rotation.x = -Math.PI / 2; group.add(floor)
-  const wall = new THREE.Mesh(new THREE.PlaneGeometry(14, 6), mat(spec.background ?? 0xf3d9b6, { roughness: 1 })); wall.position.set(0, 3, -2.2); group.add(wall)
-  const skirting = new THREE.Mesh(new THREE.BoxGeometry(14, 0.12, 0.03), mat(0xb9805a)); skirting.position.set(0, 0.06, -2.18); group.add(skirting)
+  floor.rotation.x = -Math.PI / 2; if (spec.kind !== 'set') group.add(floor)
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(14, 6), mat(spec.background ?? 0xf3d9b6, { roughness: 1 })); wall.position.set(0, 3, -2.2); if (spec.kind !== 'set') group.add(wall)
+  const skirting = new THREE.Mesh(new THREE.BoxGeometry(14, 0.12, 0.03), mat(0xb9805a)); skirting.position.set(0, 0.06, -2.18); if (spec.kind !== 'set') group.add(skirting)
+  if (spec.kind === 'set' && spec.set) group.add(buildSet(spec.set, spec.params))
+  for (const pc of spec.pieces ?? []) { const o = buildSet(pc.kind, pc.params); if (pc.at) o.position.set(pc.at[0], pc.at[1], pc.at[2]); o.rotation.y = pc.yaw ?? 0; o.scale.setScalar(pc.scale ?? 1); group.add(o) }
   if (spec.kind === 'shop' && spec.shelf !== false) {
     const wood = mat(0x9b6440, { roughness: 0.8 })
     for (const [x, w] of [[-1.6, 1.3], [1.5, 1.1]] as const) {
@@ -55,7 +62,9 @@ export function buildStage(spec: StageSpec, props: Record<string, PropDef>): Sta
   }
   const propObjs: Record<string, THREE.Object3D> = {}
   for (const [key, p] of Object.entries(props)) {
-    const cup = cupMesh(); group.add(cup); propObjs[key] = cup
+    const model = propModelFor(p, extras.propModels ?? [])
+    if (!model) throw new Error(`Unknown prop model "${p.model}" for prop "${p.id}". Add one with definePropModel().`)
+    const cup = model.build(p, THREE); group.add(cup); propObjs[key] = cup
     const base = p.rest.p
     if ((spec.tableUnder ?? []).includes(p.id) && base[1] > 0.05) {
       // Small pedestal table so the cup rests on something and the feet stay visible.
@@ -70,7 +79,7 @@ export function buildStage(spec: StageSpec, props: Record<string, PropDef>): Sta
   const key = new THREE.DirectionalLight(0xffedd0, 2.05); key.position.set(4, 6, 4); group.add(key)
   const rim = new THREE.DirectionalLight(0xffdda4, 2.2); rim.position.set(-4, 4, -4); group.add(rim)
   return {
-    group, props: propObjs,
+    group, props: propObjs, update: (t, f) => { for (const u of updaters) u(t, f) },
     dispose: () => { group.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mm = m.material as THREE.Material | undefined; if (mm) { for (const v of Object.values(mm)) if (v instanceof THREE.Texture) v.dispose(); mm.dispose() } }); disposables.forEach(x => x.dispose()); group.removeFromParent() },
   }
 }

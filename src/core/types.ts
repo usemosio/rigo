@@ -58,6 +58,8 @@ export type Pose = {
   readonly props: Readonly<Record<string, Anchor>>
   /** Distance travelled along the root path so far (meters); drives wheels, treads, rolling bodies. */
   readonly travel?: number
+  /** Props currently held in hand (for multi-actor ownership and handovers). */
+  readonly holding?: readonly string[]
 }
 
 export type Diagnostic = {
@@ -94,6 +96,10 @@ export type PropDef = {
   readonly id: string
   /** Socket on the prop that hands grip, expressed in prop space. */
   readonly handle: V3
+  /** Visual model name for renderers ("cup", "newspaper", "bowl", … or a custom definePropModel). */
+  readonly model?: string
+  /** Named grip points in prop space; two-handed carries use "left" and "right". */
+  readonly sockets?: Readonly<Record<string, V3>>
   /** Rest pose of the prop in world space (computed by the stage/binding). */
   readonly rest: Anchor
 }

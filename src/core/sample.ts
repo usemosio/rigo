@@ -10,7 +10,9 @@ import { footAt, rootAt, travelAt, type FootState } from './locomotion.ts'
 import { solveTwoBone } from './ik.ts'
 import type { ArmGoal, BodyDelta, GestureCtx } from './registry.ts'
 import { sideSign } from './rig.ts'
-import { frameAt, seconds } from './score.ts'
+import { frameAt, seconds, rand01 } from './score.ts'
+import { motionFactors } from './personality.ts'
+import { propGoal, propSocket, heldAnchor, staticAnchor, type PropGoal } from './carry.ts'
 import { handQuat } from './gestures.ts'
 import type { CompiledTrack, Plan } from './compile.ts'
 import type { Diagnostic, JointDef, Pose, Rig, Side } from './types.ts'
@@ -37,6 +39,31 @@ export function sample(plan: Plan, frame: number): Sample {
 }
 
 type Act = { tr: CompiledTrack; w: number; local: number; u: number }
+const MASK_ALIAS: Record<string, string[]> = { arms: ['arm.L', 'arm.R'], 'arm.left': ['arm.L'], 'arm.right': ['arm.R'] }
+/** Does this track drive this body part? (verb parts ∩ track mask) */
+const allowed = (a: Act, part: string) => {
+  const m = a.tr.mask?.flatMap(x => MASK_ALIAS[x] ?? [x])
+  return (!a.tr.def.parts || a.tr.def.parts.includes(part as never)) && (!m || m.includes(part))
+}
+const factorCache = new WeakMap<Plan, ReturnType<typeof motionFactors>>()
+
+/** Seated weight (0 standing … 1 seated), the seat point, and the transition phase for anticipation. */
+function seatState(plan: Plan, t: number): { w: number; seat?: V3; moving: number } {
+  let w = 0, seat: V3 | undefined, moving = 0
+  for (const s of plan.seats) {
+    if (t < s.t0) break
+    const dur = s.t1 - s.t0
+    if (s.kind === 'sit') {
+      const down = s.t0 === 0 ? 0 : Math.min(1.1, 0.6 * dur), u = down > 0 ? (t - s.t0) / down : 1
+      w = smoother(u); seat = s.seat; moving = u < 1 ? Math.sin(PI * clamp(u)) : 0
+    } else {
+      const u = clamp((t - s.t0) / Math.max(1e-6, Math.min(dur, 1.2)))
+      // Stand: lean forward first (anticipation), then rise.
+      w = 1 - smoother((u - 0.2) / 0.8); seat = s.seat; moving = u < 1 ? Math.sin(PI * u) : 0
+    }
+  }
+  return { w, seat, moving }
+}
 
 function envelope(tr: CompiledTrack, t: number): number {
   if (t < tr.t0 || t >= tr.t1) return 0
@@ -98,13 +125,15 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
     const lt = Math.max(0, t - tr.t0 - (tr.def.core ? 0 : plan.timingOffset))
     acts.push({ tr, w, local: lt, u: clamp(lt / dur) })
   }
-  acts.sort((a, b) => (a.tr.def.priority ?? 0) - (b.tr.def.priority ?? 0) || (a.tr.id < b.tr.id ? -1 : 1))
+  acts.sort((a, b) => a.tr.priority - b.tr.priority || (a.tr.id < b.tr.id ? -1 : 1))
+  let mf = factorCache.get(plan); if (!mf) { mf = motionFactors(plan.personality); factorCache.set(plan, mf) }
+  const seatS = seatState(plan, t)
 
   // 3. Gait: feet from the world-space plan.
   const feet: Partial<Record<Side, FootState>> = {}
   if (plan.feet) for (const s of ['L', 'R'] as const) feet[s] = footAt(plan.feet, s, t, d.footLength)
-  let loco = 0
-  for (const s of plan.root.segs) if (t >= s.t0 && t < s.t1) loco = Math.max(loco, ramp(t, s.t0, s.t0 + 0.15) * (1 - ramp(t, s.t1 - 0.15, s.t1)))
+  let loco = 0, runW = 0
+  for (const s of plan.root.segs) if (t >= s.t0 && t < s.t1) { const w = ramp(t, s.t0, s.t0 + 0.15) * (1 - ramp(t, s.t1 - 0.15, s.t1)); loco = Math.max(loco, w); if (s.kind === 'run') runW = Math.max(runW, w) }
   let sMax = 0, sway = 0, zL = 0, zR = 0
   if (feet.L && feet.R) {
     for (const s of ['L', 'R'] as const) {
@@ -125,13 +154,13 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
     if (!sh[s]) continue
     const k = sideSign(s)
     const zOpp = s === 'L' ? zR : zL, zSame = s === 'L' ? zL : zR
-    const swing = 0.42 * clamp((zOpp - zSame) / stepScale, -1.2, 1.2) * loco
+    const swing = 0.42 * mf.armSwing * (1 + 0.6 * runW) * clamp((zOpp - zSame) / stepScale, -1.2, 1.2) * loco
     const base = norm([k * Math.sin(d.armSpread), -Math.cos(d.armSpread), 0.05])
     const dir = qRotate(qX(-swing), base)
-    rest[s] = { target: add(sh[s]!, scale(dir, 0.965 * reach)), pole: [k * 0.35, -0.1, -1], hand: handQuat(dir, [-k, 0, 0.15], s), open: NEUTRAL[`hand.${s}.open`], point: 0 }
+    rest[s] = { target: add(sh[s]!, scale(dir, (0.965 - 0.2 * runW) * reach)), pole: [k * 0.35, -0.1, -1], hand: handQuat(dir, [-k, 0, 0.15], s), open: NEUTRAL[`hand.${s}.open`], point: 0 }
   }
   const ctxFor = (a: Act, toChest: (p: V3) => V3): GestureCtx => ({
-    t, local: a.local, dur: a.tr.t1 - a.tr.t0, u: a.u, weight: a.w, opts: a.tr.opts, side: a.tr.side, rig, actor: plan.actor, seed: plan.seed,
+    t, local: a.local, start: a.tr.t0, dur: a.tr.t1 - a.tr.t0, u: a.u, weight: a.w, opts: a.tr.opts, side: a.tr.side, rig, actor: plan.actor, seed: plan.seed,
     shoulder: sh, reach, rest, toChest, target: id => plan.world[id], personality: plan.personality,
   })
 
@@ -141,12 +170,15 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
   const toRestChest = (p: V3) => inverseTransformPoint(restChest, p)
   for (const a of acts) {
     const b = a.tr.def.body?.(ctxFor(a, toRestChest))
-    if (b) for (const k of Object.keys(b) as (keyof BodyDelta)[]) body[k] += (b[k] ?? 0) * a.w
+    if (b) for (const k of Object.keys(b) as (keyof BodyDelta)[]) if (allowed(a, k.startsWith('head') ? 'head' : 'body')) body[k] += (b[k] ?? 0) * a.w
   }
   // Breathing on the chest only; weight shift is slow and small. No constant sine on every joint.
-  const breath = Math.sin(TAU * (t / 3.7) + 0.4 * (plan.seed % 7))
+  const breath = Math.sin(TAU * (t / (3.7 / (0.8 + 0.4 * mf.tempo))) + 0.4 * (plan.seed % 7))
   body.chestPitch += 0.012 * breath
-  body.pelvisX += 0.004 * Math.sin(TAU * t / 9.1)
+  body.pelvisX += (0.004 + 0.004 * mf.fidget) * Math.sin(TAU * t / (9.1 - 3 * mf.fidget))
+  // Posture from personality (stoop for elderly/timid), lean into a run, anticipation when sitting down or standing up.
+  body.spinePitch += 0.55 * mf.stoop + 0.06 * runW; body.chestPitch += 0.35 * mf.stoop + 0.1 * runW; body.headPitch -= 0.5 * mf.stoop
+  body.chestPitch += 0.42 * seatS.moving; body.spinePitch += 0.18 * seatS.moving; body.headPitch -= 0.25 * seatS.moving
 
   // 6. Contact targets (reach/grip) are known before the torso so the torso can lean toward them.
   const contacts: Partial<Record<Side, Contact>> = {}
@@ -154,8 +186,8 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
 
   // 7. Pelvis and spine, with leg reach constraint (pelvis drops instead of legs hyper-extending).
   const pelvisQ = yawPitchRoll(twist, 0, 0.05 * sway * loco)
-  let pelvisY = J.pelvis.rest.p[1] + body.pelvisY + loco * 0.022 * d.legLength * (sMax - 0.35)
-  const pelvisX = body.pelvisX + 0.12 * d.stanceWidth * sway * loco
+  let pelvisY = J.pelvis.rest.p[1] + body.pelvisY + loco * 0.022 * d.legLength * mf.bob * (1 + runW) * (sMax - 0.35)
+  let pelvisX = body.pelvisX + 0.12 * d.stanceWidth * sway * loco, pelvisZ = 0
   if (feet.L && feet.R) {
     const L = (d.thigh + d.shin) * 0.995
     for (const s of ['L', 'R'] as const) {
@@ -169,7 +201,12 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
       if (hip[1] > maxHipY) pelvisY -= hip[1] - maxHipY
     }
   }
-  local.pelvis = { p: [pelvisX, pelvisY, 0], q: pelvisQ }
+  if (seatS.seat && seatS.w > 0) {
+    // Seated: the pelvis moves back and down onto the seat; planted feet keep the legs folded through IK.
+    const onSeat = inverseTransformPoint(root, add(seatS.seat, [0, d.hipDrop + 0.03 * d.height, 0]))
+    pelvisX = lerp(pelvisX, onSeat[0], seatS.w); pelvisY = lerp(pelvisY, onSeat[1], seatS.w); pelvisZ = lerp(0, onSeat[2], seatS.w)
+  }
+  local.pelvis = { p: [pelvisX, pelvisY, pelvisZ], q: pelvisQ }
 
   let lean = 0
   const leanFor = (lam: number) => {
@@ -209,7 +246,7 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
     }
     for (const a of acts) {
       if (a.tr.verb === 'lookAt') addSource(String(a.tr.opts.target ?? ''), a.w)
-      else if (a.tr.def.gaze) addSource(a.tr.def.gaze(ctxFor(a, toChest)), a.w)
+      else if (a.tr.def.gaze && allowed(a, 'gaze')) addSource(a.tr.def.gaze(ctxFor(a, toChest)), a.w)
     }
     let tw = sources.reduce((s, x) => s + x.w, 0)
     const k = tw > 1 ? 1 / tw : 1
@@ -222,6 +259,12 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
     const hy = 0.85 * clamp(yaw, -1.05, 1.05), hp = 0.85 * clamp(pitch, -0.45, 0.55)
     const ry = yaw - hy, rpitch = pitch - hp
     eyeX = clamp(ry / 0.38, -1, 1); eyeY = clamp(-rpitch / 0.3, -1, 1)
+    if (!sources.length) {
+      // Idle saccades: brief, seeded glances so a still face is not dead (no randomness at sample time).
+      const period = 2.2 - 0.9 * mf.fidget, k = Math.floor(t / period), u = t / period - k
+      const hold = u > 0.05 && u < 0.05 + 0.35 * rand01(plan.seed, plan.actor + '/sacc/len', k)
+      if (hold) { eyeX += 0.35 * (rand01(plan.seed, plan.actor + '/sacc/x', k) - 0.5); eyeY += 0.2 * (rand01(plan.seed, plan.actor + '/sacc/y', k) - 0.5) }
+    }
     if (Math.abs(ry) > 0.38 + 1e-3 || Math.abs(rpitch) > 0.3 + 1e-3)
       diag({ code: 'GAZE_LIMIT', joint: 'head', observed: Math.max(Math.abs(ry) - 0.38, Math.abs(rpitch) - 0.3), limit: 0, unit: 'rad', severity: 'info', suggestion: 'Gaze target is outside head + eye range; turn the body toward it.' })
     tw = 0
@@ -252,13 +295,36 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
   const handOpen: Partial<Record<Side, number>> = {}, handPoint: Partial<Record<Side, number>> = {}
   const goals: Partial<Record<Side, { target: V3; pole: V3; hand: Q; open: number; point: number }>> = {}
   for (const s of ['L', 'R'] as const) if (rest[s]) { const r = rest[s]!; goals[s] = { target: r.target, pole: r.pole, hand: r.hand ?? QI, open: r.open ?? 0.55, point: 0 } }
+  // Seated: hands rest on the thighs near the knees.
+  if (seatS.w > 0 && feet.L) for (const s of ['L', 'R'] as const) {
+    const gl = goals[s]; if (!gl || !J[`hip.${s}`]) continue
+    const fwd = qRotate(root.q, [0, 0, 1]), hipW = transformPoint(compose(root, local.pelvis), J[`hip.${s}`].rest.p)
+    const thigh = add(add(hipW, scale(fwd, d.thigh * 0.75)), [0, 0.02 * d.height, 0])
+    const k = sideSign(s)
+    goals[s] = { ...gl, target: lerp3(gl.target, toChest(thigh), seatS.w * (1 - seatS.moving * 0.5)), pole: lerp3(gl.pole, [k * 0.8, -0.3, -0.6], seatS.w), hand: qSlerp(gl.hand, handQuat([0, -0.4, 1], [-k, -0.5, 0], s), seatS.w), open: lerp(gl.open, 0.7, seatS.w) }
+  }
   for (const a of acts) {
     const g = a.tr.def.arms?.(ctxFor(a, toChest))
     if (!g) continue
     for (const s of ['L', 'R'] as const) {
       const x = g[s], cur = goals[s]
-      if (!x || !cur) continue
+      if (!x || !cur || !allowed(a, `arm.${s}`)) continue
       goals[s] = { target: lerp3(cur.target, x.target, a.w), pole: lerp3(cur.pole, x.pole, a.w), hand: x.hand ? qSlerp(cur.hand, x.hand, a.w) : cur.hand, open: lerp(cur.open, x.open ?? cur.open, a.w), point: lerp(cur.point, x.point ?? 0, a.w) }
+    }
+  }
+  // Carried props drive the hands (above gestures, below explicit reach/grip contacts).
+  const carryGoals: { id: string; goal: PropGoal }[] = []
+  for (const [id, tl] of Object.entries(plan.carry)) {
+    const prop = plan.props[id]; if (!prop) continue
+    const goal = propGoal(tl, prop, t, chestW); if (!goal) continue
+    carryGoals.push({ id, goal })
+    const two = goal.hands.length === 2
+    for (const s of goal.hands) {
+      const cur = goals[s]; if (!cur || !sh[s]) continue
+      const k = sideSign(s), tw = transformPoint(goal.anchor, propSocket(prop, s, two)), tc = toChest(tw)
+      const fingers = norm([tc[0] - sh[s]![0] * 0.3, (tc[1] - sh[s]![1]) * 0.25, Math.max(0.3, tc[2])])
+      const hand = two ? handQuat(fingers, [-k, 0, 0], s) : handQuat(fingers, [-k * 0.6, 0.5, 0], s)
+      goals[s] = { target: lerp3(cur.target, tc, goal.weight), pole: lerp3(cur.pole, [k * 0.9, -1, -0.4], goal.weight), hand: qSlerp(cur.hand, hand, goal.weight), open: lerp(cur.open, goal.held ? 0.12 : 0.9, goal.weight), point: lerp(cur.point, 0, goal.weight) }
     }
   }
   const handW: Partial<Record<Side, Q>> = {}
@@ -298,8 +364,20 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
 
   // 12. Props bound to sockets (attach/release without pops; invalid grips never move the prop).
   const props: Record<string, Anchor> = {}
+  const holding: string[] = []
   for (const p of Object.values(plan.props)) {
-    let a: Anchor = p.rest
+    let a: Anchor = plan.carry[p.id] ? staticAnchor(plan.carry[p.id], p, t) : p.rest
+    const cg = carryGoals.find(c => c.id === p.id)
+    if (cg?.goal.held) {
+      a = heldAnchor(cg.goal, p, { L: sockets['grip.L'], R: sockets['grip.R'] }); holding.push(p.id)
+      // Collision diagnostic: a carried prop should not sit inside the torso.
+      const sp = world.spine?.p, ne = world.neck?.p
+      if (sp && ne) {
+        const ax = sub(ne, sp), L2 = Math.max(1e-9, ax[0] ** 2 + ax[1] ** 2 + ax[2] ** 2), v = sub(a.p, sp)
+        const c = add(sp, scale(ax, clamp((v[0] * ax[0] + v[1] * ax[1] + v[2] * ax[2]) / L2))), lim = (d.torsoDepth ?? 0.12) * 0.55
+        if (dist(c, a.p) < lim) diag({ code: 'PROP_IN_BODY', target: p.id, observed: dist(c, a.p), limit: lim, unit: 'm', severity: 'warning', suggestion: `Prop ${p.id} is inside the torso; carry it further forward (at: 'offer') or use a smaller prop.` })
+      }
+    }
     for (const g of plan.grips) {
       if (g.prop !== p.id || !g.valid) continue
       if ((t >= g.t0 && t < g.t1) || opt.forceGrip === g.track) a = { p: add(sockets[`grip.${g.side}`], g.offset), q: p.rest.q }
@@ -307,6 +385,7 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
     }
     props[p.id] = a
   }
+  for (const g of plan.grips) if (g.valid && ((t >= g.t0 && t < g.t1) || opt.forceGrip === g.track) && !holding.includes(g.prop)) holding.push(g.prop)
 
   // 13. Face: baseline expression, acting deltas, gaze, blinks, hands.
   const face: Face = { ...NEUTRAL }
@@ -315,6 +394,7 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
   const baseline = EXPRESSIONS[plan.baseline] ?? {}
   for (const [ch, v] of Object.entries(baseline)) face[ch] = (face[ch] ?? 0) + v * (1 - clamp(replace))
   for (const a of acts) {
+    if (!allowed(a, 'face')) continue
     const f = a.tr.def.face?.(ctxFor(a, toChest))
     if (f) for (const [ch, v] of Object.entries(f)) face[ch] = (face[ch] ?? 0) + v * a.w
   }
@@ -328,7 +408,7 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
   for (const s of ['L', 'R'] as const) if (feet[s]?.planted) contactList.push({ socket: `sole.${s}`, target: 'floor', weight: 1 })
   for (const s of ['L', 'R'] as const) { const c = contacts[s]; if (c?.gripping && c.grip) contactList.push({ socket: `grip.${s}`, target: c.grip.targetId, weight: 1 }) }
 
-  const pose: Pose = { root, local, face: clampFace(face), gazeWorld, contacts: contactList, props, travel: travelAt(plan.root, t) }
+  const pose: Pose = { root, local, face: clampFace(face), gazeWorld, contacts: contactList, props, travel: travelAt(plan.root, t), holding }
   return { pose, diagnostics: diags, sockets, world }
 }
 

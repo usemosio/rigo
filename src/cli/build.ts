@@ -67,9 +67,9 @@ export async function build(o: BuildOptions): Promise<BuiltPage> {
   const entry = [
     `import base from ${q(shotPath)}`,
     `import { makeVariant } from ${q(rigoModule('cli/variant'))}`,
-    `import { boot, collectAdapters } from ${q(rigoModule('render/index'))}`,
+    `import { boot, collectExtras } from ${q(rigoModule('render/index'))}`,
     ...adapterModules.map((p, i) => `import * as __A${i} from ${q(p)}`),
-    `boot(makeVariant(base, ${JSON.stringify(variant)}), { adapters: collectAdapters([${adapterModules.map((_, i) => `__A${i}`).join(', ')}]) })`,
+    `boot(makeVariant(base, ${JSON.stringify(variant)}), collectExtras([${adapterModules.map((_, i) => `__A${i}`).join(', ')}]))`,
   ].join('\n')
   const disabled = (o.disable ?? '').split(',').filter(Boolean)
   const plugin: Esbuild.Plugin = {

@@ -66,6 +66,8 @@ export type CompileInput = {
   readonly props?: readonly PropDef[]
   /** Verbs passed explicitly (extensions). Looked up before global and built-in verbs. */
   readonly verbs?: readonly VerbDef[]
+  /** Extra fallbacks per verb (from extensions), tried after the verb's own fallbacks. */
+  readonly fallbacks?: Readonly<Record<string, readonly string[]>>
   /** Initial root placement; defaults to world.start (or origin) facing +Z. */
   readonly start?: Placement
 }
@@ -114,7 +116,7 @@ export function compile(input: CompileInput): Plan {
     const missing = (d: VerbDef) => (d.requires?.(tr.opts) ?? []).filter(c => !has(c))
     let miss = missing(def)
     if (miss.length) {
-      const alt = (def.fallbacks ?? []).map(v => getVerb(v, input.verbs)).find(d => d && missing(d).length === 0)
+      const alt = [...(def.fallbacks ?? []), ...(input.fallbacks?.[def.verb] ?? [])].map(v => getVerb(v, input.verbs)).find(d => d && missing(d).length === 0)
       if (alt) {
         diags.push({ code: 'CAPABILITY_FALLBACK', actor, frame: tr.start, severity: 'info', suggestion: `"${tr.verb}" needs ${miss.join(', ')}; using declared fallback "${alt.verb}".` })
         def = alt; miss = []

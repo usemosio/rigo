@@ -34,7 +34,7 @@ export const PROP_MODELS: PropModelDef[] = [
   // Folded newspaper: two pages with printed columns, a masthead and a photo block. Origin at the spine centre.
   definePropModel('newspaper', (prop) => {
     const g = new THREE.Group()
-    const w = Math.abs((prop.sockets?.right?.[0] ?? 0.2) - (prop.sockets?.left?.[0] ?? -0.2)) + 0.04, h = 0.34
+    const w = Math.abs((prop.sockets?.right?.[0] ?? 0.2) - (prop.sockets?.left?.[0] ?? -0.2)) + 0.06, h = w * 0.72
     const c = document.createElement('canvas'); c.width = 512; c.height = 400; const x = c.getContext('2d')!
     x.fillStyle = '#f1ece0'; x.fillRect(0, 0, 512, 400); x.fillStyle = '#2b2b2b'; x.font = 'bold 34px serif'; x.textAlign = 'center'; x.fillText('KABAR KOTA', 256, 42)
     x.fillRect(16, 54, 480, 3); x.font = 'bold 20px serif'; x.fillText('Harga Cabai Naik Lagi', 256, 84)
@@ -151,9 +151,11 @@ const priceTag = defineSet('priceTag', c => {
   const [t0, t1] = (c.params.at as [number, number]) ?? [1, 4]
   const tex = prices.map(p => textTexture([String(c.params.label ?? 'Cabai /kg'), p], { w: 512, h: 256, bg: '#fff59d', fg: '#b71c1c' }))
   const m = new THREE.MeshBasicMaterial({ map: tex[0] })
-  const card = mesh(roundedBox(0.62, 0.32, 0.02, 0.02), std('#f9a825'), g); const face = mesh(new THREE.PlaneGeometry(0.58, 0.29), m, g, false); face.position.z = 0.012
-  void card
-  return { object: g, update: t => { const k = Math.min(prices.length - 1, Math.max(0, Math.floor(((t - t0) / Math.max(1e-6, t1 - t0)) * prices.length))); if (m.map !== tex[k]) { m.map = tex[k]; m.needsUpdate = true } g.position.y = 0.02 * Math.max(0, Math.sin((t - t0) * 6)) * (t > t0 && t < t1 + 0.5 ? 1 : 0) } }
+  // Animate an inner group: the outer group's transform belongs to the stage (piece `at`).
+  const inner = new THREE.Group(); g.add(inner)
+  mesh(roundedBox(0.62, 0.32, 0.02, 0.02), std('#f9a825'), inner); const face = mesh(new THREE.PlaneGeometry(0.58, 0.29), m, inner, false); face.position.z = 0.012
+  const post = mesh(new THREE.CylinderGeometry(0.015, 0.015, 1, 8), std('#555'), g, false); post.position.y = -0.66
+  return { object: g, update: t => { const k = Math.min(prices.length - 1, Math.max(0, Math.floor(((t - t0) / Math.max(1e-6, t1 - t0)) * prices.length))); if (m.map !== tex[k]) { m.map = tex[k]; m.needsUpdate = true } inner.position.y = 0.03 * Math.max(0, Math.sin((t - t0) * 6)) * (t > t0 && t < t1 + 0.5 ? 1 : 0) } }
 })
 
 // Street-food cart (gerobak) with glass display, sign, wheels and a stove.

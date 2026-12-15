@@ -74,7 +74,12 @@ export type MaskPart = 'arm.L' | 'arm.R' | 'body' | 'head' | 'face' | 'gaze'
 export const defineVerb = (def: VerbDef): VerbDef => def
 
 /** A pure (renderer-free) extension: verbs and other trusted TS contributions, passed by value. */
-export type Extension = { readonly id: string; readonly verbs?: readonly VerbDef[] }
+export type Extension = {
+  readonly id: string
+  readonly verbs?: readonly VerbDef[]
+  /** Extra fallbacks for existing verbs, e.g. { wave: ['lidFlap'] } for an actor without hands. */
+  readonly fallbacks?: Readonly<Record<string, readonly string[]>>
+}
 export const defineExtension = (e: Extension): Extension => e
 
 const globalVerbs = new Map<string, VerbDef>()

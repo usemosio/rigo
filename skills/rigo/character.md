@@ -7,7 +7,10 @@
    stripes, dots, batik, floral, knit. Indonesian staples: `kebaya`, `sarong`, `long-skirt`, `kopiah`, `hijab`, batik.
 4. Accessories/parts: `headwear`, `accessories: [{kind:'glasses'}, {kind:'apron'}]`, `parts: [{kind:'scarf'}, …]`.
    Built-in part kinds: hair, hijab, glasses, moustache, beard, apron, kopiah, cap, beret, helmet, bandana, antenna,
-   screen (face display), wheel, scarf. Hijab hides ears/hair automatically.
+   screen (face display), wheel, scarf. `hijab` hides ears and all hair (a `bun` becomes a covered bump);
+   `headwear.drape: 'short'` (default collar) | `'cape'` (over shoulders/chest, hides upper arms) | `'none'`.
+   `bandana` is a thin forehead band, not a headscarf; `kopiah` = black peci; `beret` tilts to `side`.
+   Face booleans: `cheeks.blush: true|false`, `ears: true|false`.
 5. Personality drives HOW verbs move: `'elderly' | 'nervous' | 'energetic' | 'lazy' | 'confident' | 'angry' |
    'exhausted' | 'playful' | 'neutral'` or `{ energy, tension, confidence, age, expressiveness }` 0–1.
 

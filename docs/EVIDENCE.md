@@ -19,12 +19,74 @@ Nothing was run on GitHub Actions, macOS, Windows or a GPU.
 | Release gate (cup scene) | `npm run verify` | PASS (fixture audit, supplied `fixtures/verify.mjs`, `verify core`, portrait + landscape MP4 with reference frames) |
 | Benchmarks A–D | see docs/M8-BENCHMARKS.md | 6 MP4s, all `verify full` PASS; timings, contact sheets, stills, limitations |
 | CI | `.github/workflows/ci.yml` | written; **not run** (pushing requires authorization) |
-| Authoring self-test | see "M9 authoring test" below | — |
+| Authoring self-test | see "M9 authoring test" below | success: first valid MP4 in 6.9 min, 14 errors (9 docs/framework), 11 doc gaps → fixed |
 
 Milestone evidence: M5 → this table + docs/INSTALL.md; M6 → docs/M6-AUTHORING.md; M7 → test/acting.test.ts and
 benchmarks A/C; M8 → docs/M8-BENCHMARKS.md; M9 → README.md, docs/SDK.md, docs/ARCHITECTURE.md, skills/rigo/, below.
 
-<!-- AX -->
+## M9 authoring test (self-test with a fresh agent)
+
+**Label: self-test.**
+- The author was a fresh general-purpose agent (same model family as the developer) started in this session.
+- It received no conversation context, only a written brief. It was told to use only the project directory.
+- It ran on the same machine, so isolation was by instruction, not by sandbox. It reported reading no library
+  source beyond docs, skills, examples and `.d.ts` files. That claim was not independently audited.
+- No independent human or external agent was available.
+
+Setup:
+- Framework frozen at commit dd9ee35; `npm pack` → a fresh project with the tarball, three, esbuild, playwright
+  and typescript installed.
+- Brief: docs/ax/BRIEF.md, an unseen character plus an original scene:
+  - character: "Mbok Jamu Sari", a *jamu gendong* seller with a custom accessory;
+  - scene: "Jamu Pagi", 1080x1920. She walks in, greets, takes a glass, offers it while speaking, then laughs.
+
+| Measure | Result (from the agent's AX-REPORT, re-checked by me) |
+|---|---|
+| Task success | **Yes**: the MP4 (204 frames, 8.5 s, 1080x1920) passes `verify core` and `verify full` (I re-ran both: PASS). It has 4 framings, a custom part (woven basket with wobbling bottles + waist sash) and a turnaround check shot |
+| Time to first passing `verify core` | 98 s |
+| Time to first valid MP4 | 416 s (6.9 min) |
+| Total time | 979 s (16.3 min) including 3 renders and many still iterations |
+| Errors / wrong results | 14:<br>- 1 TypeScript error;<br>- 1 `verify core` failure (`LOCOMOTION_OVERLAP`, documented);<br>- 3 of its own bugs;<br>- 9 caused by missing or wrong docs or framework limits.<br>No crashes, no render errors |
+| Library source read | none reported (docs, skills, examples, `.d.ts` only) |
+| Framework changes needed during the test | none possible (frozen); 0 core edits |
+| Code written | 151 lines of TS (character 20, custom part 62, scene 52, turnaround 17) + tsconfig |
+
+Visual result (the agent's own assessment, which I confirmed on the contact sheet docs/ax/jamu-pagi-contact.jpg):
+- Readable beats and clean contacts.
+- Problems:
+  - a bulky hijab cape gave a "matryoshka" silhouette and hid the arms;
+  - a bun poked through the hijab;
+  - the glass was hidden by the forearm during the grip;
+  - the offer stayed close to the body;
+  - small black artifacts at sharply bent elbows;
+  - no time-of-day control.
+
+Doc gaps found (11) and what was done after the test:
+- Fixed in docs:
+  - the camera azimuth convention: it is world space, and SDK.md wrongly said "relative to the actor";
+  - shot-size definitions and the occlusion search with `avoid: false`;
+  - built-in prop sizes and the handle side per hand;
+  - `carry at` presets and the chest-space axes;
+  - set-piece heights;
+  - what each headwear looks like;
+  - `blush` is a boolean;
+  - torso and anchor geometry for parts;
+  - the straight-line `take` approach;
+  - the stills naming;
+  - broken references to unshipped files.
+- Fixed in the framework (generic, not test-specific):
+  - the hijab now hides all hair, and a bun becomes a covered bump;
+  - new `headwear.drape: 'short' | 'cape' | 'none'`, default `short`.
+- Re-rendering the agent's unchanged scene with the fixed package gives a clearly better silhouette with visible arms:
+  docs/ax/jamu-pagi-after-fixes.jpg.
+- Still open:
+  - path planning for `take`;
+  - elbow crease artifacts;
+  - sky/time-of-day;
+  - a repeat AX run with a second fresh agent on the updated docs (not done).
+
+Sources, report and images: docs/ax/.
+
 
 ---
 

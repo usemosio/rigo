@@ -11,7 +11,7 @@ Never claim a video is good without looking at stills (Read the PNGs) and a pass
 ```bash
 npx rigo doctor                                  # once: node, three, esbuild, playwright, chromium, ffmpeg
 npx rigo verify core scene.ts                    # compile + diagnostics (fast, no browser)
-npx rigo still scene.ts --frames 0,40,80,120     # → out/stills/<name>-f000.png, -f040.png, …
+npx rigo still scene.ts --frames 0,40,80,120     # → out/stills/<name>-<W>x<H>-f000.png, …-f040.png, …
 npx rigo render scene.ts [--size 1920x1080]      # → out/video/<name>-<W>x<H>.mp4
 npx rigo verify full scene.ts out/video/<name>-<W>x<H>.mp4
 npx rigo preview scene.ts                        # interactive page for a human
@@ -44,6 +44,7 @@ Full API: `node_modules/@usemosio/rigo/docs/SDK.md`. Working examples: `node_mod
 (they import repo sources: in your project use `@usemosio/rigo`, `@usemosio/rigo/figure`, `@usemosio/rigo/model`,
 `@usemosio/rigo/render` instead of `../../src/...`).
 
-Rules: units are meters/frames; actor faces +Z (camera side) at yaw 0; anatomical right is −X.
+Rules: units are meters/frames; actor faces +Z (camera side) at yaw 0; anatomical right is −X; camera azimuths are
+world degrees (0 = from +Z, positive = from +X, i.e. the actor's left).
 Keep motion deterministic (use `ctx.t`, never `Math.random`/`Date`). Do not edit the library; extend it via
 `extensions` (verbs) and `adapters` (parts, sets, prop models) in your own files.

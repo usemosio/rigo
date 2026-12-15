@@ -80,9 +80,20 @@ const hijab = definePart('hijab', c => {
   const tr = (c.figure.torso.radius) * 1.18
   // Profile listed bottom → top so lathe normals face outward. Widest at the bottom: the cloth falls over the
   // shoulders and chest like a cape instead of bulging around the neck.
-  const bottom = shoulderTop - Math.max(0.16, d.chest * 0.9), chin = neckY + d.headPivot
-  const drape = new THREE.Mesh(lathe([[0, bottom], [tr * 1.16, bottom], [tr * 1.15, bottom + 0.03], [tr * 1.1, shoulderTop - 0.05], [tr * 0.96, shoulderTop + 0.015], [tr * 0.72, shoulderTop + 0.04], [rx * 0.7, chin * 0.75], [rx * 0.62, chin], [0, chin + 0.01]], 72, 0.92), m)
-  c.anchors.chest.add(drape); c.outline(drape); c.outline(shell)
+  // drape: 'cape' (over shoulders and chest), 'short' (collar that stops at the shoulders, arms stay visible), 'none'.
+  const kind = String(c.params.drape ?? 'short'), chin = neckY + d.headPivot
+  if (kind === 'cape') {
+    const bottom = shoulderTop - Math.max(0.16, d.chest * 0.9)
+    const drape = new THREE.Mesh(lathe([[0, bottom], [tr * 1.16, bottom], [tr * 1.15, bottom + 0.03], [tr * 1.1, shoulderTop - 0.05], [tr * 0.96, shoulderTop + 0.015], [tr * 0.72, shoulderTop + 0.04], [rx * 0.7, chin * 0.75], [rx * 0.62, chin], [0, chin + 0.01]], 72, 0.92), m)
+    c.anchors.chest.add(drape); c.outline(drape)
+  } else if (kind === 'short') {
+    const w = Math.min(tr * 0.95, d.shoulderWidth * 0.95), bottom = shoulderTop - Math.max(0.05, d.chest * 0.3)
+    const drape = new THREE.Mesh(lathe([[0, bottom], [w * 0.92, bottom], [w, bottom + 0.02], [w * 0.95, shoulderTop], [w * 0.7, shoulderTop + 0.035], [rx * 0.68, chin * 0.75], [rx * 0.6, chin], [0, chin + 0.01]], 72, 0.9), m)
+    c.anchors.chest.add(drape); c.outline(drape)
+  }
+  // Hair worn under the scarf: a bun shows as a covered bump at the back of the head.
+  if (c.params.bun) { const b = new THREE.Mesh(ellipsoid(rx * 0.42, ry * 0.36, rz * 0.36), m); b.position.set(0, ry * 0.55, -rz * 0.98); c.anchors.head.add(b); c.outline(b) }
+  c.outline(shell)
   return { hidesEars: true, hidesHairTop: true }
 })
 

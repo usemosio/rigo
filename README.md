@@ -62,7 +62,10 @@ runtime dependencies and runs in Node; rendering uses Three.js in a browser; the
 
 Agent skills (short, task-oriented): [skills/](skills/). Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Benchmarks (in this repository)
+## Benchmarks (source repository)
+
+The scene sources ship in `examples/benchmarks/` (they import `../../src`; in your project import `@usemosio/rigo`).
+The commands below run in a checkout of the repository, not in an installed package.
 
 | Scene | Source | What it exercises |
 |---|---|---|
@@ -77,4 +80,4 @@ npm run test:integration                # clean install → pack → consumer �
 node src/cli/main.ts render examples/benchmarks/c-street-food.ts
 ```
 
-Status, measurements and known limitations: [docs/EVIDENCE.md](docs/EVIDENCE.md) · Checkpoint: [docs/CHECKPOINT.md](docs/CHECKPOINT.md).
+In the repository: status, measurements and known limitations in `docs/EVIDENCE.md` and `docs/M8-BENCHMARKS.md`.

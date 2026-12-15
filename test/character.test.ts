@@ -62,3 +62,14 @@ test('a shot with a character() cast evaluates in Node without Three.js', () => 
   const { plans } = evaluateShot(s)
   assert.ok(plans.lead.diagnostics.every(d => d.severity !== 'error'))
 })
+
+test('hijab covers the hair: no hair part, a bun becomes a covered bump, drape is configurable', () => {
+  const r = character({ id: 'sari', hair: { style: 'bun', color: '#222' }, headwear: { kind: 'hijab', drape: 'cape' } })
+  const parts = (r.style.figure as { parts: { kind: string; params?: Record<string, unknown> }[] }).parts
+  assert.equal(parts.some(p => p.kind === 'hair'), false)
+  const h = parts.find(p => p.kind === 'hijab')!
+  assert.equal(h.params?.bun, true)
+  assert.equal(h.params?.drape, 'cape')
+  const bare = character({ id: 'ana', hair: { style: 'bun' } })
+  assert.equal((bare.style.figure as { parts: { kind: string }[] }).parts.some(p => p.kind === 'hair'), true)
+})

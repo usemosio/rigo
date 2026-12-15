@@ -60,7 +60,10 @@ export function expectation(s: Shot, inspect?: number[]): Expectation {
       if (a && b) m = Math.max(m, Math.hypot(a[0] - b[0], a[1] - b[1]))
       else if (a || b) m = Math.max(m, 1) // entering or leaving the frame
       const fa = prev[i]?.face, fb = cur[i].face
-      if (fa && fb && (a || b)) { let d = 0; for (let c = 0; c < fb.length; c++) d = Math.max(d, Math.abs(fb[c] - fa[c])); m = Math.max(m, d * 0.5 * (cur[i].headPx ?? 0)) }
+      // Face features are small relative to the head: count them only when the head is large on screen (a
+      // blink on a 10-px face is invisible at the verification resolution), at ~20% of the head size.
+      const hpx = cur[i].headPx ?? 0
+      if (fa && fb && (a || b) && hpx >= 0.08 * H) { let d = 0; for (let c = 0; c < fb.length; c++) d = Math.max(d, Math.abs(fb[c] - fa[c])); m = Math.max(m, d * 0.2 * hpx) }
     }
     motion.push(Math.round(m * 1000) / 1000)
     prev = cur

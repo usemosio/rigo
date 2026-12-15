@@ -121,7 +121,8 @@ export function character(spec: CharacterSpec): Recipe {
   const caps = new Set<Capability>(anatomy.capabilities)
   for (const c of spec.capabilities?.add ?? []) caps.add(c)
   for (const c of spec.capabilities?.remove ?? []) caps.delete(c)
-  if (spec.hands === 'none') { caps.delete('grip.left'); caps.delete('grip.right') }
+  // No drawn hands means no grip by default, unless the author explicitly adds grip (e.g. a stick figure that holds things).
+  if (spec.hands === 'none') for (const g of ['grip.left', 'grip.right'] as const) if (!spec.capabilities?.add?.includes(g)) caps.delete(g)
   const P = spec.proportions ?? {}
   const skin = spec.skin ?? '#e0a36f'
   const r = proportions.headRadius

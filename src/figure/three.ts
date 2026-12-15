@@ -455,7 +455,9 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
     for (const k of ['pelvis', 'spine', 'chest', 'neck'] as const) setA(anchors[k], w[k])
     setA(headJoint, w.head)
     for (const k of LIMB_JOINTS) if (w[k]) setA(anchors[k], w[k])
-    if (spineStroke && w.pelvis && w.neck) spineStroke.update([W(w.pelvis.p), W(w.chest.p), W(w.neck.p)], v3(0, 0, 1))
+    // Stick figures: the spine stops below the head and the arms meet a little lower (the rig's neck joint sits inside the head).
+    const neckBase = (k: number) => W(w.chest.p).lerp(W(w.neck.p), k)
+    if (spineStroke && w.pelvis && w.neck) spineStroke.update([W(w.pelvis.p), W(w.chest.p), neckBase(0.45)], v3(0, 0, 1))
     const f = pose.face
     // Face.
     for (const e of eyes) {
@@ -487,7 +489,7 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
     const fwd = v3(0, 0, 1).applyQuaternion(chestQ)
     for (const a of arms) {
       // Stroke arms start at the base of the neck (classic stick figure); other styles at the shoulder joint.
-      const S = W((stickArms ? w.neck : w[`shoulder.${a.side}`]).p), E = W(w[`elbow.${a.side}`].p), Wr = W(w[`wrist.${a.side}`].p)
+      const S = stickArms ? neckBase(0.2) : W(w[`shoulder.${a.side}`].p), E = W(w[`elbow.${a.side}`].p), Wr = W(w[`wrist.${a.side}`].p)
       const along = limbPath(S, E, Wr, ar * 1.25)
       for (const t of a.tubes) t.tube.update(limbPoints(along, t.from, t.to), fwd)
       a.cap.position.copy(S)

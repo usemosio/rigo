@@ -152,7 +152,10 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
   const feet: Partial<Record<Side, FootState>> = {}
   if (plan.feet) for (const s of ['L', 'R'] as const) feet[s] = footAt(plan.feet, s, t, d.footLength)
   let loco = 0, runW = 0
-  for (const s of plan.root.segs) if (t >= s.t0 && t < s.t1) { const w = ramp(t, s.t0, s.t0 + 0.15) * (1 - ramp(t, s.t1 - 0.15, s.t1)); loco = Math.max(loco, w); if (s.kind === 'run') runW = Math.max(runW, w) }
+  // loco: any root motion (suppresses idle); walkW: travelling steps only — arm swing, hip twist and bob come from
+  // walking, not from turning in place (turn steps swung the arms erratically).
+  let walkW = 0
+  for (const s of plan.root.segs) if (t >= s.t0 && t < s.t1) { const w = ramp(t, s.t0, s.t0 + 0.15) * (1 - ramp(t, s.t1 - 0.15, s.t1)); loco = Math.max(loco, w); if (s.kind === 'run') runW = Math.max(runW, w); if (s.kind === 'walk' || s.kind === 'run' || s.kind === 'approach') walkW = Math.max(walkW, w) }
   let sMax = 0, sway = 0, zL = 0, zR = 0
   if (feet.L && feet.R) {
     for (const s of ['L', 'R'] as const) {
@@ -162,7 +165,7 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
     zL = inverseTransformPoint(root, feet.L.p)[2]; zR = inverseTransformPoint(root, feet.R.p)[2]
   }
   const stepScale = Math.max(0.05, 0.62 * d.legLength)
-  const twist = -0.18 * clamp((zL - zR) / stepScale, -1.2, 1.2) * loco
+  const twist = -0.18 * clamp((zL - zR) / stepScale, -1.2, 1.2) * walkW
 
   // 4. Gesture context helpers (rest arms include gait swing).
   const sh: Partial<Record<Side, V3>> = {}
@@ -173,14 +176,14 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
     if (!sh[s]) continue
     const k = sideSign(s)
     const zOpp = s === 'L' ? zR : zL, zSame = s === 'L' ? zL : zR
-    const swing = 0.42 * mf.armSwing * (1 + 0.6 * runW) * clamp((zOpp - zSame) / stepScale, -1.2, 1.2) * loco
+    const swing = 0.42 * mf.armSwing * (1 + 0.6 * runW) * clamp((zOpp - zSame) / stepScale, -1.2, 1.2) * walkW
     const base = norm([k * Math.sin(d.armSpread), -Math.cos(d.armSpread), 0.05])
     const dir = qRotate(qX(-swing), base)
     rest[s] = { target: add(sh[s]!, scale(dir, (0.965 - 0.2 * runW) * reach)), pole: [k * 0.35, -0.1, -1], hand: handQuat(dir, [-k, 0, 0.15], s), open: NEUTRAL[`hand.${s}.open`], point: 0 }
   }
   const ctxFor = (a: Act, toChest: (p: V3) => V3): GestureCtx => ({
     t, local: a.local, start: a.tr.t0, dur: a.tr.t1 - a.tr.t0, u: a.u, weight: a.w, opts: a.tr.opts, side: a.tr.side, rig, actor: plan.actor, seed: plan.seed,
-    shoulder: sh, reach, rest, toChest, target: id => plan.world[id], personality: plan.personality,
+    shoulder: sh, reach, rest, prior: rest, toChest, target: id => plan.world[id], personality: plan.personality,
     expression: name => { const k = resolveExpression(name, plan.expressions); return k ? plan.expressions[k] ?? EXPRESSIONS[k] : undefined },
   })
 
@@ -214,20 +217,29 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
 
   // 7. Pelvis and spine, with leg reach constraint (pelvis drops instead of legs hyper-extending).
   const pelvisQ = yawPitchRoll(twist, 0, 0.05 * sway * loco)
-  let pelvisY = J.pelvis.rest.p[1] + body.pelvisY + loco * 0.022 * d.legLength * mf.bob * (1 + runW) * (sMax - 0.35)
+  let pelvisY = J.pelvis.rest.p[1] + body.pelvisY + walkW * 0.022 * d.legLength * mf.bob * (1 + runW) * (sMax - 0.35)
   let pelvisX = body.pelvisX + 0.12 * d.stanceWidth * sway * loco, pelvisZ = 0
-  if (feet.L && feet.R) {
+  if (feet.L && feet.R && plan.feet) {
     const L = (d.thigh + d.shin) * 0.995
-    for (const s of ['L', 'R'] as const) {
-      const f = feet[s]!
-      const ankle = add(f.p, qRotate(yawPitchRoll(f.yaw, f.pitch, 0), [0, d.ankleHeight, 0]))
-      const pel: Anchor = compose(root, { p: [pelvisX, pelvisY, 0], q: pelvisQ })
-      const hip = transformPoint(pel, J[`hip.${s}`].rest.p)
-      const dxz = Math.hypot(hip[0] - ankle[0], hip[2] - ankle[2])
-      if (dxz >= L) { diag({ code: 'STRIDE_TOO_LONG', joint: `hip.${s}`, observed: dxz, limit: L, unit: 'm', severity: 'warning', suggestion: 'Lengthen the walk duration or shorten the travel.' }); continue }
-      const maxHipY = ankle[1] + Math.sqrt(L * L - dxz * dxz)
-      if (hip[1] > maxHipY) pelvisY -= hip[1] - maxHipY
+    const pel: Anchor = compose(root, { p: [pelvisX, pelvisY, 0], q: pelvisQ })
+    // How far the pelvis must drop so both legs reach their feet at time τ (feet at τ, pelvis as now).
+    const dropAt = (tau: number, report: boolean): number => {
+      let drop = 0
+      for (const s of ['L', 'R'] as const) {
+        const f = tau === t ? feet[s]! : footAt(plan.feet!, s, tau, d.footLength)
+        const ankle = add(f.p, qRotate(yawPitchRoll(f.yaw, f.pitch, 0), [0, d.ankleHeight, 0]))
+        const hip = transformPoint(pel, J[`hip.${s}`].rest.p)
+        const dxz = Math.hypot(hip[0] - ankle[0], hip[2] - ankle[2])
+        if (dxz >= L) { if (report) diag({ code: 'STRIDE_TOO_LONG', joint: `hip.${s}`, observed: dxz, limit: L, unit: 'm', severity: 'warning', suggestion: 'Lengthen the walk duration or shorten the travel.' }); continue }
+        drop = Math.max(drop, hip[1] - (ankle[1] + Math.sqrt(L * L - dxz * dxz)))
+      }
+      return drop
     }
+    // The drop is taken as a weighted maximum over ±0.12 s, so the pelvis starts lowering before a long step lands
+    // and recovers after it (a hard per-frame constraint dropped it several cm in one frame). Still analytic in t.
+    let drop = dropAt(t, true)
+    if (loco > 0) for (const dt of [-0.12, -0.06, 0.06, 0.12]) drop = Math.max(drop, dropAt(t + dt, false) * (1 - Math.abs(dt) / 0.16))
+    if (drop > 0) pelvisY -= drop
   }
   if (seatS.seat && seatS.w > 0) {
     // Seated: the pelvis moves back and down onto the seat; planted feet keep the legs folded through IK.
@@ -344,7 +356,9 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
     goals[s] = { ...gl, target: lerp3(gl.target, toChest(thigh), seatS.w * (1 - seatS.moving * 0.5)), pole: lerp3(gl.pole, [k * 0.8, -0.3, -0.6], seatS.w), hand: qSlerp(gl.hand, handQuat([0, -0.4, 1], [-k, -0.5, 0], s), seatS.w), open: lerp(gl.open, 0.7, seatS.w) }
   }
   for (const a of acts) {
-    const g = a.tr.def.arms?.(ctxFor(a, toChest))
+    const prior: Partial<Record<Side, ArmGoal>> = {}
+    for (const sd of ['L', 'R'] as const) if (goals[sd]) prior[sd] = goals[sd]
+    const g = a.tr.def.arms?.({ ...ctxFor(a, toChest), prior })
     if (!g) continue
     // The arm overshoots slightly and settles; the wrist follows the arm and the fingers follow the wrist.
     const wArm = overshootWeight(a.w, t, a.tr.t0, envInOf(a.tr), mf)
@@ -391,6 +405,11 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
     }
     // Keep hands out of the torso (gestures and carries; contacts with external targets are left alone).
     if (!c && d.torsoDepth) target = outOfTorso(target, d)
+    // Soft reach limit for gestures: approach full extension smoothly (an overshooting target past reach snapped the arm straight).
+    if (!c && sh[s]) {
+      const R = d.upperArm + d.forearm + d.gripDistance, v = sub(target, sh[s]!), L0 = Math.hypot(v[0], v[1], v[2]), knee = 0.88 * R, band = 0.1 * R
+      if (L0 > knee) target = add(sh[s]!, scale(v, (knee + band * Math.tanh((L0 - knee) / band)) / L0))
+    }
     const shW = compose(chestW, J[`shoulder.${s}`].rest)
     const hq = qNorm(qMul(chestW.q, hand))
     const gripW = transformPoint(chestW, target)

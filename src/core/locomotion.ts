@@ -95,6 +95,8 @@ export function planSteps(path: RootPath, seg: RootSeg, feet: Record<Side, Place
   else n = Math.max(2, Math.ceil(distance / maxStep), Math.ceil(distance / ((run ? 0.8 : 0.5) * g.legLength * (g.stride ?? 1))), Math.ceil(turn / 0.7), seg.kind === 'walk' ? Math.ceil(dur * 1.0 * (g.tempo ?? 1)) : run ? Math.ceil(dur * 2.6) : 0)
   // Running swings overlap (> 1 step interval): both feet leave the ground (flight phase).
   const swingFrac = run ? 1.3 : 0.8
+  // Turning in place: never shuffle faster than ~0.18 s per step (fewer, larger pivots when time is short).
+  if (seg.kind === 'turn') n = Math.max(2, Math.min(n, Math.floor(dur / 0.18 - swingFrac + 1)))
   const delta = dur / (n - 1 + swingFrac)
   const swing = delta * swingFrac
   // Lead with the foot that trails relative to the direction of travel (ties → right).
@@ -140,7 +142,8 @@ export function footAt(plan: FootPlan, side: Side, t: number, footLength: number
     const h = smoother(u)
     const pxz = lerp3(s.from.p, s.to.p, h)
     const pitch = s.pitch * Math.sin(TAU * u)
-    let y = s.height * Math.sin(PI * u)
+    // Lift with zero vertical speed at take-off and landing (sin(πu) planted the foot at full speed: a visible slam).
+    let y = s.height * 16 * u * u * (1 - u) * (1 - u)
     // Keep heel and toe above the floor while the foot rolls.
     const toeY = y - Math.sin(pitch) * 0.7 * footLength
     const heelY = y + Math.sin(pitch) * 0.3 * footLength

@@ -44,7 +44,7 @@ export function mount(canvas: HTMLCanvasElement, s: Shot, o: MountOptions = {}):
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.setClearColor(new THREE.Color(s.stage.background ?? '#f3d9b6'))
   const scene = new THREE.Scene()
-  scene.background = new THREE.Color('#f3d9b6')
+  scene.background = new THREE.Color(s.stage.background ?? '#f3d9b6')
   const camera = new THREE.PerspectiveCamera(30, W / H, 0.05, 80)
   const { plans } = evaluateShot(s)
   const roles = Object.keys(plans)

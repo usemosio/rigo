@@ -18,11 +18,22 @@ export function createBeanVendor(recipe: Recipe, rig: Rig): ActorAdapter {
   const CW = Math.round(CARD_W * PPM), CH = Math.round(CARD_H * PPM)
   const root = new THREE.Group(); root.name = 'beanVendor'
   const canvas = document.createElement('canvas'); canvas.width = CW; canvas.height = CH
-  const g = canvas.getContext('2d')!
+  const g0 = canvas.getContext('2d')!
+  let g = g0 // drawing target: the body card, or an arm layer card
+  let wk = 1 // stroke width factor for layers nearer the camera
   const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4
   const geo = new THREE.PlaneGeometry(CARD_W, CARD_H); geo.translate(0, CARD_H / 2, 0)
   const card = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.04, side: THREE.DoubleSide, depthWrite: true }))
   card.renderOrder = 2; root.add(card)
+  // Arm layers: when a hand reaches toward the camera, its forearm and hand are drawn on a second card placed
+  // at the hand's depth, so scenery between the body and the hand (a table top) no longer hides it.
+  const layers = (['L', 'R'] as const).map(() => {
+    const c = document.createElement('canvas'); c.width = CW; c.height = CH
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: t, transparent: true, alphaTest: 0.04, side: THREE.DoubleSide }))
+    m.renderOrder = 3; m.visible = false; root.add(m)
+    return { c, g: c.getContext('2d')!, t, m }
+  })
   const shadowTex = radialShadow()
   const blob = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.5), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })); blob.rotation.x = -P / 2; blob.renderOrder = 1; root.add(blob)
   const footShadows = [0, 1].map(() => { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.22), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })); m.rotation.x = -P / 2; m.renderOrder = 1; root.add(m); return m })
@@ -40,8 +51,11 @@ export function createBeanVendor(recipe: Recipe, rig: Rig): ActorAdapter {
     const right = new THREE.Vector3(Math.cos(theta), 0, -Math.sin(theta)), n = new THREE.Vector3(Math.sin(theta), 0, Math.cos(theta))
     const W = (a: readonly number[]) => new THREE.Vector3(a[0], a[1], a[2])
     // Perspective projection of a world point onto the card plane along the camera ray.
-    const onPlane = (p: THREE.Vector3) => { const dir = p.clone().sub(cam); const den = dir.dot(n); const s = den !== 0 ? rootP.clone().sub(cam).dot(n) / den : 1; return cam.clone().addScaledVector(dir, s) }
-    const px = (p: THREE.Vector3): [number, number] => { const q = onPlane(p).sub(rootP); return [CW / 2 + q.dot(right) * PPM, CH - q.y * PPM] }
+    const originAt = (dz: number) => rootP.clone().addScaledVector(n, dz)
+    const onPlaneAt = (p: THREE.Vector3, dz: number) => { const dir = p.clone().sub(cam); const den = dir.dot(n); const s = den !== 0 ? originAt(dz).sub(cam).dot(n) / den : 1; return cam.clone().addScaledVector(dir, s) }
+    const pxAt = (p: THREE.Vector3, dz: number): [number, number] => { const q = onPlaneAt(p, dz).sub(originAt(dz)); return [CW / 2 + q.dot(right) * PPM, CH - q.y * PPM] }
+    const onPlane = (p: THREE.Vector3) => onPlaneAt(p, 0)
+    let px = (p: THREE.Vector3): [number, number] => pxAt(p, 0)
     const depth = (p: THREE.Vector3) => p.clone().sub(rootP).dot(n)
     const J = (id: string) => W(ctx.world[id].p)
     const S = (id: string) => W(ctx.sockets[id])
@@ -56,12 +70,13 @@ export function createBeanVendor(recipe: Recipe, rig: Rig): ActorAdapter {
     g.lineJoin = 'round'; g.lineCap = 'round'
     const stroke = (pts: [number, number][], width: number, fill: string) => {
       g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)))
-      g.strokeStyle = LINE; g.lineWidth = width + 2 * lw; g.stroke(); g.strokeStyle = fill; g.lineWidth = width; g.stroke()
+      g.strokeStyle = LINE; g.lineWidth = (width + 2 * lw) * wk; g.stroke(); g.strokeStyle = fill; g.lineWidth = width * wk; g.stroke()
     }
-    const ellipse = (x: number, y: number, rx: number, ry: number, rot: number, fill: string | null, w = lw) => { g.beginPath(); g.ellipse(x, y, Math.max(0.5, Math.abs(rx)), Math.max(0.5, Math.abs(ry)), rot, 0, 2 * P); if (fill) { g.fillStyle = fill; g.fill() } if (w) { g.strokeStyle = LINE; g.lineWidth = w; g.stroke() } }
+    const ellipse = (x: number, y: number, rx: number, ry: number, rot: number, fill: string | null, w = lw) => { g.beginPath(); g.ellipse(x, y, Math.max(0.5, Math.abs(rx * wk)), Math.max(0.5, Math.abs(ry * wk)), rot, 0, 2 * P); w *= wk; if (fill) { g.fillStyle = fill; g.fill() } if (w) { g.strokeStyle = LINE; g.lineWidth = w; g.stroke() } }
 
     type Part = { z: number; draw: () => void }
     const parts: Part[] = []
+    const layerJobs: (() => void)[] = []
     // Legs.
     for (const s of ['L', 'R'] as const) {
       if (!ctx.world[`hip.${s}`]) continue
@@ -109,8 +124,9 @@ export function createBeanVendor(recipe: Recipe, rig: Rig): ActorAdapter {
       if (!ctx.world[`shoulder.${s}`]) continue
       const Sh = J(`shoulder.${s}`), E = J(`elbow.${s}`), Wr = J(`wrist.${s}`), G = S(`grip.${s}`)
       const z = (depth(Sh) + depth(E) + depth(Wr)) / 3 + 0.01
-      parts.push({ z, draw: () => {
-        stroke([px(Sh), px(E)], 0.075 * PPM, shirt)
+      const dz = depth(G)
+      const layered = dz > 0.12
+      const drawLower = () => {
         stroke([px(E), px(Wr)], 0.06 * PPM, skin)
         const [gx, gy] = px(G), [wx, wy] = px(Wr)
         const open = pose.face[`hand.${s}.open`] ?? 0.55, point = pose.face[`hand.${s}.point`] ?? 0
@@ -118,8 +134,20 @@ export function createBeanVendor(recipe: Recipe, rig: Rig): ActorAdapter {
         if (open > 0.6) for (let k = -1; k <= 1; k++) { const a = ang + k * 0.45; stroke([[gx, gy], [gx + Math.cos(a) * 0.055 * PPM * open, gy + Math.sin(a) * 0.055 * PPM * open]], 0.026 * PPM, skin) }
         if (point > 0.5) stroke([[gx, gy], [gx + Math.cos(ang) * 0.09 * PPM, gy + Math.sin(ang) * 0.09 * PPM]], 0.024 * PPM, skin)
         ellipse(gx, gy, 0.046 * PPM, 0.042 * PPM, ang, skin)
-        landmarks[`grip.${s}`] = onPlane(G)
-      } })
+      }
+      landmarks[`grip.${s}`] = layered ? onPlaneAt(G, dz) : onPlane(G)
+      parts.push({ z, draw: () => { stroke([px(Sh), px(E)], 0.075 * PPM, shirt); if (!layered) drawLower() } })
+      const L = layers[s === 'L' ? 0 : 1]
+      L.m.visible = layered
+      if (layered) layerJobs.push(() => {
+        L.g.setTransform(1, 0, 0, 1, 0, 0); L.g.clearRect(0, 0, CW, CH); L.g.lineJoin = 'round'; L.g.lineCap = 'round'
+        const keepG = g, keepPx = px, keepWk = wk
+        g = L.g; px = p => pxAt(p, dz)
+        wk = originAt(dz).sub(cam).dot(n) / rootP.clone().sub(cam).dot(n) // keep on-screen thickness equal to the body card
+        drawLower()
+        g = keepG; px = keepPx; wk = keepWk
+        L.m.position.copy(originAt(dz)); L.m.position.y = rootP.y; L.m.rotation.set(0, theta, 0); L.t.needsUpdate = true
+      })
     }
     // Head with features placed on a sphere, so profile and rear views come from the pose.
     const headQ = new THREE.Quaternion(...(ctx.world.head.q as [number, number, number, number]))
@@ -186,6 +214,7 @@ export function createBeanVendor(recipe: Recipe, rig: Rig): ActorAdapter {
     parts.sort((a, b) => a.z - b.z)
     for (const p of parts) p.draw()
     tex.needsUpdate = true
+    for (const job of layerJobs) job()
     for (const [i, s] of (['L', 'R'] as const).entries()) { const so = S(`sole.${s}`); landmarks[`sole.${s}`] = onPlane(so); footShadows[i].position.set(so.x, 0.002, so.z); (footShadows[i].material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - so.y * 6) }
     blob.position.set(rootP.x, 0.001, rootP.z)
     landmarks['head.top'] = onPlane(S('head.top'))

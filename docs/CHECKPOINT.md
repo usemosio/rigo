@@ -39,7 +39,7 @@ diagnostics, MP4 export + supplied verify.mjs, 4th actor via extension.
 | Milestone | Status | Notes |
 |---|---|---|
 | M10 | COMPLETE (local) | provenance (src/cli/provenance.ts) + verify recomputes from current source + fresh re-render pixel check; codes STALE_RENDER/SOURCE_CHANGED/DEPENDENCY_CHANGED/ASSET_CHANGED/CONFIG_CHANGED/ARTIFACT_MISMATCH/PROVENANCE_MISSING; test/provenance.test.ts 16 cases; examples use public imports via `source` export condition; integration 30/30 incl. every shipped example from the packed package; docs/LICENSING.md (no license chosen) |
-| M11 | in progress | |
+| M11 | COMPLETE (local) | src/core/nuance.ts (anticipation/settle, gaze lead, aperiodic idle + hold stillness, overshoot, wrist/finger follow-through, face lead/lag); take arc + auto approach + UNREACHABLE; walk detours around obstacles (stage footprints, PATH_DETOUR); hands out of torso; limb fillets fix elbow/knee crease (src/model/limb.ts); test/motion.test.ts 9; before/after in out/m11 (regenerate: render examples/lab/motion-lab.ts). Benchmark MP4s are now stale → re-render at the end |
 | M12–M15, final short | pending | |
 
 ## Active milestone

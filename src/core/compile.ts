@@ -70,6 +70,34 @@ export type CompileInput = {
   readonly fallbacks?: Readonly<Record<string, readonly string[]>>
   /** Initial root placement; defaults to world.start (or origin) facing +Z. */
   readonly start?: Placement
+  /** Floor obstacles (circles on the ground) that walks detour around. */
+  readonly obstacles?: readonly Obstacle[]
+}
+export type Obstacle = { readonly at: V3; readonly r: number; readonly id?: string }
+
+/** One detour point around the first obstacle that blocks the straight walk from a to b (or undefined). */
+export function detourVia(a: V3, b: V3, obstacles: readonly Obstacle[], bodyR: number): { via: V3; id?: string } | undefined {
+  const ab: V3 = [b[0] - a[0], 0, b[2] - a[2]], L2 = ab[0] * ab[0] + ab[2] * ab[2]
+  if (L2 < 1e-6) return undefined
+  let best: { u: number; o: Obstacle; R: number; c: V3 } | undefined
+  for (const o of obstacles) {
+    const R = o.r + bodyR
+    const u = ((o.at[0] - a[0]) * ab[0] + (o.at[2] - a[2]) * ab[2]) / L2
+    if (u <= 0 || u >= 1) continue
+    const c: V3 = [a[0] + ab[0] * u, 0, a[2] + ab[2] * u]
+    const dd = Math.hypot(c[0] - o.at[0], c[2] - o.at[2])
+    if (dd >= R) continue
+    if (Math.hypot(a[0] - o.at[0], a[2] - o.at[2]) < R || Math.hypot(b[0] - o.at[0], b[2] - o.at[2]) < R) continue
+    if (!best || u < best.u) best = { u, o, R, c }
+  }
+  if (!best) return undefined
+  const { o, R, c } = best
+  let n: V3 = [c[0] - o.at[0], 0, c[2] - o.at[2]]
+  const nl = Math.hypot(n[0], n[2])
+  n = nl > 1e-6 ? [n[0] / nl, 0, n[2] / nl] : [-ab[2] / Math.sqrt(L2), 0, ab[0] / Math.sqrt(L2)]
+  // The curve passes through via at its middle; push via out so the whole curve clears the circle.
+  const m = R * 1.25 + 0.04
+  return { via: [o.at[0] + n[0] * m, 0, o.at[2] + n[2] * m], id: o.id }
 }
 
 export const MAX_LEAN = 0.45 // radians of forward lean available to a reach
@@ -172,7 +200,9 @@ export function compile(input: CompileInput): Plan {
         const yaw1 = face ? travelYaw(here.p, p1, here.yaw) : here.yaw
         const dur = tr.t1 - tr.t0
         const run = tr.verb === 'runTo' || tr.opts.gait === 'run'
-        segs.push({ kind: run ? 'run' : 'walk', track: tr.id, t0: tr.t0, t1: tr.t1, p0: here.p, p1, yaw0: here.yaw, yaw1, yawT0: tr.t0, yawT1: tr.t0 + Math.min(run ? 0.3 : 0.5, 0.3 * dur) })
+        const det = input.obstacles?.length && tr.opts.avoid !== false ? detourVia(here.p, p1, input.obstacles, Math.max(0.15, (rig.dims.torsoDepth ?? 0.15) * 1.1)) : undefined
+        if (det) diags.push({ code: 'PATH_DETOUR', actor, frame: tr.start, severity: 'info', target: det.id, suggestion: `walk curves around obstacle ${det.id ?? ''} (pass avoid:false to walk straight).` })
+        segs.push({ kind: run ? 'run' : 'walk', track: tr.id, t0: tr.t0, t1: tr.t1, p0: here.p, p1, yaw0: here.yaw, yaw1, yawT0: tr.t0, yawT1: tr.t0 + Math.min(run ? 0.3 : 0.5, 0.3 * dur), ...(det ? { via: det.via, yaw1: face ? Math.atan2(p1[0] - (2 * det.via[0] - 0.5 * (here.p[0] + p1[0])), p1[2] - (2 * det.via[2] - 0.5 * (here.p[2] + p1[2]))) : yaw1 } : {}) })
       } else if (tr.verb === 'turn' || tr.verb === 'turnTo') {
         const f = tr.verb === 'turnTo' ? tr.opts.target : tr.opts.face
         const dirs: Record<string, number> = { '+Z': 0, '-Z': Math.PI, '+X': Math.PI / 2, '-X': -Math.PI / 2 }
@@ -234,6 +264,35 @@ export function compile(input: CompileInput): Plan {
       }
       const followedByGrip = tracks.some(g => g.verb === 'grip' && g.side === side && g.start === tr.end)
       reaches.push({ track: tr.id, side, t0: tr.t0, t1: tr.t1, targetId, target, grasp, approach, followedByGrip })
+    } else if (tr.verb === 'take') {
+      // Taking a prop that is out of reach: step toward it first (like reach), or diagnose.
+      const prop = props[String(tr.opts.prop ?? '')]
+      if (!prop) continue
+      const target = transformPoint(prop.rest, prop.handle)
+      const sides: Side[] = tr.opts.hands === 'both' ? ['L', 'R'] : [parseSide(tr.opts.hand ?? tr.opts.hands)]
+      const tGrip = tr.t0 + 0.6 * (tr.t1 - tr.t0)
+      const wristOf = (_r: Placement): V3 => [target[0], target[1] + rig.dims.gripDistance * 0.5, target[2]]
+      const okAt = (r: Placement, lean = COMFORT_LEAN) => sides.every(sd => !shoulderAt(rig, r, sd, 0) || reachable(rig, r, sd, wristOf(r), lean))
+      let root0 = rootAt(path(), tGrip)
+      if (!okAt(root0) && (has('locomotion.biped') || has('locomotion.roll')) && tr.opts.approach !== 'none') {
+        const dur = Math.min(0.75, 0.55 * (tGrip - tr.t0))
+        if (!overlaps(tr.t0, tr.t0 + dur) && dur > 0.15) {
+          const sh0 = shoulderAt(rig, root0, sides[0], 0)!
+          const dirH = norm([target[0] - sh0[0], 0, target[2] - sh0[2]], [0, 0, 1])
+          const max = 1.5 * rig.dims.legLength
+          const moved = (m: number): Placement => ({ p: addScaled(root0.p, dirH, m), yaw: root0.yaw })
+          let hit = -1
+          for (let i = 1; i <= 48; i++) if (okAt(moved((max * i) / 48))) { hit = i; break }
+          if (hit > 0) {
+            const m = (max * hit) / 48 + 0.005
+            segs.push({ kind: 'approach', track: tr.id, t0: tr.t0, t1: tr.t0 + dur, p0: root0.p, p1: moved(m).p, yaw0: root0.yaw, yaw1: root0.yaw, yawT0: tr.t0, yawT1: tr.t0 })
+            diags.push({ code: 'REACH_APPROACH', actor, frame: tr.start, severity: 'info', target: prop.id, observed: m, limit: max, unit: 'm', suggestion: `"${prop.id}" was out of comfortable reach; inserted a ${m.toFixed(2)} m step toward it. Pass approach:"none" to forbid it.` })
+            root0 = rootAt(path(), tGrip)
+          }
+        }
+      }
+      if (!sides.every(sd => !shoulderAt(rig, root0, sd, 0) || reachable(rig, root0, sd, wristOf(root0))))
+        diags.push({ code: 'UNREACHABLE_TARGET', actor, frame: tr.start, severity: 'warning', target: prop.id, suggestion: `"${prop.id}" is beyond reach at the grip (frame ${Math.round(tGrip * score.fpsNum / score.fpsDen)}). Walk closer before the take, or move the prop.` })
     }
   }
   const root = path()

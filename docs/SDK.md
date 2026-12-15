@@ -171,7 +171,7 @@ Common options on every track: `in`/`out` (envelope seconds), `priority`, `mask`
 
 | Verb | Options | Notes |
 |---|---|---|
-| `walkTo` / `runTo` | `target`, `face?`, `gait?: 'run'` | world-space footsteps; run has a flight phase |
+| `walkTo` / `runTo` | `target`, `face?`, `gait?: 'run'`, `avoid?: false` | world-space footsteps; run has a flight phase; curves around obstacles (stage piece footprints and `performance({ obstacles })`) unless `avoid: false` (info `PATH_DETOUR`) |
 | `enter` / `exit` | `to`, `from: 'left'\|'right'` / `to: 'left'\|'right'\|<target>` | walk in from / out of frame |
 | `turn` / `turnTo` | `face: '+Z'\|'-Z'\|'+X'\|'-X'\|<target>` / `target` | in-place stepping turn |
 | `sit` / `stand` | `seat: <target on the seat surface>`, `facing?` / — | anticipation lean, hands on thighs |
@@ -191,7 +191,7 @@ Common options on every track: `in`/`out` (envelope seconds), `priority`, `mask`
 | `react` | `emotion`, `weight` | short emotional beat |
 | `express` | `emotion`, `weight` | sustained expression |
 | `pose` | `keys: [{ at: 0..1, face?, body?, arms? }]` | hand-keyed override layer |
-| `idle`, `hold` | — | |
+| `idle`, `hold` | — | `hold` = intentional stillness: suppresses idle weight shifts and quiets breathing |
 
 Emotions: `happy, surprise, sad, angry, laugh, joy, neutral` (aliases `shock, mad, senang, kaget, sedih, kesal, tertawa`).
 
@@ -215,6 +215,23 @@ start from `c.rest[side]`), `body` → deltas (`pelvisX|Y`, `spine|chest Pitch/R
 Use `validate(opts, rig)` to emit diagnostics with remedies. Verbs must be pure functions of their inputs.
 
 ---
+
+### Built-in motion behaviour (no tracks needed)
+
+Every actor gets these from the shared sampler, scaled by personality (amplitude, overshoot, onset lag, fidget):
+- **Gaze leads the body:** eyes and head turn to the next walk destination or turn direction ~0.3 s before the body.
+  Eyes also go to an object during `take` and `place`.
+- **Anticipation and settle:** a small dip and back-lean before a walk, a lean into the first steps, and a forward
+  overshoot that settles at the stop. Shoulders lead hips into a turn.
+- **Idle:** breathing, plus aperiodic weight shifts (seeded poses held between irregular transitions) and idle
+  saccades. `hold` turns the shifts off.
+- **Overlapping action:** gesture arms overshoot and settle, the wrist follows the arm, and the fingers follow the
+  wrist. In faces, brows and eyes lead and the mouth and cheeks follow and release last.
+- **Contacts:** `take` reaches on an arc that arrives from above and inserts an approach step when the prop is out of
+  reach (info `REACH_APPROACH`; `UNREACHABLE_TARGET` when even that is not enough; `approach: 'none'` forbids it).
+  Hands are kept out of the torso during gestures and carries.
+
+All of it is analytic in time: any frame can be sampled in any order and gives the same pose.
 
 ## 5. Stage, sets and props
 
@@ -240,7 +257,10 @@ stage: { kind: 'set', set: 'livingRoom', params: { wall: '#e8d8c0' },
 | `cart` | `color`, `counterHeight`, `name` |
 | `stool` | `color` (seat height 0.44, radius 0.17) |
 
-Scenery is visual only: put seat/table heights into your `world` points yourself (e.g. `seat: [0, 0.44, -0.4]`).
+Scenery is visual, plus floor footprints that walks avoid. Built-in footprints: armchair, sideTable, stool, plant,
+lamp, cart. Set `footprint: <radius> | [{ at, r }] | false` on any piece. Put seat/table heights into your `world`
+points yourself (e.g. `seat: [0, 0.44, -0.4]`). Arms are not collided against scenery: keep tables out of the swing
+of a hanging arm, and check the grip frames.
 
 `PropDef`: `{ id, model?, handle: [x,y,z], sockets?: { left, right }, rest: anchor([x, y, z]) }`.
 Built-in models (prop space: origin at the bottom centre, +Y up; sizes in meters):

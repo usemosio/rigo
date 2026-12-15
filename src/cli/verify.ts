@@ -113,7 +113,8 @@ export type FreshResult = { frame: number; psnr: number; worstTile: number }
  * grayscale downscale is also measured: x264 noise stays well below 6 grey levels per tile, a changed face does not.
  */
 export function compareFresh(mp4: string, fresh: Map<number, string>, size: readonly [number, number]): FreshResult[] {
-  const w = 192, h = Math.max(8, Math.round((w * size[1]) / size[0] / 8) * 8)
+  // Never upscale (it magnifies encoder noise): compare at ≤ 192 px wide, on 8×8 tiles.
+  const w = Math.max(8, Math.min(192, Math.floor(size[0] / 8) * 8)), h = Math.max(8, Math.round((w * size[1]) / size[0] / 8) * 8)
   const out: FreshResult[] = []
   for (const [f, png] of fresh) {
     const a = grayFrame(mp4, w, h, f), b = grayFrame(png, w, h)

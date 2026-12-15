@@ -128,7 +128,10 @@ export function propGoal(tl: PropTimeline, prop: PropDef, t: number, chestW: Anc
     const p = u < 1 ? prev() : { a: s.target!, w: 0, held: false }
     if (u >= 1) return { a: s.target!, w: 0, held: false }
     const m = smoother(u / 0.7)
-    const a = { p: lerp3(p.a.p, s.target!.p, m), q: qSlerp(p.a.q, s.target!.q, m) }
+    // Set down on a low arc: lifted slightly, then lowered onto the target (no sliding through the surface).
+    const lift = 0.05 * Math.sin(Math.PI * Math.min(1, m * 1.15))
+    const lp = lerp3(p.a.p, s.target!.p, m)
+    const a = { p: [lp[0], lp[1] + lift, lp[2]] as V3, q: qSlerp(p.a.q, s.target!.q, m) }
     return { a, w: u < 0.75 ? 1 : 1 - smoother((u - 0.75) / 0.25), held: u < 0.75 }
   }
   const r = at(i, t)

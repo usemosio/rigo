@@ -19,8 +19,9 @@ at +X, the right hand at −X (e.g. glass: left `[0.035, 0.05, 0]`, right `[-0.0
 | put down | `['place', c, d, { prop, hand, target:'table' }]` (world point on the surface) |
 | hand over A→B | A: `place {target:'handoff'}` ends at frame R; B: `take` spanning R (grip lands ~0.4 s before R). Give both actors the PropDef; B's rest = the handoff point |
 
-`take` moves the hand in a straight line from the hanging arm to the handle (no path planning): a table top between
-them is crossed — put the prop above hand height or stand beside the table, and check the grip frames.
+`take` reaches on an arc from above, looks at the prop and steps closer if it is out of reach (`REACH_APPROACH`).
+Walks curve around stage pieces with footprints (tables, chairs, stools, carts). Arms are not collided with scenery:
+do not park an actor so close to a table that a hanging arm passes through its top, and check the grip frames.
 
 Check `PROP_IN_BODY`, `REACH_SHORT`, `CARRY_WITHOUT_TAKE`, `ALREADY_HELD` diagnostics with `rigo verify core`.
 Then look at stills at the grip frame and the release frame: the hand must touch the prop, the prop must not float.

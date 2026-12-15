@@ -21,4 +21,7 @@ next beat begins while the previous one fades; keep eyes leading (glance/lookAt 
 - Custom verbs: `defineVerb({ id:'me.x@1', verb:'x', arms|body|face|gaze: c => ... })` in your file, then
   `shot({ extensions: [defineExtension({ id:'me', verbs:[x] })] })`. Use `c.local`/`c.u` for timing, `c.rest[side]`
   as the arm base pose, `c.target(id)` + `c.toChest(p)` for aiming.
+- Free behaviour you do NOT need to author: the gaze leads walks and turns, anticipation and settle around steps,
+  aperiodic idle, wrist and finger follow-through, and brows leading the mouth. Use `['hold', a, b, {}]` for deliberate
+  stillness (a beat before a reaction reads better than constant motion).
 - Personality modulates everything; don't hand-tune timing per character before trying a preset.

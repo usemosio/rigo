@@ -11,6 +11,8 @@ export type RootSeg = {
   readonly yaw0: number; readonly yaw1: number
   /** Time at which the yaw transition completes (walks turn to face travel early). */
   readonly yawT0: number; readonly yawT1: number
+  /** Optional point the path bends through (obstacle detour): a quadratic curve from p0 through via to p1. */
+  readonly via?: V3
 }
 export type RootPath = { readonly start: Placement; readonly segs: readonly RootSeg[] }
 
@@ -33,6 +35,17 @@ export function trapezoid(u: number, r = 0.18): number {
   return v * (u - r / 2)
 }
 
+/** Control point of the quadratic curve that passes through `via` at its middle. */
+const ctrlOf = (s: RootSeg): V3 => [2 * s.via![0] - 0.5 * (s.p0[0] + s.p1[0]), 0, 2 * s.via![2] - 0.5 * (s.p0[2] + s.p1[2])]
+const bez = (a: V3, c: V3, b: V3, u: number): V3 => [(1 - u) * (1 - u) * a[0] + 2 * u * (1 - u) * c[0] + u * u * b[0], 0, (1 - u) * (1 - u) * a[2] + 2 * u * (1 - u) * c[2] + u * u * b[2]]
+/** Path length of a segment (curve length for detours). */
+export function segLength(s: RootSeg): number {
+  if (!s.via) return len(sub(s.p1, s.p0))
+  const c = ctrlOf(s); let L = 0, prev = s.p0
+  for (let i = 1; i <= 16; i++) { const p = bez(s.p0, c, s.p1, i / 16); L += len(sub(p, prev)); prev = p }
+  return L
+}
+
 export function rootAt(path: RootPath, t: number): Placement {
   let cur: Placement = path.start
   for (const s of path.segs) {
@@ -41,6 +54,11 @@ export function rootAt(path: RootPath, t: number): Placement {
     const u = (t - s.t0) / (s.t1 - s.t0)
     const pu = s.kind === 'walk' || s.kind === 'run' ? trapezoid(u, s.kind === 'run' ? 0.12 : 0.18) : s.kind === 'march' ? 0 : smoother(u)
     const yu = s.yawT1 > s.yawT0 ? smoother((t - s.yawT0) / (s.yawT1 - s.yawT0)) : 1
+    if (s.via) {
+      // Detour: position on the curve, facing its tangent (blended in from the starting yaw).
+      const c = ctrlOf(s), d: V3 = [2 * (1 - pu) * (c[0] - s.p0[0]) + 2 * pu * (s.p1[0] - c[0]), 0, 2 * (1 - pu) * (c[2] - s.p0[2]) + 2 * pu * (s.p1[2] - c[2])]
+      return { p: bez(s.p0, c, s.p1, pu), yaw: lerpAngle(s.yaw0, Math.atan2(d[0], d[2]), yu) }
+    }
     return { p: lerp3(s.p0, s.p1, pu), yaw: lerpAngle(s.yaw0, s.yaw1, yu) }
   }
   return cur
@@ -51,7 +69,7 @@ export function travelAt(path: RootPath, t: number): number {
   let d = 0
   for (const s of path.segs) {
     if (t < s.t0) break
-    if (t >= s.t1) { d += len(sub(s.p1, s.p0)); continue }
+    if (t >= s.t1) { d += segLength(s); continue }
     d += len(sub(rootAt(path, t).p, s.p0)); break
   }
   return d
@@ -67,8 +85,8 @@ export type GaitParams = { legLength: number; stanceWidth: number; footLength: n
 /** Plan alternating steps for one locomotion segment, continuing from the current planted feet. */
 export function planSteps(path: RootPath, seg: RootSeg, feet: Record<Side, Placement>, g: GaitParams): Step[] {
   const dur = seg.t1 - seg.t0
-  const distance = len(sub(seg.p1, seg.p0))
-  const turn = Math.abs(wrap(seg.yaw1 - seg.yaw0))
+  const distance = segLength(seg)
+  const turn = Math.abs(wrap(seg.yaw1 - seg.yaw0)) + (seg.via ? 0.6 : 0)
   const run = seg.kind === 'run'
   const maxStep = (run ? 0.95 : 0.62) * g.legLength * (g.stride ?? 1)
   let n: number

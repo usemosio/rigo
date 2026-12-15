@@ -47,13 +47,15 @@ export function evaluateShot(s: Shot): { rigs: Record<string, Rig>; plans: Recor
 export const fixtures = fixturesJson as unknown as Fixtures
 
 /** The fixture cup scene for one role. Options let authors re-time or extend it without touching core. */
-export function cupScene(role = 'lead', o: { fixedTarget?: boolean; handleOverride?: V3; edit?: (tracks: TrackTuple[]) => TrackTuple[] } = {}): Performance {
+/** Mutable track tuple handed to `edit`: [verb, startFrame, endFrame (exclusive), options]. */
+export type EditableTrack = [verb: string, start: number, end: number, opts: Record<string, unknown>]
+export function cupScene(role = 'lead', o: { fixedTarget?: boolean; handleOverride?: V3; edit?: (tracks: EditableTrack[]) => readonly TrackTuple[] } = {}): Performance {
   return {
     id: `cupScene(${role})`, roles: [role],
     build: (_r, rig) => {
       const base = cupFixture(fixtures, rig, o)
       if (!o.edit) return base
-      const tracks = o.edit(fixtures.tracks.map(t => [...t] as unknown as TrackTuple))
+      const tracks = o.edit(fixtures.tracks.map(([v, a, b, op]) => [v, a, b, { ...(op ?? {}) }] as EditableTrack))
       const dur = Math.max(fixtures.durationFrames, ...tracks.map(t => t[2]))
       return { ...base, score: scoreFromTuples({ fpsNum: fixtures.fpsNum, fpsDen: fixtures.fpsDen, durationFrames: dur }, tracks) }
     },

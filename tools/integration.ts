@@ -135,6 +135,7 @@ step('consumer typecheck (public API only)', npx, ['tsc', '-p', '.'], consumer)
 step('consumer package exports', process.execPath, ['exports.mjs'], consumer)
 step('rigo doctor', npx, ['rigo', 'doctor'], consumer)
 step('rigo verify core (custom actor + custom verb)', npx, ['rigo', 'verify', 'core', 'src/scene.ts'], consumer)
+const bin = path.join(consumer, 'node_modules', '@usemosio', 'rigo', 'dist', 'src', 'cli', 'main.js')
 if (!opt['skip-render']) {
   step('rigo still (custom actor)', npx, ['rigo', 'still', 'src/scene.ts', '--frames', '0,20,60'], consumer)
   step('rigo render (custom actor)', npx, ['rigo', 'render', 'src/scene.ts', '--chunks', '2'], consumer)
@@ -144,12 +145,24 @@ if (!opt['skip-render']) {
   step('rigo verify full (character() + custom part)', npx, ['rigo', 'verify', 'full', 'src/figure.ts', 'out/video/consumer-figure-360x640.mp4'], consumer)
   step('rigo render (built-in grandpa, cup scene)', npx, ['rigo', 'render', 'src/builtin.ts', '--chunks', '3'], consumer)
   step('rigo verify full (built-in)', npx, ['rigo', 'verify', 'full', 'src/builtin.ts', 'out/video/consumer-grandpa-270x480.mp4'], consumer)
+  // Every shipped example, run from the installed package (public imports only, no repository paths).
+  const exRoot = path.join(consumer, 'node_modules', '@usemosio', 'rigo', 'examples')
+  const listEx = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? listEx(path.join(d, e.name)) : [path.join(d, e.name)])
+  const exFiles = fs.existsSync(exRoot) ? listEx(exRoot).filter(f => f.endsWith('.ts')) : []
+  const privateImports = exFiles.filter(f => /from '(\.\.\/)+src\//.test(fs.readFileSync(f, 'utf8')))
+  steps.push({ step: 'shipped examples use public imports only', ok: exFiles.length > 0 && privateImports.length === 0, ms: 0, detail: privateImports.join(', ') }); console.log(`${privateImports.length || !exFiles.length ? 'FAIL' : 'PASS'} shipped examples use public imports only (${exFiles.length} files)`)
+  const exCopy = path.join(consumer, 'examples-check'); fs.cpSync(exRoot, exCopy, { recursive: true })
+  fs.writeFileSync(path.join(consumer, 'tsconfig.examples.json'), JSON.stringify({ extends: './tsconfig.json', include: ['examples-check'] }, null, 2))
+  step('shipped examples typecheck in the consumer', npx, ['tsc', '-p', 'tsconfig.examples.json'], consumer)
+  for (const f of exFiles.filter(f => /export default (shot|showcase)\(/.test(fs.readFileSync(f, 'utf8')))) {
+    const rel = path.relative(consumer, f)
+    step(`example ${path.relative(exRoot, f)}: verify core + still`, process.execPath, ['-e', `const {execFileSync:x}=require('node:child_process');x(process.execPath,[${JSON.stringify(bin)},'verify','core',${JSON.stringify(rel)}],{stdio:'inherit'});x(process.execPath,[${JSON.stringify(bin)},'still',${JSON.stringify(rel)},'--size','180x320','--frames','0'],{stdio:'inherit'})`], consumer)
+  }
   step('rigo verify full fails on a missing MP4', npx, ['rigo', 'verify', 'full', 'src/scene.ts', 'out/video/nope.mp4'], consumer, true)
   // Preview: serve, fetch page and bundle, stop.
   const t0 = Date.now()
   // Run the installed bin with node directly so kill() reaches the server process (npx would leave it running).
   const port = 20000 + Math.floor(Math.random() * 20000)
-  const bin = path.join(consumer, 'node_modules', '@usemosio', 'rigo', 'dist', 'src', 'cli', 'main.js')
   const child = spawn(process.execPath, [bin, 'preview', 'src/scene.ts', '--port', String(port)], { cwd: consumer, env: { ...process.env, RIGO_OUT: path.join(consumer, 'out') } })
   let served = false
   for (let i = 0; i < 120 && !served; i++) {

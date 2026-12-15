@@ -1,5 +1,5 @@
 // M6 acceptance 1 · Indonesian grandmother wearing a hijab (public authoring API only).
-import { character } from '../../src/index.ts'
+import { character } from '@usemosio/rigo'
 
 export const nenek = character({
   id: 'nenek', name: 'Nenek Sri',

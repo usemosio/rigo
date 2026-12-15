@@ -306,7 +306,29 @@ npx rigo verify core shot.ts                   # compile errors, determinism, fi
 npx rigo verify full shot.ts out/video/<name>-<W>x<H>.mp4   # release gate: exits non-zero on any failure
 ```
 
-`verify render` fails on: missing/empty/corrupt file, wrong resolution, frame count, rate or duration, blank frames,
+Every render writes `<name>.provenance.json`: content hashes of the shot file, the local modules it imports,
+render-only modules (adapters, parts, sets), bundled assets, the framework files and package versions, the render
+configuration (frames, fps, size, seed, variant, encoder), fingerprints of every character recipe and of every
+frame's poses and camera, and the SHA-256 of the MP4 and its reference frames. Paths are project-relative and there
+are no timestamps, so a moved checkout or CRLF line endings do not invalidate a render.
+
+`verify render|full` rebuilds the **current** source, recomputes this record and compares:
+
+| Code | Meaning | Fails? |
+|---|---|---|
+| `STALE_RENDER` | the MP4 does not match the current source (frames whose pose/camera changed are listed; in `full`, also when frames re-rendered now differ in pixels) | yes |
+| `SOURCE_CHANGED` | the shot file changed | yes if output changed; info if not (comments, refactors) |
+| `DEPENDENCY_CHANGED` | an imported module, a render module, the framework or a package version changed | yes (info for an imported module whose change has no effect) |
+| `ASSET_CHANGED` | a bundled image/font/model/data file changed | yes |
+| `CONFIG_CHANGED` | frames, fps, size, seed, variant options or encoder settings changed | yes |
+| `ARTIFACT_MISMATCH` | the MP4 or a reference frame was modified or replaced after rendering | yes |
+| `PROVENANCE_MISSING` | no provenance next to the MP4 | `full`: yes · `render`: warning |
+
+`verify full` also renders the inspect frames from the current source and compares them with the MP4 (worst 8×8
+tile and PSNR), which catches changes no fingerprint can see (for example a texture fetched at runtime). Skip that
+step with `--fresh false`.
+
+`verify render` also fails on: missing/empty/corrupt file, wrong resolution, frame count, rate or duration, blank frames,
 frozen video where motion was expected, and (full) reference frames that do not match the render (PSNR).
 
 Compile diagnostics (`compile()` / `rigo verify core`): `UNKNOWN_VERB`, `UNKNOWN_TARGET`, `UNKNOWN_PROP`,

@@ -1,6 +1,6 @@
 // Benchmark D (render part) · the rice-cooker body as a custom figure part. Listed in shot({ adapters }).
-import { definePart, figureAdapterWith } from '../../../src/figure/three.ts'
-import { lathe, roundedBox, ellipsoid } from '../../../src/model/index.ts'
+import { definePart, figureAdapterWith } from '@usemosio/rigo/figure'
+import { lathe, roundedBox, ellipsoid } from '@usemosio/rigo/model'
 
 export const cookerPart = definePart('cooker', c => {
   const T = c.three, P = Math.PI

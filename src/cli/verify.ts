@@ -6,6 +6,7 @@
 // Every failure is a coded problem; the CLI exits non-zero when any problem is found.
 import fs from 'node:fs'
 import path from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { auditRecord, sample, seconds } from '../core/index.ts'
 import { evaluateShot, type Shot } from '../shot.ts'
 import type { Expectation } from './expect.ts'
@@ -96,4 +97,36 @@ export function verifyMedia(file: string, exp: Expectation & { refs?: string }, 
 export function loadExpectation(video: string): (Expectation & { refs?: string }) | null {
   const p = video.replace(/\.mp4$/i, '.expect.json')
   return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : null
+}
+
+/** Decode one frame (of a video, or a still image when n is undefined) to grayscale at a fixed width. */
+function grayFrame(file: string, w: number, h: number, n?: number): Uint8Array | null {
+  const vf = `${n === undefined ? '' : `select=eq(n\\,${n}),`}scale=${w}:${h}:flags=area,format=gray`
+  const r = spawnSync(FFMPEG, ['-v', 'error', '-i', file, '-vf', vf, '-frames:v', '1', '-f', 'rawvideo', '-'], { maxBuffer: 1 << 26 })
+  return r.status === 0 && r.stdout.length === w * h ? new Uint8Array(r.stdout) : null
+}
+
+export type FreshResult = { frame: number; psnr: number; worstTile: number }
+/**
+ * Compare frames rendered now from the current source with the same frames decoded from the MP4.
+ * Whole-frame PSNR misses small changes (an expression in a wide shot), so the worst 8×8 tile of a 192-px-wide
+ * grayscale downscale is also measured: x264 noise stays well below 6 grey levels per tile, a changed face does not.
+ */
+export function compareFresh(mp4: string, fresh: Map<number, string>, size: readonly [number, number]): FreshResult[] {
+  const w = 192, h = Math.max(8, Math.round((w * size[1]) / size[0] / 8) * 8)
+  const out: FreshResult[] = []
+  for (const [f, png] of fresh) {
+    const a = grayFrame(mp4, w, h, f), b = grayFrame(png, w, h)
+    if (!a || !b) { out.push({ frame: f, psnr: 0, worstTile: 255 }); continue }
+    let se = 0, worst = 0
+    for (let k = 0; k < a.length; k++) se += (a[k] - b[k]) ** 2
+    for (let ty = 0; ty < h; ty += 8) for (let tx = 0; tx < w; tx += 8) {
+      let d = 0
+      for (let y = ty; y < ty + 8 && y < h; y++) for (let x = tx; x < tx + 8; x++) d += Math.abs(a[y * w + x] - b[y * w + x])
+      worst = Math.max(worst, d / 64)
+    }
+    const mse = se / a.length
+    out.push({ frame: f, psnr: mse === 0 ? 99 : 10 * Math.log10((255 * 255) / mse), worstTile: worst })
+  }
+  return out
 }

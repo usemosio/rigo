@@ -6,8 +6,8 @@ import { FFMPEG, FFPROBE, hasBinary } from './media.ts'
 export async function doctor(): Promise<{ ok: boolean; lines: string[] }> {
   const lines: string[] = []; let ok = true
   const [maj, min] = process.versions.node.split('.').map(Number)
-  const nodeOk = maj > 18 || (maj === 18 && min >= 18)
-  lines.push(`${nodeOk ? 'ok ' : 'BAD'} node ${process.versions.node} (need >= 18.18; running .ts sources directly needs >= 22.18)`); ok &&= nodeOk
+  const nodeOk = maj > 20 || (maj === 20 && min >= 19)
+  lines.push(`${nodeOk ? 'ok ' : 'BAD'} node ${process.versions.node} (need >= 20.19; tested on 22 and 24; running .ts sources directly needs >= 22.18)`); ok &&= nodeOk
   const req = (m: string) => { for (const b of [path.join(process.cwd(), 'package.json'), import.meta.url]) { try { return createRequire(b).resolve(m) } catch { /* next */ } } return null }
   for (const [m, why] of [['three', 'rendering'], ['esbuild', 'preview/still/render'], ['playwright', 'still/render/verify references']] as const) {
     const r = req(m); lines.push(`${r ? 'ok ' : 'MISSING'} ${m} — needed for ${why}${r ? '' : ` (npm install --save-dev ${m})`}`); ok &&= !!r

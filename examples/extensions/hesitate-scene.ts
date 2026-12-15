@@ -1,8 +1,8 @@
 // A second scene: the new hesitate-then-point gesture, and a one-sided hat override for this scene only.
 // Identity (recipe proportions, actor id, seed) is reused; only style changes.
-import { shot, performance, keyedCamera } from '../../src/shot.ts'
-import { grandpa } from '../../src/actors/grandpa/recipe.ts'
-import { withStyle } from '../../src/core/index.ts'
+import { shot, performance, keyedCamera } from '@usemosio/rigo'
+import { grandpa } from '@usemosio/rigo'
+import { withStyle } from '@usemosio/rigo'
 import { radioExtension } from './radio.ts' // provides hesitatePoint (passed by value below)
 
 const lead = withStyle(grandpa(), { hat: { kind: 'beret', side: 'left', color: '#2d3f7a' } })

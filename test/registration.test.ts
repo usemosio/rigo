@@ -8,6 +8,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import * as esbuild from 'esbuild'
+import { selfSource } from '../src/cli/paths.ts'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const q = (p: string) => JSON.stringify(path.join(ROOT, p))
@@ -16,7 +17,9 @@ async function bundleAndRun(entry: string, minify: boolean) {
   fs.mkdirSync(path.join(ROOT, 'out', '.cache'), { recursive: true })
   const dir = fs.mkdtempSync(path.join(ROOT, 'out', '.cache', 'reg-'))
   const outfile = path.join(dir, 'out.mjs')
-  await esbuild.build({ stdin: { contents: entry, resolveDir: ROOT, loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', outfile, minify, treeShaking: true, external: ['three'], logLevel: 'silent', loader: { '.json': 'json' } })
+  await esbuild.build({ stdin: { contents: entry, resolveDir: ROOT, loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', outfile, minify, treeShaking: true, external: ['three'], logLevel: 'silent', loader: { '.json': 'json' },
+    // Examples import the public package name; resolve it to the sources (as the CLI does in the repository).
+    plugins: [{ name: 'self', setup(b) { b.onResolve({ filter: /^@usemosio\/rigo(\/.*)?$/ }, a => { const p = selfSource(a.path); return p ? { path: p } : undefined }) } }] })
   const r = spawnSync(process.execPath, [outfile], { encoding: 'utf8', cwd: ROOT })
   assert.equal(r.status, 0, r.stderr)
   return JSON.parse(r.stdout)

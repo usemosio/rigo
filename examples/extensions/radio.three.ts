@@ -1,8 +1,9 @@
 // Radio mascot look (Three.js). Exported as a value: shot({ adapters: ['./radio.three.ts'] }).
 import * as THREE from 'three'
-import { TAU, type Recipe, type Pose, type Rig } from '../../src/core/index.ts'
-import { defineAdapter, type ApplyContext } from '../../src/render/adapter.ts'
-import { disposeDeep, flat, mat, radialShadow, setAnchor } from '../../src/render/util.ts'
+import { TAU, type Recipe, type Pose, type Rig } from '@usemosio/rigo'
+import { defineAdapter, type ApplyContext } from '@usemosio/rigo/render'
+import { renderUtil } from '@usemosio/rigo/render'
+const { disposeDeep, flat, mat, radialShadow, setAnchor } = renderUtil
 
 function createRadio(recipe: Recipe, rig: Rig) {
   const st = recipe.style as { body: string; screen: string }

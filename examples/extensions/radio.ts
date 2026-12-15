@@ -1,7 +1,7 @@
 // Extension test: a fourth actor added WITHOUT editing src/core or the three frozen adapters.
 // A short-legged radio mascot: flexible antenna, eyes on a screen, no neck, no hands.
 // Pure part (no Three.js): recipe + verbs passed by value. The look lives in radio.three.ts.
-import { defineVerb, defineExtension, handQuat, sideSign, type Recipe, type V3, add, scale, norm, sub, smoother, ramp, back, TAU } from '../../src/core/index.ts'
+import { defineVerb, defineExtension, handQuat, sideSign, type Recipe, type V3, add, scale, norm, sub, smoother, ramp, back, TAU } from '@usemosio/rigo'
 
 /** Recipe: no arm capabilities, so arm verbs need an explicit fallback. */
 export function radio(o: { body?: string; screen?: string } = {}): Recipe {

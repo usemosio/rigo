@@ -1,7 +1,7 @@
 // Five legacy expressions (Senang, Kaget, Sedih, Kesal, Tertawa) held one second each, close-up.
-import { shot, performance, type CameraFn } from '../src/shot.ts'
-import { grandpa } from '../src/actors/grandpa/recipe.ts'
-import type { V3 } from '../src/core/index.ts'
+import { shot, performance, type CameraFn } from '@usemosio/rigo'
+import { grandpa } from '@usemosio/rigo'
+import type { V3 } from '@usemosio/rigo'
 
 export const EXPRESSION_FRAMES = { happy: 12, surprise: 36, sad: 60, angry: 84, laugh: 108 }
 const tracks = [

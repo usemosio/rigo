@@ -49,4 +49,5 @@ jobs:
             out/integration-report.json
             out/video/*.mp4
             out/video/*.expect.json
+            out/video/*.provenance.json
           if-no-files-found: ignore

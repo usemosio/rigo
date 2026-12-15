@@ -1,7 +1,7 @@
 // Benchmark C · Indonesian street-food vendor (illustrated bean-head cards in a 3D street).
 // The vendor welcomes a customer, takes a bowl from the cart, hands it over, takes the payment and is delighted.
-import { shot, beanVendor, anchor, framing, overShoulder, establishing, sequence, scoreFromTuples, type PropDef, type Performance, type Recipe } from '../../src/index.ts'
-import type { TrackTuple } from '../../src/core/score.ts'
+import { shot, beanVendor, anchor, framing, overShoulder, establishing, sequence, scoreFromTuples, type PropDef, type Performance, type Recipe } from '@usemosio/rigo'
+import type { TrackTuple } from '@usemosio/rigo'
 
 const s = (sec: number) => Math.round(sec * 24)
 const FRAMES = s(16)

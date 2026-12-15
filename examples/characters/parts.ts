@@ -1,6 +1,6 @@
 // Level 3 · a custom part (trusted TS): a flower brooch pinned to the side of a hijab or hair.
 // It positions itself from the head measurements, so it follows any head size.
-import { definePart, figureAdapterWith } from '../../src/figure/three.ts'
+import { definePart, figureAdapterWith } from '@usemosio/rigo/figure'
 
 export const flowerPin = definePart('flower-pin', c => {
   const T = c.three, side = c.params.side === 'right' ? -1 : 1

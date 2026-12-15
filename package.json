@@ -86,6 +86,11 @@
       "types": "./dist/src/model/index.d.ts",
       "default": "./dist/src/model/index.js"
     },
+    "./locomotion": {
+      "source": "./src/locomotion/index.ts",
+      "types": "./dist/src/locomotion/index.d.ts",
+      "default": "./dist/src/locomotion/index.js"
+    },
     "./assets": {
       "types": "./types/assets.d.ts"
     }

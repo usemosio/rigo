@@ -11,6 +11,7 @@ import { limbPath, limbPoints } from '../model/limb.ts'
 export { limbPath, limbPoints, type LimbPath } from '../model/limb.ts'
 import { TaperedTube, addOutline, disposeDeep, ellipsoid, flatMaterial, lathe, materialFrom, styledMaterial, normalQuat, onEllipsoid, outlineMaterial, roundedBox, torsoProfile } from '../model/index.ts'
 import { radialShadow } from '../render/util.ts'
+import { clothedArm } from './sleeve.ts'
 
 const P = Math.PI
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
@@ -113,7 +114,7 @@ const hijab = definePart('hijab', c => {
 
 const glasses = definePart('glasses', c => {
   const f = c.figure.face.eyes, m = flatMaterial(color(c.params.color, '#151012'))
-  const r = (f.size * 1.5), square = c.params.shape === 'square'
+  const r = f.size * (typeof c.params.size === 'number' ? c.params.size : 1.5), square = c.params.shape === 'square'
   for (const s of [-1, 1]) {
     const pts: THREE.Vector3[] = []
     for (let i = 0; i <= 48; i++) { const a = (i / 48) * P * 2; const k = square ? 1 / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))) ** 0.6 : 1; pts.push(c.surf(s * f.spacing + Math.cos(a) * r * k, f.height + Math.sin(a) * r * 1.12 * k, 0.03 * c.head.rz)) }
@@ -335,7 +336,8 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
       const nose = new THREE.Mesh(ell(ns, ns * 0.85, F.nose.style === 'long' ? ns * 1.8 : ns), matOf({ color: F.nose.color ?? fig.skin.color, roughness: 0.7 })); nose.position.copy(surf(0, F.eyes.height - 0.2, 0)); anchors.face.add(nose)
     }
     if (F.mouth.style !== 'none') {
-      mouth = new THREE.Group(); mouth.position.copy(surf(0, F.eyes.height - 0.42, 0.005 * r)); mouth.quaternion.copy(surfQuat(0, F.eyes.height - 0.42)); anchors.face.add(mouth)
+      const mouthY = F.eyes.height - (F.mouth.drop ?? 0.42)
+      mouth = new THREE.Group(); mouth.position.copy(surf(0, mouthY, 0.005 * r)); mouth.quaternion.copy(surfQuat(0, mouthY)); anchors.face.add(mouth)
       const mw = r * 0.2
       const lips = new THREE.Mesh(ell(mw, mw * 0.42, mw * 0.14, 28), flatMaterial(F.mouth.lip))
       teeth = new THREE.Mesh(ell(mw * 0.76, mw * 0.12, mw * 0.05, 20), white); teeth.position.set(0, mw * 0.2, mw * 0.12)
@@ -362,6 +364,15 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
   if (fig.torso.shape === 'box' && !fig.torso.profile) torso.position.y = th / 2
   torso.position.y += bottomY - (d.pelvisHeight + d.spine)
   if (solidTorso) { anchors.spine.add(torso); outline(torso) }
+  // Garment details (opt-in): a rolled collar at the neckline, buttons down the front.
+  if (solidTorso && fig.torso.collar) { const collar = new THREE.Mesh(new THREE.TorusGeometry(tr * 0.49, tr * 0.098, seg(14, 4), seg(48, 8)), flatMaterial(fig.torso.collar)); collar.rotation.x = P / 2; collar.position.y = d.neck * 0.51; anchors.chest.add(collar) }
+  if (solidTorso && fig.torso.buttons && fig.torso.buttons.count > 0) {
+    const n = fig.torso.buttons.count, mat = flatMaterial(fig.torso.buttons.color)
+    for (let i = 0; i < n; i++) {
+      const at = Math.round(3 + (12 * i) / Math.max(1, n - 1)) + 1, [rad, y] = torsoShape[Math.min(torsoShape.length - 2, at)]
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.009, seg(24, 8)), mat); b.position.set(0, y, rad * fig.torso.depth + 0.003); b.rotation.x = P / 2; torso.add(b)
+    }
+  }
   // Stroke torso: one ink line from the hips to the neck (line-art styles).
   let spineStroke: TaperedTube | undefined
   if (fig.torso.shape === 'stroke') { spineStroke = new TaperedTube(seg(12, 4), seg(8, 4), () => strokeW); const m = new THREE.Mesh(spineStroke.geometry, ink); m.frustumCulled = false; root.add(m) }
@@ -370,8 +381,11 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
   type Arm = { side: 'L' | 'R'; s: number; tubes: { tube: TaperedTube; mesh: THREE.Mesh; from: number; to: number }[]; cap: THREE.Mesh; fingers: { g: THREE.Group; tip: THREE.Group; j: number }[]; thumb?: THREE.Group; segs: THREE.Mesh[]; joint?: THREE.Mesh }
   const arms: Arm[] = []
   const ar = fig.arms.radius
+  const articulated = fig.arms.hand === 'articulated' && solidTorso
+  const clothed: ReturnType<typeof clothedArm>[] = []
   for (const side of ['L', 'R'] as const) {
     if (!rig.joints.some(j => j.id === `shoulder.${side}`)) continue
+    if (articulated) { clothed.push(clothedArm({ root, wrist: anchors[`wrist.${side}`], side, rig, torsoRadius: tr, profile: torsoShape, torsoBottom: bottomY - (d.pelvisHeight + d.spine), torsoHeight: th, cloth: matOf(fig.arms.material, [1, 2]), skin, handLength: fig.arms.handSize, detail })); continue }
     const s = side === 'L' ? 1 : -1
     const cloth = matOf(fig.arms.material, [1, 2])
     const tubes: Arm['tubes'] = []
@@ -480,6 +494,8 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
     if (mouth) {
       const mo = f['mouth.open'] ?? 0, sm = f.smile ?? 0, ro = f['mouth.round'] ?? 0
       mouth.scale.set((1 + 0.2 * Math.max(0, sm) - 0.32 * mo * (1 - Math.max(0, sm)) - 0.22 * Math.max(0, -sm)) * (1 - 0.45 * ro), 0.35 + 0.35 * Math.max(0, sm) + 1.8 * mo - 0.2 * Math.max(0, -sm) + 0.4 * ro * mo, 1)
+      // Lips pressed together (bilabial consonants) when a lip-sync sets the seal channel.
+      if (f.seal) mouth.scale.y *= 1 - 0.82 * f.seal
       if (teeth) teeth.visible = sm > 0.15 && mo > 0.05
       if (tongue) tongue.visible = mo > 0.3
       for (const [o, pos, orig] of mouthParts) { for (let i = 0; i < pos.count; i++) { const x = orig[3 * i] / (r * 0.2); pos.setY(i, orig[i * 3 + 1] + (x * x * r * 0.2 * (0.55 * Math.max(0, sm) + 0.6 * Math.min(0, sm))) / Math.max(0.2, mouth.scale.y)) } pos.needsUpdate = true; void o }
@@ -487,6 +503,7 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
     // Arms.
     const chestQ = new THREE.Quaternion(w.chest.q[0], w.chest.q[1], w.chest.q[2], w.chest.q[3])
     const fwd = v3(0, 0, 1).applyQuaternion(chestQ)
+    for (const c of clothed) c.update(w, f, ctx.t)
     for (const a of arms) {
       // Stroke arms start at the base of the neck (classic stick figure); other styles at the shoulder joint.
       const S = stickArms ? neckBase(0.2) : W(w[`shoulder.${a.side}`].p), E = W(w[`elbow.${a.side}`].p), Wr = W(w[`wrist.${a.side}`].p)
@@ -499,6 +516,7 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
       if (a.thumb) a.thumb.rotation.set(-0.35 - 0.5 * (1 - op), 0, -a.s * 0.25)
       landmarks[`grip.${a.side}`] = anchors[`hand.${a.side}`].getWorldPosition(v3())
     }
+    if (clothed.length) for (const side of ['L', 'R'] as const) landmarks[`grip.${side}`] = anchors[`hand.${side}`].getWorldPosition(v3())
     // Legs.
     for (const l of legs) {
       const H = W((stickLegs ? w.pelvis : w[`hip.${l.side}`]).p), K = W(w[`knee.${l.side}`].p), A = W(w[`ankle.${l.side}`].p)

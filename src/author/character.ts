@@ -2,6 +2,7 @@
 // Everything has defaults; every default can be overridden; unknown part kinds are passed to custom part builders.
 import type { Capability, Proportions, Recipe } from '../core/types.ts'
 import { type Personality, type PersonalityName, motionFactors, resolvePersonality } from '../core/personality.ts'
+import { handLength } from '../core/handmodel.ts'
 import type { Color, FaceSpec, FigureSpec, LimbStyle, MaterialSpec, PartSpec, Pattern, Shading } from './figure.ts'
 
 export type Garment = { readonly kind?: string; readonly color?: Color; readonly pattern?: Pattern | Pattern['kind']; readonly colors?: readonly Color[]; readonly sleeves?: 'long' | 'short' | 'none' }
@@ -33,11 +34,12 @@ export type CharacterSpec = {
   readonly face?: { readonly eyes?: Partial<FaceSpec['eyes']> & { style?: FaceSpec['eyes']['style'] }; readonly brows?: Partial<FaceSpec['brows']>; readonly nose?: Partial<FaceSpec['nose']>; readonly mouth?: Partial<FaceSpec['mouth']>; readonly cheeks?: Partial<FaceSpec['cheeks']>; readonly ears?: boolean }
   readonly hair?: { readonly style: 'none' | 'short' | 'bun' | 'bob' | 'spiky' | 'long'; readonly color?: Color }
   readonly facialHair?: { readonly moustache?: Color; readonly beard?: Color }
-  readonly top?: Garment & { readonly kind?: 'shirt' | 'tunic' | 'kebaya' | 'tshirt' | 'coat' | 'shell' }
+  readonly top?: Garment & { readonly kind?: 'shirt' | 'tunic' | 'kebaya' | 'tshirt' | 'coat' | 'shell'; /** Rolled collar colour. */ readonly collar?: Color; /** Front buttons: a count, or a count and colour. */ readonly buttons?: number | { readonly count: number; readonly color?: Color } }
   readonly bottom?: Garment & { readonly kind?: 'pants' | 'shorts' | 'sarong' | 'skirt' | 'long-skirt' | 'robot' }
   /** Shoe colour, or null for no shoes (bare feet, stick legs). */
   readonly shoes?: Color | null
-  readonly hands?: 'cartoon' | 'mitten' | 'claw' | 'none'
+  /** 'articulated': phalanges, a two-part thumb, life-size hands and a sleeve that grows out of the torso (opt-in). */
+  readonly hands?: 'cartoon' | 'mitten' | 'claw' | 'articulated' | 'none'
   readonly headwear?: {
     readonly kind: 'hijab' | 'cap' | 'beret' | 'kopiah' | 'helmet' | 'bandana' | (string & {}); readonly color?: Color; readonly pattern?: Pattern | Pattern['kind']; readonly colors?: readonly Color[]
     /** beret: which side it tilts to. */
@@ -45,7 +47,7 @@ export type CharacterSpec = {
     /** hijab: 'short' (default: a collar to the shoulders; arms stay visible), 'cape' (covers shoulders and chest), 'none'. */
     readonly drape?: 'cape' | 'short' | 'none'
   }
-  readonly accessories?: readonly (PartSpec | { readonly kind: 'glasses'; readonly shape?: 'round' | 'square'; readonly color?: Color } | { readonly kind: 'apron'; readonly color?: Color })[]
+  readonly accessories?: readonly (PartSpec | { readonly kind: 'glasses'; readonly shape?: 'round' | 'square'; readonly color?: Color; /** Lens radius in eye sizes (default 1.5). */ readonly size?: number } | { readonly kind: 'apron'; readonly color?: Color })[]
   /** Extra parts (built-in or custom kinds). */
   readonly parts?: readonly PartSpec[]
   readonly personality?: PersonalityName | Partial<Personality>
@@ -148,8 +150,8 @@ export function character(spec: CharacterSpec): Recipe {
     version: 1,
     head: { radius: r, scale: [P.headWidth ?? 1.04, 1, 0.98], shape: P.headShape ?? 'sphere' },
     skin: { color: skin, roughness: 0.75 },
-    torso: { shape: P.torsoShape ?? (P.belly !== undefined && P.belly > 0.5 ? 'pear' : spec.top?.kind === 'shell' ? 'box' : 'bean'), radius: proportions.torsoDepth ?? 0.15, depth: P.torsoDepth ?? 0.88, material: 'top', profile: P.torsoProfile },
-    arms: { radius: spec.limbs?.armRadius ?? Math.max(0.025, 0.24 * (proportions.torsoDepth ?? 0.15)), sleeve: spec.top?.sleeves ?? (spec.top?.kind === 'tshirt' ? 'short' : 'long'), material: 'top', hand: spec.hands ?? 'cartoon', handSize: Math.max(0.045, r * 0.3), style: spec.limbs?.arms },
+    torso: { shape: P.torsoShape ?? (P.belly !== undefined && P.belly > 0.5 ? 'pear' : spec.top?.kind === 'shell' ? 'box' : 'bean'), radius: proportions.torsoDepth ?? 0.15, depth: P.torsoDepth ?? 0.88, material: 'top', profile: P.torsoProfile, collar: spec.top?.collar, buttons: spec.top?.buttons === undefined ? undefined : typeof spec.top.buttons === 'number' ? { count: spec.top.buttons, color: '#f5c077' } : { count: spec.top.buttons.count, color: spec.top.buttons.color ?? '#f5c077' } },
+    arms: { radius: spec.limbs?.armRadius ?? Math.max(0.025, 0.24 * (proportions.torsoDepth ?? 0.15)), sleeve: spec.top?.sleeves ?? (spec.top?.kind === 'tshirt' ? 'short' : 'long'), material: 'top', hand: spec.hands ?? 'cartoon', handSize: spec.hands === 'articulated' ? handLength({ ...proportions, legLength: 0, thigh: 0, shin: 0, armLength: 0 }) : Math.max(0.045, r * 0.3), style: spec.limbs?.arms },
     legs: { radius: spec.limbs?.legRadius ?? Math.max(0.03, 0.3 * (proportions.torsoDepth ?? 0.15)), style: bottomKind, material: 'bottom', shoe: spec.shoes === null ? null : { color: spec.shoes ?? '#2a201c', roughness: 0.6 }, limb: spec.limbs?.legs },
     shading: spec.look?.shading, detail: spec.look?.detail,
     stroke: spec.look?.stroke ? { color: spec.look.stroke.color ?? '#1b1b1f', width: spec.look.stroke.width ?? 0.012 } : undefined,

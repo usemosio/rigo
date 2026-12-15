@@ -6,17 +6,12 @@ import type { ArmGoal, GestureCtx, VerbDef } from './registry.ts'
 import type { Side } from './types.ts'
 import { sideSign, sideWord } from './rig.ts'
 
-/** Hand orientation from a fingers direction and a palm normal (both in the same space). */
-export function handQuat(fingers: V3, palm: V3, side: Side): Q {
-  const s = sideSign(side)
-  const y = scale(norm(fingers), -1)
-  let x = reject(scale(palm, -s), y)
-  if (len(x) < 1e-6) x = reject([1, 0, 0], y)
-  const xn = norm(x)
-  return qFromBasis(xn, y, cross(xn, y))
-}
+export { handQuat } from './hand.ts'
+import { handQuat } from './hand.ts'
 
 /** Built-in verbs, exported by value (no registration side effects; safe under tree shaking). */
+import { ACTING_VERBS } from './acting.ts'
+import { motionFactors } from './personality.ts'
 export const BUILTIN_VERBS: VerbDef[] = []
 const registerVerb = (d: VerbDef) => { BUILTIN_VERBS.push(d) }
 
@@ -31,12 +26,13 @@ registerVerb({
   id: 'mosio.wave@1', verb: 'wave', requires: armReq, fallbacks: ['antennaWave'], envelope: { in: 0.05, out: 0.38 }, priority: 20,
   arms: c => {
     const side = c.side, s = sideSign(side)
-    const raise = back(c.local / 0.42, 1.4) // overshoot on arrival
+    const pf = motionFactors(c.personality)
+    const raise = back((c.local * pf.tempo) / 0.42, 1.4 * pf.overshoot) // overshoot on arrival
     const elbowLead = smoother(c.local / 0.22)
     const rest = c.rest[side]
     if (!rest || !c.shoulder[side]) return {}
-    const amp = 0.17 * ramp(c.local, 0.3, 0.55)
-    const ph = TAU * 2.0 * Math.max(0, c.local - 0.3)
+    const amp = 0.17 * pf.amplitude * ramp(c.local, 0.3, 0.55)
+    const ph = TAU * 2.0 * pf.tempo * Math.max(0, c.local - 0.3)
     // Keep the raised hand clear of a large head: lateral offset grows with head radius.
     const clear = Math.min(0.9, Math.max(0.42, (c.rig.dims.headRadius + 0.1 - Math.abs(c.shoulder[side]![0])) / c.reach))
     const up: V3 = [s * (clear + amp * Math.sin(ph)), 0.6 - 0.25 * (clear - 0.42) + 0.03 * Math.sin(ph * 2), 0.3]
@@ -157,12 +153,14 @@ registerVerb({
 })
 
 // Core verbs: the compiler/sampler implements them directly.
-for (const verb of ['walkTo', 'march', 'turn', 'lookAt', 'reach', 'grip', 'lift', 'lower', 'release']) {
+for (const verb of ['walkTo', 'runTo', 'enter', 'exit', 'march', 'turn', 'turnTo', 'sit', 'stand', 'lookAt', 'reach', 'grip', 'lift', 'lower', 'release', 'carry', 'place', 'take']) {
   registerVerb({
     id: `mosio.${verb}@1`, verb, core: true,
     requires: o => verb === 'grip' ? [`grip.${o.hand === 'left' ? 'left' : 'right'}`]
       : verb === 'reach' || verb === 'release' ? [`arm.${o.hand === 'left' ? 'left' : 'right'}`]
-      : verb === 'march' ? ['locomotion.biped'] : verb === 'lookAt' ? ['gaze'] : [],
+      : verb === 'march' || verb === 'sit' || verb === 'stand' ? ['locomotion.biped'] : verb === 'lookAt' ? ['gaze'] : [],
   })
 }
 
+
+BUILTIN_VERBS.push(...ACTING_VERBS)

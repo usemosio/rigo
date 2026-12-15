@@ -2,7 +2,7 @@
 // Also bridges to a HyperFrames host if present (window.__hfThreeTime + "hf-seek"); that path is untested here.
 import type { Shot } from '../shot.ts'
 import { mount, type Mounted, type FrameInfo } from './runtime.ts'
-import type { AdapterDef } from './adapter.ts'
+import type { AdapterDef, SetDef, PropModelDef } from './adapter.ts'
 import { orbitCamera, performance as perfScore, shot } from '../shot.ts'
 
 declare global {
@@ -12,31 +12,31 @@ declare global {
   }
 }
 
-export function boot(s: Shot, o: { size?: readonly [number, number]; adapters?: readonly AdapterDef[] } = {}): void {
+export function boot(s: Shot, o: { size?: readonly [number, number]; adapters?: readonly AdapterDef[]; sets?: readonly SetDef[]; propModels?: readonly PropModelDef[] } = {}): void {
   const canvas = document.getElementById('c') as HTMLCanvasElement
   const params = new URLSearchParams(location.search)
   const size = (params.get('size')?.split('x').map(Number) as [number, number] | undefined) ?? o.size ?? s.size
   try {
-    const adapters = o.adapters ?? []
-    let m = mount(canvas, s, { size, adapters })
+    const adapters = o.adapters ?? [], extras = { sets: o.sets ?? [], propModels: o.propModels ?? [] }
+    let m = mount(canvas, s, { size, adapters, ...extras })
     window.__mc = {
       ready: true, frames: s.frames, fps: s.fps / s.fpsDen, size, mounted: m,
       seek: f => m.seek(f),
       orbit: (az, el) => m.setCameraOverride(az === null ? null : orbitCamera({ azimuth: az, elevation: el ?? 8 })),
       diagnostics: () => Object.fromEntries(Object.entries(m.plans).map(([r, p]) => [r, p.diagnostics])),
-      cycle: (n: number) => { const counts = []; for (let i = 0; i < n; i++) { m.dispose(); m = mount(canvas, s, { size, adapters }); m.seek(0); counts.push(m.resources()) } window.__mc!.mounted = m; return counts },
+      cycle: (n: number) => { const counts = []; for (let i = 0; i < n; i++) { m.dispose(); m = mount(canvas, s, { size, adapters, ...extras }); m.seek(0); counts.push(m.resources()) } window.__mc!.mounted = m; return counts },
     }
     // HyperFrames bridge: time is published by the host; we only seek.
     window.addEventListener('hf-seek', () => { const t = window.__hfThreeTime ?? 0; const f = Math.min(s.frames - 1, Math.max(0, Math.round((t * s.fps) / s.fpsDen))); m.seek(f) })
     m.seek(Number(params.get('frame') ?? 0))
-    if (params.get('ui')) installUi(m, s, adapters)
+    if (params.get('ui')) installUi(m, s, { adapters, ...extras })
   } catch (e) {
     window.__mc = { ready: false, error: (e as Error).stack ?? String(e), frames: 0, fps: 0, size, seek: () => { throw e }, orbit: () => {}, mounted: null as unknown as Mounted, diagnostics: () => ({}) }
     document.body.insertAdjacentHTML('beforeend', `<pre style="position:fixed;inset:0;color:#900;background:#fffd;padding:20px;white-space:pre-wrap">${(e as Error).message}</pre>`)
   }
 }
 
-function installUi(m0: Mounted, s0: Shot, adapters: readonly AdapterDef[]) {
+function installUi(m0: Mounted, s0: Shot, mountOpts: { adapters: readonly AdapterDef[]; sets: readonly SetDef[]; propModels: readonly PropModelDef[] }) {
   // Preview controls. Demo plays the authored shot; Manual builds a looping score from the chosen action and
   // expression and re-mounts it. Controls always show what is displayed. Time is requested, never integrated.
   let m = m0, s = s0, mode: 'demo' | 'manual' = 'demo', action = 'idle', expr = 'happy'
@@ -56,7 +56,7 @@ function installUi(m0: Mounted, s0: Shot, adapters: readonly AdapterDef[]) {
   const applyCamera = () => { const az = Number($('az').value), z = Number($('zm').value) / 100; m.setCameraOverride(az < 0 && z === 1 ? null : orbitCamera({ azimuth: az < 0 ? 0 : az, distance: (m.plans[Object.keys(m.plans)[0]].rig.height * 1.35) / 2 / Math.tan((30 * Math.PI) / 360) / z })) }
   const show = (f: number) => { const info = m.seek(f); $('sl').value = String(f); (bar.querySelector('#fr') as HTMLElement).textContent = String(f); (bar.querySelector('#dg') as HTMLElement).textContent = info.diagnostics.map(d => d.code).join(' ') }
   const sync = () => { $('mode').value = mode; $('act').disabled = $('exp').disabled = mode === 'demo'; $('act').value = action; $('exp').value = expr; (bar.querySelector('#pp') as HTMLElement).textContent = playing ? 'Ⅱ' : '▶'; $('sl').max = String(s.frames - 1) }
-  const remount = (next: Shot) => { m.dispose(); s = next; m = mount(canvas, s, { adapters }); window.__mc!.mounted = m; window.__mc!.seek = f => m.seek(f); applyCamera(); show(0) }
+  const remount = (next: Shot) => { m.dispose(); s = next; m = mount(canvas, s, mountOpts); window.__mc!.mounted = m; window.__mc!.seek = f => m.seek(f); applyCamera(); show(0) }
   const manualShot = () => shot({ ...s0, frames: 120, performance: perfScore(Object.keys(s0.cast)[0], [[action, 0, 120, { hand: 'right', gaze: 'camera' }], ...(expr === 'happy' ? [] : [['express', 0, 120, { emotion: expr }] as const])] as never, { frames: 120 }) })
   $('mode').onchange = () => { mode = $('mode').value as 'demo' | 'manual'; remount(mode === 'demo' ? s0 : manualShot()); sync() }
   $('act').onchange = () => { action = $('act').value; remount(manualShot()); sync() }

@@ -9,7 +9,8 @@ import { hash32, seconds } from './score.ts'
 import type { Diagnostic, PropDef, Recipe, Rig, Score, Side, Track, WorldTargets } from './types.ts'
 import { handQuat } from './gestures.ts'
 import { sampleAt } from './sample.ts'
-import { NEUTRAL_PERSONALITY, type Personality } from './personality.ts'
+import { NEUTRAL_PERSONALITY, motionFactors, type Personality } from './personality.ts'
+import { compileCarry, type HoldInterval, type PropTimeline } from './carry.ts'
 
 export const SOLVER = 'rigo-solver@1'
 
@@ -18,7 +19,10 @@ export type CompiledTrack = Track & {
   readonly def: VerbDef
   readonly side: Side
   readonly envIn: number; readonly envOut: number
+  readonly priority: number
+  readonly mask?: readonly string[]
 }
+export type SeatSeg = { readonly kind: 'sit' | 'stand'; readonly track: string; readonly t0: number; readonly t1: number; readonly seat: V3 }
 export type ReachPlan = { readonly track: string; readonly side: Side; readonly t0: number; readonly t1: number; readonly targetId: string; readonly target: V3; readonly grasp: Q; readonly approach: number; readonly followedByGrip: boolean }
 export type GripPlan = { readonly track: string; readonly side: Side; readonly t0: number; readonly t1: number; readonly prop: string; readonly targetId: string; readonly valid: boolean; readonly miss: number; readonly offset: V3; readonly release: Anchor; readonly grasp: Q }
 export type LiftPlan = { readonly track: string; readonly t0: number; readonly t1: number; readonly delta: V3 }
@@ -47,6 +51,9 @@ export type Plan = {
   readonly diagnostics: readonly Diagnostic[]
   readonly maxLean: number
   readonly personality: Personality
+  readonly seats: readonly SeatSeg[]
+  readonly carry: Readonly<Record<string, PropTimeline>>
+  readonly holds: readonly HoldInterval[]
 }
 
 export type CompileInput = {
@@ -116,16 +123,36 @@ export function compile(input: CompileInput): Plan {
         continue
       }
     }
-    if ((def.verb === 'walkTo' || def.verb === 'turn') && !has('locomotion.biped') && !has('locomotion.roll')) {
+    if (['walkTo', 'runTo', 'enter', 'exit', 'turn', 'turnTo'].includes(def.verb) && !has('locomotion.biped') && !has('locomotion.roll')) {
       diags.push({ code: 'UNSUPPORTED_CAPABILITY', actor, frame: tr.start, severity: 'warning', target: 'locomotion.biped|locomotion.roll', suggestion: `Track ${tr.id} "${tr.verb}" needs a locomotion capability (biped or roll).` })
       continue
     }
+    for (const v of def.validate?.(tr.opts, rig) ?? []) diags.push({ ...v, actor, frame: tr.start })
     const t0 = seconds(tr.start, clock), t1 = seconds(tr.end, clock)
-    tracks.push({ ...tr, verb: def.verb, t0, t1, def, side: parseSide(tr.opts.hand), envIn: def.envelope?.in ?? 0.2, envOut: def.envelope?.out ?? 0.3 })
+    const num = (x: unknown, d: number) => (typeof x === 'number' && Number.isFinite(x) ? x : d)
+    tracks.push({ ...tr, verb: def.verb, t0, t1, def, side: parseSide(tr.opts.hand), envIn: num(tr.opts.in, def.envelope?.in ?? 0.2), envOut: num(tr.opts.out, def.envelope?.out ?? 0.3), priority: num(tr.opts.priority, def.priority ?? 0), mask: Array.isArray(tr.opts.mask) ? (tr.opts.mask as string[]) : typeof tr.opts.mask === 'string' ? [tr.opts.mask] : undefined })
   }
 
   // 2. Root path: locomotion tracks and reach approaches in time order.
-  const start: Placement = input.start ?? { p: world.start ?? [0, 0, 0], yaw: 0 }
+  let start: Placement = input.start ?? { p: world.start ?? [0, 0, 0], yaw: 0 }
+  const yawOfFace = (f: unknown, fallback: number): number => {
+    const dirs: Record<string, number> = { '+Z': 0, '-Z': Math.PI, '+X': Math.PI / 2, '-X': -Math.PI / 2 }
+    return typeof f === 'number' ? f : typeof f === 'string' && f in dirs ? dirs[f] : fallback
+  }
+  const LOCO = new Set(['walkTo', 'runTo', 'enter', 'exit', 'turn', 'turnTo', 'march'])
+  const firstLoco = [...tracks].filter(t => LOCO.has(t.verb)).sort((a, b) => a.t0 - b.t0)[0]
+  // A scene that opens seated places the actor in front of the seat, facing away from it.
+  const firstSit = [...tracks].filter(t => t.verb === 'sit').sort((a, b) => a.t0 - b.t0)[0]
+  if (!input.start && firstSit && firstSit.t0 === 0 && resolve(firstSit.opts.seat)) {
+    const seat = resolve(firstSit.opts.seat)!, yaw = yawOfFace(firstSit.opts.facing, 0)
+    start = { p: [seat[0] + Math.sin(yaw) * rig.dims.thigh * 0.95, 0, seat[2] + Math.cos(yaw) * rig.dims.thigh * 0.95], yaw }
+  }
+  // enter: the actor starts off-screen (from a target or 3.4 m left/right of the destination) and walks in.
+  if (!input.start && firstLoco?.verb === 'enter') {
+    const to = resolve(firstLoco.opts.to) ?? start.p, f = firstLoco.opts.from ?? 'left'
+    const from = resolve(f) ?? [to[0] + (f === 'right' ? 3.4 : -3.4), 0, to[2]]
+    start = { p: [from[0], 0, from[2]], yaw: travelYaw(from as V3, to, 0) }
+  }
   const segs: RootSeg[] = []
   const path = (): RootPath => ({ start, segs: [...segs].sort((a, b) => a.t0 - b.t0) })
   const overlaps = (t0: number, t1: number) => segs.some(s => t0 < s.t1 && s.t0 < t1)
@@ -133,18 +160,19 @@ export function compile(input: CompileInput): Plan {
   const timeline = [...tracks].sort((a, b) => a.t0 - b.t0 || (a.id < b.id ? -1 : 1))
   for (const tr of timeline) {
     const here = rootAt(path(), tr.t0)
-    if (tr.verb === 'walkTo' || tr.verb === 'turn' || tr.verb === 'march') {
+    if (LOCO.has(tr.verb)) {
       if (overlaps(tr.t0, tr.t1)) { diags.push({ code: 'LOCOMOTION_OVERLAP', actor, frame: tr.start, severity: 'error', suggestion: `Track ${tr.id} overlaps another locomotion track; it was skipped. Shift it in time.` }); continue }
-      if (tr.verb === 'walkTo') {
-        const dest = resolve(tr.opts.target)
+      if (tr.verb === 'walkTo' || tr.verb === 'runTo' || tr.verb === 'enter' || tr.verb === 'exit') {
+        const dest = tr.verb === 'enter' ? resolve(tr.opts.to) : tr.verb === 'exit' ? (resolve(tr.opts.to) ?? [here.p[0] + (tr.opts.to === 'left' ? -3.6 : 3.6), 0, here.p[2]] as V3) : resolve(tr.opts.target)
         if (!dest) { diags.push({ code: 'UNKNOWN_TARGET', actor, frame: tr.start, severity: 'error', target: String(tr.opts.target), suggestion: 'Add the target to the world targets.' }); continue }
         const p1: V3 = [dest[0], 0, dest[2]]
         const face = tr.opts.faceTravel !== false
         const yaw1 = face ? travelYaw(here.p, p1, here.yaw) : here.yaw
         const dur = tr.t1 - tr.t0
-        segs.push({ kind: 'walk', track: tr.id, t0: tr.t0, t1: tr.t1, p0: here.p, p1, yaw0: here.yaw, yaw1, yawT0: tr.t0, yawT1: tr.t0 + Math.min(0.5, 0.3 * dur) })
-      } else if (tr.verb === 'turn') {
-        const f = tr.opts.face
+        const run = tr.verb === 'runTo' || tr.opts.gait === 'run'
+        segs.push({ kind: run ? 'run' : 'walk', track: tr.id, t0: tr.t0, t1: tr.t1, p0: here.p, p1, yaw0: here.yaw, yaw1, yawT0: tr.t0, yawT1: tr.t0 + Math.min(run ? 0.3 : 0.5, 0.3 * dur) })
+      } else if (tr.verb === 'turn' || tr.verb === 'turnTo') {
+        const f = tr.verb === 'turnTo' ? tr.opts.target : tr.opts.face
         const dirs: Record<string, number> = { '+Z': 0, '-Z': Math.PI, '+X': Math.PI / 2, '-X': -Math.PI / 2 }
         const tgt = typeof f === 'string' && !(f in dirs) ? resolve(f) : undefined
         const yaw1 = typeof f === 'number' ? f : typeof f === 'string' && f in dirs ? dirs[f] : tgt ? travelYaw(here.p, tgt, here.yaw) : here.yaw
@@ -214,7 +242,8 @@ export function compile(input: CompileInput): Plan {
     const cur: Record<Side, Placement> = { L: footPlacement(root.start, 'L', rig.dims.stanceWidth), R: footPlacement(root.start, 'R', rig.dims.stanceWidth) }
     const initial = { ...cur }
     const steps: Step[] = []
-    for (const seg of root.segs) steps.push(...planSteps(root, seg, cur, { legLength: rig.dims.legLength, stanceWidth: rig.dims.stanceWidth, footLength: rig.dims.footLength }))
+    const mf = motionFactors(input.recipe?.personality ?? NEUTRAL_PERSONALITY)
+    for (const seg of root.segs) steps.push(...planSteps(root, seg, cur, { legLength: rig.dims.legLength, stanceWidth: rig.dims.stanceWidth, footLength: rig.dims.footLength, stride: mf.stride, tempo: mf.tempo }))
     steps.sort((a, b) => a.t0 - b.t0)
     feet = { initial, steps }
   }
@@ -223,11 +252,28 @@ export function compile(input: CompileInput): Plan {
   const lifts: LiftPlan[] = tracks.filter(t => t.verb === 'lift' || t.verb === 'lower').map(t => ({ track: t.id, t0: t.t0, t1: t.t1, delta: (t.opts.delta as V3) ?? [0, t.verb === 'lift' ? 0.1 : -0.1, 0] }))
   const releases: ReleasePlan[] = tracks.filter(t => t.verb === 'release').map(t => ({ track: t.id, side: t.side, t0: t.t0, t1: t.t1 }))
 
+  // 5. Seats (sit/stand) and prop carrying.
+  const seats: SeatSeg[] = []
+  let lastSeat: V3 | undefined
+  for (const tr of timeline) {
+    if (tr.verb === 'sit') {
+      const seat = resolve(tr.opts.seat)
+      if (!seat) { diags.push({ code: 'UNKNOWN_TARGET', actor, frame: tr.start, severity: 'error', target: String(tr.opts.seat), suggestion: 'sit needs { seat: <world target id> } (a point on the seat surface).' }); continue }
+      seats.push({ kind: 'sit', track: tr.id, t0: tr.t0, t1: tr.t1, seat }); lastSeat = seat
+    } else if (tr.verb === 'stand') {
+      if (!lastSeat) { diags.push({ code: 'STAND_WITHOUT_SIT', actor, frame: tr.start, severity: 'warning', suggestion: 'stand has no preceding sit; it was ignored.' }); continue }
+      seats.push({ kind: 'stand', track: tr.id, t0: tr.t0, t1: tr.t1, seat: lastSeat })
+    }
+  }
+  const carry = compileCarry(tracks, props, targets, rig, actor)
+  diags.push(...carry.diags)
+
   const base: Plan = {
     solver: SOLVER, key: '', actor, seed, rig, ...clock, durationFrames: score.durationFrames,
     timingOffset: input.recipe?.timingOffset ?? 0, baseline: input.recipe?.baseline ?? 'happy',
     world: targets, tracks, root, feet, blinks: blinkEvents(seed, actor, seconds(score.durationFrames, clock)),
     reaches, grips: [], lifts, releases, props, diagnostics: diags, maxLean: MAX_LEAN, personality: input.recipe?.personality ?? NEUTRAL_PERSONALITY,
+    seats, carry: carry.timelines, holds: carry.holds,
   }
 
   // 5. Grip bindings: probe the pose (props off) at grip start; bind once; never slide the prop.

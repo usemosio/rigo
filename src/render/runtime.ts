@@ -3,7 +3,7 @@
 import * as THREE from 'three'
 import { type Plan, sample, seconds, rootAt, type Diagnostic } from '../core/index.ts'
 import { type Shot, evaluateShot, type CameraCtx } from '../shot.ts'
-import { createAdapter, type ActorAdapter, type AdapterDef } from './adapter.ts'
+import { createAdapter, type ActorAdapter, type AdapterDef, type SetDef, type PropModelDef } from './adapter.ts'
 import { buildStage, type Stage } from './stage.ts'
 
 export type FrameInfo = {
@@ -30,7 +30,7 @@ export type Mounted = {
   resources(): { geometries: number; textures: number; programs: number }
 }
 
-export type MountOptions = { pixelRatio?: number; size?: readonly [number, number]; adapters?: readonly AdapterDef[] }
+export type MountOptions = { pixelRatio?: number; size?: readonly [number, number]; adapters?: readonly AdapterDef[]; sets?: readonly SetDef[]; propModels?: readonly PropModelDef[] }
 export function mount(canvas: HTMLCanvasElement, s: Shot, o: MountOptions = {}): Mounted {
   const [W, H] = o.size ?? s.size
   let renderer: THREE.WebGLRenderer
@@ -49,14 +49,16 @@ export function mount(canvas: HTMLCanvasElement, s: Shot, o: MountOptions = {}):
   const { plans } = evaluateShot(s)
   const roles = Object.keys(plans)
   const adapters: Record<string, ActorAdapter> = {}
+  // One mesh per prop id even when several actors know the prop (handovers): the holder drives it.
   const propDefs: Record<string, Plan['props'][string]> = {}
+  const propRoles: Record<string, string[]> = {}
   for (const role of roles) {
     const plan = plans[role]
     adapters[role] = createAdapter(s.cast[role], plan.rig, THREE, o.adapters ?? [])
     scene.add(adapters[role].object)
-    for (const [id, p] of Object.entries(plan.props)) propDefs[`${role}:${id}`] = p
+    for (const [id, p] of Object.entries(plan.props)) { propDefs[id] ??= p; (propRoles[id] ??= []).push(role) }
   }
-  const stage: Stage = buildStage(s.stage, propDefs)
+  const stage: Stage = buildStage(s.stage, propDefs, { sets: o.sets ?? [], propModels: o.propModels ?? [] })
   scene.add(stage.group)
   let override: Shot['camera'] | null = null
 
@@ -76,9 +78,17 @@ export function mount(canvas: HTMLCanvasElement, s: Shot, o: MountOptions = {}):
     for (const role of roles) {
       const sm = samples[role]
       adapters[role].apply(sm.pose, { camera, t, frame, world: sm.world, sockets: sm.sockets })
-      for (const [id, a] of Object.entries(sm.pose.props)) { const obj = stage.props[`${role}:${id}`]; if (obj) { obj.position.set(...a.p); obj.quaternion.set(...a.q) } }
       info.diagnostics.push(...sm.diagnostics)
     }
+    for (const [id, roles] of Object.entries(propRoles)) {
+      const obj = stage.props[id]; if (!obj) continue
+      // Holder now → most recent releaser → first role that knows the prop.
+      const holder = roles.find(r => samples[r].pose.holding?.includes(id))
+        ?? roles.map(r => ({ r, t: Math.max(-Infinity, ...plans[r].holds.filter(h => h.prop === id && h.t1 <= t).map(h => h.t1)) })).sort((a, b) => b.t - a.t).find(x => x.t > -Infinity)?.r
+        ?? roles[0]
+      const a = samples[holder].pose.props[id]; obj.position.set(...a.p); obj.quaternion.set(...a.q)
+    }
+    stage.update?.(t, frame)
     const t2 = performance.now()
     renderer.render(scene, camera)
     // Force completion: a 1-pixel readback waits for the GPU (gl.finish alone did not, measured on SwiftShader).

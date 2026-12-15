@@ -416,8 +416,8 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
       if (e.cheek) e.cheek.scale.setScalar(0.65 + 0.55 * (f.cheek ?? 0))
     }
     if (mouth) {
-      const mo = f['mouth.open'] ?? 0, sm = f.smile ?? 0
-      mouth.scale.set(1 + 0.2 * Math.max(0, sm) - 0.32 * mo * (1 - Math.max(0, sm)) - 0.22 * Math.max(0, -sm), 0.35 + 0.35 * Math.max(0, sm) + 1.8 * mo - 0.2 * Math.max(0, -sm), 1)
+      const mo = f['mouth.open'] ?? 0, sm = f.smile ?? 0, ro = f['mouth.round'] ?? 0
+      mouth.scale.set((1 + 0.2 * Math.max(0, sm) - 0.32 * mo * (1 - Math.max(0, sm)) - 0.22 * Math.max(0, -sm)) * (1 - 0.45 * ro), 0.35 + 0.35 * Math.max(0, sm) + 1.8 * mo - 0.2 * Math.max(0, -sm) + 0.4 * ro * mo, 1)
       if (teeth) teeth.visible = sm > 0.15 && mo > 0.05
       if (tongue) tongue.visible = mo > 0.3
       for (const [o, pos, orig] of mouthParts) { for (let i = 0; i < pos.count; i++) { const x = orig[3 * i] / (r * 0.2); pos.setY(i, orig[i * 3 + 1] + (x * x * r * 0.2 * (0.55 * Math.max(0, sm) + 0.6 * Math.min(0, sm))) / Math.max(0.2, mouth.scale.y)) } pos.needsUpdate = true; void o }

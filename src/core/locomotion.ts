@@ -4,7 +4,7 @@ import type { Side } from './types.ts'
 
 export type Placement = { readonly p: V3; readonly yaw: number }
 export type RootSeg = {
-  readonly kind: 'walk' | 'turn' | 'approach' | 'march'
+  readonly kind: 'walk' | 'run' | 'turn' | 'approach' | 'march'
   readonly track: string
   readonly t0: number; readonly t1: number
   readonly p0: V3; readonly p1: V3
@@ -39,7 +39,7 @@ export function rootAt(path: RootPath, t: number): Placement {
     if (t < s.t0) break
     if (t >= s.t1) { cur = { p: s.p1, yaw: s.yaw1 }; continue }
     const u = (t - s.t0) / (s.t1 - s.t0)
-    const pu = s.kind === 'walk' ? trapezoid(u) : s.kind === 'march' ? 0 : smoother(u)
+    const pu = s.kind === 'walk' || s.kind === 'run' ? trapezoid(u, s.kind === 'run' ? 0.12 : 0.18) : s.kind === 'march' ? 0 : smoother(u)
     const yu = s.yawT1 > s.yawT0 ? smoother((t - s.yawT0) / (s.yawT1 - s.yawT0)) : 1
     return { p: lerp3(s.p0, s.p1, pu), yaw: lerpAngle(s.yaw0, s.yaw1, yu) }
   }
@@ -62,18 +62,21 @@ export const footPlacement = (root: Placement, side: Side, stanceWidth: number):
   return { p: add(root.p, qRotate(qY(root.yaw), [x, 0, 0])), yaw: root.yaw }
 }
 
-export type GaitParams = { legLength: number; stanceWidth: number; footLength: number }
+export type GaitParams = { legLength: number; stanceWidth: number; footLength: number; stride?: number; tempo?: number }
 
 /** Plan alternating steps for one locomotion segment, continuing from the current planted feet. */
 export function planSteps(path: RootPath, seg: RootSeg, feet: Record<Side, Placement>, g: GaitParams): Step[] {
   const dur = seg.t1 - seg.t0
   const distance = len(sub(seg.p1, seg.p0))
   const turn = Math.abs(wrap(seg.yaw1 - seg.yaw0))
-  const maxStep = 0.62 * g.legLength
+  const run = seg.kind === 'run'
+  const maxStep = (run ? 0.95 : 0.62) * g.legLength * (g.stride ?? 1)
   let n: number
-  if (seg.kind === 'march') n = Math.max(2, Math.round(dur * 2.1))
-  else n = Math.max(2, Math.ceil(distance / maxStep), Math.ceil(turn / 0.7), seg.kind === 'walk' ? Math.ceil(dur * 1.6) : 0)
-  const swingFrac = 0.8
+  if (seg.kind === 'march') n = Math.max(2, Math.round(dur * 2.1 * (g.tempo ?? 1)))
+  // Steps follow the preferred stride (personality, leg length); a minimum cadence keeps slow walks stepping.
+  else n = Math.max(2, Math.ceil(distance / maxStep), Math.ceil(distance / ((run ? 0.8 : 0.5) * g.legLength * (g.stride ?? 1))), Math.ceil(turn / 0.7), seg.kind === 'walk' ? Math.ceil(dur * 1.0 * (g.tempo ?? 1)) : run ? Math.ceil(dur * 2.6) : 0)
+  // Running swings overlap (> 1 step interval): both feet leave the ground (flight phase).
+  const swingFrac = run ? 1.3 : 0.8
   const delta = dur / (n - 1 + swingFrac)
   const swing = delta * swingFrac
   // Lead with the foot that trails relative to the direction of travel (ties → right).
@@ -90,7 +93,7 @@ export function planSteps(path: RootPath, seg: RootSeg, feet: Record<Side, Place
     const to = footPlacement(rootAt(path, tau), foot, g.stanceWidth)
     const from = feet[foot]
     const travelLen = len(sub(to.p, from.p))
-    const height = seg.kind === 'march' ? 0.16 * g.legLength : Math.min(0.12 * g.legLength + 0.25 * travelLen, 0.22 * g.legLength)
+    const height = seg.kind === 'march' ? 0.16 * g.legLength : run ? Math.min(0.2 * g.legLength + 0.25 * travelLen, 0.32 * g.legLength) : Math.min(0.12 * g.legLength + 0.25 * travelLen, 0.22 * g.legLength) * (0.75 + 0.25 * (g.tempo ?? 1))
     const pitch = seg.kind === 'march' ? 0.25 : clamp(0.15 + 0.9 * (stride / g.legLength), 0, 0.45)
     steps.push({ foot, t0, t1, from, to, height, pitch, seg: seg.track })
     feet[foot] = to

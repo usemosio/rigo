@@ -9,7 +9,8 @@ export type Performance = { readonly id: string; readonly roles: readonly string
 export type CameraKey = { pos: V3; look: V3; fov: number }
 export type CameraCtx = { t: number; frame: number; aspect: number; size: readonly [number, number]; root(role: string): Placement; plans: Readonly<Record<string, Plan>>; stage: StageSpec }
 export type CameraFn = ((frame: number, ctx: CameraCtx) => CameraKey) & { readonly id?: string }
-export type StageSpec = { kind: 'shop' | 'studio'; post?: V3 | null; shelf?: boolean; counter?: boolean; tableUnder?: string[]; background?: string }
+export type SetPiece = { kind: string; at?: V3; yaw?: number; scale?: number; params?: Record<string, unknown> }
+export type StageSpec = { kind: 'shop' | 'studio' | 'set'; set?: string; params?: Record<string, unknown>; pieces?: SetPiece[]; post?: V3 | null; shelf?: boolean; counter?: boolean; tableUnder?: string[]; background?: string }
 
 export type ShotSpec = {
   fps: number; fpsDen?: number; frames: number; size: readonly [number, number]; seed: number
@@ -73,6 +74,13 @@ export function performance(role: string, tracks: readonly TrackTuple[], o: { fp
     id: `performance(${role})`, roles: [role],
     build: () => ({ score: scoreFromTuples({ fpsNum: o.fps ?? 24, fpsDen: 1, durationFrames: o.frames }, tracks), world: { camera: [0, 1.25, 6], ...(o.world ?? {}) }, props: o.props ?? [], start: o.start }),
   }
+}
+
+/** A reusable motion clip: tracks authored from frame 0, placed at `at` (frames) and optionally time-scaled.
+ *  clip([['wave', 0, 24, {}], ['nod', 12, 30, {}]]).at(100) → tuples shifted to start at frame 100. */
+export function clip(tracks: readonly TrackTuple[]) {
+  const place = (at: number, scale = 1): TrackTuple[] => tracks.map(([v, a, b, o]) => [v, Math.round(at + a * scale), Math.round(at + b * scale), o ?? {}] as TrackTuple)
+  return { tracks, at: (frame: number, o: { scale?: number } = {}) => place(frame, o.scale ?? 1), length: Math.max(0, ...tracks.map(t => t[2])) }
 }
 
 /** Shop camera: tracks the lead's root, recomposes for portrait and landscape, optional timed close-ups. */

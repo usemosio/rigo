@@ -27,6 +27,30 @@ export type AdapterDef = { readonly kind: 'rigo.adapter'; readonly recipeId: str
 export const defineAdapter = (recipeId: string, create: AdapterFactory, id = `${recipeId}#adapter`): AdapterDef => ({ kind: 'rigo.adapter', recipeId, id, create })
 export const isAdapterDef = (x: unknown): x is AdapterDef => !!x && typeof x === 'object' && (x as AdapterDef).kind === 'rigo.adapter'
 
+/** Render-side extension values: environment sets/pieces and prop models (see sets.ts). */
+export type SetContext = { readonly three: typeof THREE; readonly params: Readonly<Record<string, unknown>>; readonly stage: unknown }
+export type SetInstance = { object: THREE.Object3D; update?(t: number, frame: number): void }
+export type SetDef = { readonly kind: 'rigo.set'; readonly name: string; readonly build: (ctx: SetContext) => SetInstance }
+export type PropModelDef = { readonly kind: 'rigo.propModel'; readonly name: string; readonly build: (prop: import('../core/index.ts').PropDef, three: typeof THREE) => THREE.Object3D }
+export const defineSet = (name: string, build: SetDef['build']): SetDef => ({ kind: 'rigo.set', name, build })
+export const definePropModel = (name: string, build: PropModelDef['build']): PropModelDef => ({ kind: 'rigo.propModel', name, build })
+export type Extras = { adapters: AdapterDef[]; sets: SetDef[]; propModels: PropModelDef[] }
+/** Collect adapters, sets and prop models from values, arrays or module namespaces (`import * as m`). */
+export function collectExtras(items: readonly unknown[]): Extras {
+  const out: Extras = { adapters: [], sets: [], propModels: [] }
+  const visit = (x: unknown, depth: number) => {
+    if (!x || typeof x !== 'object') return
+    const k = (x as { kind?: string }).kind
+    if (k === 'rigo.adapter') { out.adapters.push(x as AdapterDef); return }
+    if (k === 'rigo.set') { out.sets.push(x as SetDef); return }
+    if (k === 'rigo.propModel') { out.propModels.push(x as PropModelDef); return }
+    if (depth > 1) return
+    for (const v of Array.isArray(x) ? x : Object.values(x as object)) visit(v, depth + 1)
+  }
+  for (const i of items) visit(i, 0)
+  return out
+}
+
 /** Collect adapter definitions from values, arrays or module namespaces (`import * as m`). */
 export function collectAdapters(items: readonly unknown[]): AdapterDef[] {
   const out: AdapterDef[] = []

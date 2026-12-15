@@ -21,6 +21,7 @@ export type BodyDelta = Partial<Record<
 export type GestureCtx = {
   readonly t: number // absolute seconds
   readonly local: number // seconds since the track started, shifted by personality offset
+  readonly start: number // absolute track start (seconds); use t - start for timing that must not be shifted (speech)
   readonly dur: number // track duration in seconds
   readonly u: number // local / dur, clamped 0..1
   readonly weight: number // envelope weight at t
@@ -62,7 +63,12 @@ export type VerbDef = {
   readonly gaze?: (c: GestureCtx) => V3 | string | null
   /** Handled by the compiler/sampler directly (locomotion, contacts). */
   readonly core?: boolean
+  /** Body parts this verb may drive (default all). A track can narrow it with opts.mask. */
+  readonly parts?: readonly MaskPart[]
+  /** Compile-time checks for the track's options (diagnostics with remedies). */
+  readonly validate?: (opts: Readonly<Record<string, unknown>>, rig: Rig) => readonly { code: string; severity: 'info' | 'warning' | 'error'; suggestion: string }[]
 }
+export type MaskPart = 'arm.L' | 'arm.R' | 'body' | 'head' | 'face' | 'gaze'
 
 /** Identity helper that types a verb definition. Pass verbs explicitly (extensions / compile input). */
 export const defineVerb = (def: VerbDef): VerbDef => def

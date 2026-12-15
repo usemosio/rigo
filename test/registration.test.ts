@@ -55,6 +55,6 @@ test('package.json declares no side effects and the CLI entry generator passes a
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
   assert.equal(pkg.sideEffects, false)
   const src = fs.readFileSync(path.join(ROOT, 'src/cli/build.ts'), 'utf8')
-  assert.match(src, /collectAdapters\(\[/)
+  assert.match(src, /collectExtras\(\[/)
   for (const a of ['grandpa', 'stickman', 'beanVendor']) assert.doesNotMatch(fs.readFileSync(path.join(ROOT, `src/actors/${a}/three.ts`), 'utf8'), /registerAdapter\(/)
 })

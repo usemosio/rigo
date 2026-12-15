@@ -191,7 +191,7 @@ export function createGrandpa(recipe: Recipe, rig: Rig): ActorAdapter {
       const closed = sq > 0.63 || op < 0.32
       e.lid.visible = closed; e.eye.visible = !closed
       e.eye.scale.y = Math.max(0.05, op * (1 - 0.6 * sq))
-      e.pupil.scale.setScalar(f.pupil ?? 1)
+      e.pupil.scale.set(f.pupil ?? 1, f.pupil ?? 1, 1) // keep depth so a small pupil stays in front of the eye white
       e.pupil.position.set(0.06 * (f['eye.x'] ?? 0), 0.06 * (f['eye.y'] ?? 0), 0.034)
       const raise = e.s > 0 ? f['brow.L'] : f['brow.R'], ang = f.browAngle ?? 0
       e.brow.rotation.z = e.s * (0.62 * Math.max(0, ang) - 0.7 * Math.max(0, -ang) - 0.55 * Math.max(0, raise) * (1 - Math.max(0, ang)))

@@ -2,7 +2,7 @@
 // Also bridges to a HyperFrames host if present (window.__hfThreeTime + "hf-seek"); that path is untested here.
 import type { Shot } from '../shot.ts'
 import { mount, type Mounted, type FrameInfo } from './runtime.ts'
-import { orbitCamera } from '../shot.ts'
+import { orbitCamera, performance as perfScore, shot } from '../shot.ts'
 
 declare global {
   interface Window {
@@ -34,18 +34,35 @@ export function boot(s: Shot, o: { size?: readonly [number, number] } = {}): voi
   }
 }
 
-function installUi(m: Mounted, s: Shot) {
+function installUi(m0: Mounted, s0: Shot) {
+  // Preview controls. Demo plays the authored shot; Manual builds a looping score from the chosen action and
+  // expression and re-mounts it. Controls always show what is displayed. Time is requested, never integrated.
+  let m = m0, s = s0, mode: 'demo' | 'manual' = 'demo', action = 'idle', expr = 'happy'
+  const canvas = document.getElementById('c') as HTMLCanvasElement
   const bar = document.createElement('div')
-  bar.style.cssText = 'position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;align-items:center;padding:8px 12px;background:#fff8ee;font:13px system-ui;box-shadow:0 -2px 8px #0002'
-  bar.innerHTML = `<button id=pp>▶</button><input id=sl type=range min=0 max=${s.frames - 1} value=0 style="flex:1"><span id=fr>0</span>
-    <select id=cam><option value="">shot camera</option>${[0, 45, 90, 135, 180, 225, 270, 315].map(a => `<option value=${a}>orbit ${a}°</option>`).join('')}</select><span id=dg style="color:#a33"></span>`
+  bar.style.cssText = 'position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 12px;background:#fff8ee;font:13px system-ui;box-shadow:0 -2px 8px #0002'
+  const opts = (xs: string[]) => xs.map(x => `<option>${x}</option>`).join('')
+  bar.innerHTML = `<select id=mode><option value=demo>Demo</option><option value=manual>Manual</option></select>
+    <select id=act title=action>${opts(['idle', 'wave', 'march', 'talk', 'panic'])}</select>
+    <select id=exp title=expression>${opts(['happy', 'surprise', 'sad', 'angry', 'laugh'])}</select>
+    <button id=pp>▶</button><input id=sl type=range min=0 max=${s.frames - 1} value=0 style="flex:1;min-width:160px"><span id=fr>0</span>
+    <label>orbit <input id=az type=range min=-1 max=359 value=-1 style="width:110px"></label><label>zoom <input id=zm type=range min=50 max=200 value=100 style="width:80px"></label>
+    <button id=rs>reset</button><span id=dg style="color:#a33"></span>`
   document.body.append(bar)
-  const sl = bar.querySelector('#sl') as HTMLInputElement, fr = bar.querySelector('#fr')!, pp = bar.querySelector('#pp') as HTMLButtonElement, dg = bar.querySelector('#dg')!
+  const $ = (id: string) => bar.querySelector('#' + id) as HTMLInputElement
   let playing = false, startWall = 0, startFrame = 0
-  const show = (f: number) => { const info = m.seek(f); sl.value = String(f); fr.textContent = String(f); dg.textContent = info.diagnostics.map(d => d.code).join(' ') }
-  sl.oninput = () => { playing = false; pp.textContent = '▶'; show(Number(sl.value)) }
-  ;(bar.querySelector('#cam') as HTMLSelectElement).onchange = e => { const v = (e.target as HTMLSelectElement).value; m.setCameraOverride(v === '' ? null : orbitCamera({ azimuth: Number(v) })); show(Number(sl.value)) }
-  pp.onclick = () => { playing = !playing; pp.textContent = playing ? 'Ⅱ' : '▶'; startWall = performance.now(); startFrame = Number(sl.value); if (playing) requestAnimationFrame(tick) }
-  // The animation callback only asks "what time is it"; the frame is computed, never integrated.
+  const applyCamera = () => { const az = Number($('az').value), z = Number($('zm').value) / 100; m.setCameraOverride(az < 0 && z === 1 ? null : orbitCamera({ azimuth: az < 0 ? 0 : az, distance: (m.plans[Object.keys(m.plans)[0]].rig.height * 1.35) / 2 / Math.tan((30 * Math.PI) / 360) / z })) }
+  const show = (f: number) => { const info = m.seek(f); $('sl').value = String(f); (bar.querySelector('#fr') as HTMLElement).textContent = String(f); (bar.querySelector('#dg') as HTMLElement).textContent = info.diagnostics.map(d => d.code).join(' ') }
+  const sync = () => { $('mode').value = mode; $('act').disabled = $('exp').disabled = mode === 'demo'; $('act').value = action; $('exp').value = expr; (bar.querySelector('#pp') as HTMLElement).textContent = playing ? 'Ⅱ' : '▶'; $('sl').max = String(s.frames - 1) }
+  const remount = (next: Shot) => { m.dispose(); s = next; m = mount(canvas, s); window.__mc!.mounted = m; window.__mc!.seek = f => m.seek(f); applyCamera(); show(0) }
+  const manualShot = () => shot({ ...s0, frames: 120, performance: perfScore(Object.keys(s0.cast)[0], [[action, 0, 120, { hand: 'right', gaze: 'camera' }], ...(expr === 'happy' ? [] : [['express', 0, 120, { emotion: expr }] as const])] as never, { frames: 120 }) })
+  $('mode').onchange = () => { mode = $('mode').value as 'demo' | 'manual'; remount(mode === 'demo' ? s0 : manualShot()); sync() }
+  $('act').onchange = () => { action = $('act').value; remount(manualShot()); sync() }
+  $('exp').onchange = () => { expr = $('exp').value; remount(manualShot()); sync() }
+  $('sl').oninput = () => { playing = false; sync(); show(Number($('sl').value)) }
+  $('az').oninput = $('zm').oninput = () => { applyCamera(); show(Number($('sl').value)) }
+  $('rs').onclick = () => { playing = false; mode = 'demo'; action = 'idle'; expr = 'happy'; $('az').value = '-1'; $('zm').value = '100'; remount(s0); sync() }
+  ;(bar.querySelector('#pp') as HTMLElement).onclick = () => { playing = !playing; startWall = performance.now(); startFrame = Number($('sl').value); sync(); if (playing) requestAnimationFrame(tick) }
   const tick = (now: number) => { if (!playing) return; const f = Math.floor(startFrame + ((now - startWall) / 1000) * (s.fps / s.fpsDen)) % s.frames; show(f); requestAnimationFrame(tick) }
+  sync()
 }

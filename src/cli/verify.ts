@@ -63,7 +63,8 @@ export function verifyMedia(file: string, exp: Expectation & { refs?: string }, 
   const blankCount = blank.filter(Boolean).length
   if (blank[0] || blankCount / Math.max(1, gray.length) > (o.blankFraction ?? 0.02)) problems.push(P('BLANK', `${blankCount}/${gray.length} near-uniform frames${blank[0] ? ' (including the first)' : ''}`))
   // Frozen: decoded frame identical to the previous one while the evaluator says the pose or camera changed.
-  const eps = o.motionEpsilon ?? 1e-4
+  // Pixel-space expectations (current) count motion of ≥ 3 output pixels; legacy pose-space files use a tiny epsilon.
+  const eps = o.motionEpsilon ?? (exp.motionUnit === 'px' ? 3 : 1e-4)
   const flagged: number[] = []
   for (let i = 1; i < gray.length; i++) {
     if (!(exp.motion?.[i] > eps)) continue

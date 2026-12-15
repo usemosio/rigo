@@ -7,6 +7,7 @@ const s = (sec: number) => Math.round(sec * 24)
 const CHART: [number, number, number] = [0.95, 0, -0.9]
 const world = {
   mark: [-0.35, 0, 0] as [number, number, number],
+  offLeft: [-1.75, 0, 0] as [number, number, number], // just outside the opening wide shot
   chartTop: [CHART[0] + 0.45, 1.25, CHART[2]] as [number, number, number],
   chartLow: [CHART[0] - 0.55, 0.45, CHART[2]] as [number, number, number],
   tag: [-1.35, 1.15, -0.8] as [number, number, number],
@@ -14,7 +15,7 @@ const world = {
 const note: PropDef = { id: 'money', model: 'money', handle: [-0.06, 0, 0], rest: anchor([-3, 1, 0]) }
 
 const tracks = [
-  ['enter', 0, s(2.6), { to: 'mark', from: 'left' }],
+  ['enter', 0, s(2.6), { to: 'mark', from: 'offLeft' }],
   ['carry', 0, s(13), { prop: 'money', hand: 'right', at: 'side', attached: true }],
   ['turn', s(2.6), s(3.2), { face: '+Z' }],
   ['wave', s(3.0), s(4.2), { hand: 'left', gaze: 'camera' }],

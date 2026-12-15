@@ -74,9 +74,9 @@ export default shot({
   camera: sequence([
     { from: 0, camera: establishing({ center: [0.1, 1.0, -0.8], distance: 4.6, height: 0.5, azimuth: 8 }) },
     { from: s(2.8), camera: overShoulder({ from: 'customer', to: 'vendor', side: 'right' }), blend: s(1.0) },
-    { from: s(5.4), camera: framing({ role: 'vendor', size: 'medium', azimuth: 35, elevation: 6 }), blend: s(0.6) },
+    { from: s(5.4), camera: establishing({ center: [0.0, 1.05, -0.95], distance: 2.3, height: 0.12, azimuth: 24 }), blend: s(0.6) },
     { from: s(8.0), camera: establishing({ center: [-0.25, 0.9, -0.55], distance: 3.0, height: 0.3, azimuth: -38 }), blend: s(0.8) },
-    { from: s(11.4), camera: framing({ role: 'vendor', size: 'closeup', azimuth: -20 }) },
+    { from: s(11.4), camera: framing({ role: 'vendor', size: 'closeup', azimuth: -42 }) },
     { from: s(13.4), camera: establishing({ center: [0.2, 1.0, -0.6], distance: 4.0, height: 0.45, azimuth: 4 }), blend: s(1.0) },
   ]),
   stage: {

@@ -55,6 +55,12 @@ if (!skip) {
     const r = verifyMedia(frozen, { ...exp, motion: motion.map(() => 0) })
     assert.equal(r.ok, true, JSON.stringify(r.problems))
   })
+  // Pixel-space expectations (written by rigo render): ≥ 3 px of on-screen motion means the frame must change.
+  expectFail('frozen capture (pixel-space expectation)', frozen, 'FROZEN', { ...exp, motionUnit: 'px', motion: motion.map(m => m * 40) } as never)
+  test('sub-pixel or off-screen motion does not demand a changed frame (pixel-space expectation)', () => {
+    const r = verifyMedia(frozen, { ...exp, motionUnit: 'px', motion: motion.map(m => m * 1.5) } as never)
+    assert.equal(r.ok, true, JSON.stringify(r.problems))
+  })
   expectFail('missing reference frames (full mode)', ok, 'REFERENCE_MISSING', { ...exp, inspect: [0, 24], refs: 'no-such-dir' } as never, { requireReferences: true })
   test('reference frames that do not match are rejected (full mode)', () => {
     const refs = path.join(dir, 'refs'); fs.mkdirSync(refs, { recursive: true })

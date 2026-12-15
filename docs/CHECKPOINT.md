@@ -3,7 +3,7 @@
 Read this first after any context reset. Then `git log --oneline -15` and `git status`.
 
 - Repo: local `/home/user/mosio-character`, remote `origin = github.com/usemosio/rigo` (main = b675cf4).
-- Working branch: `dev/m5-m9`, pushed to origin with the user's authorization (2026-12-15). Do not touch `main` and do not publish without explicit authorization.
+- M5–M9 merged to `main` (ca0063b) with the user's authorization. Current work: branch `dev/m10-m15` (local; **no push without explicit authorization**).
 - Review baseline: b675cf4. No later remote commits existed when M5 started.
 
 ## Existing architecture (at b675cf4)
@@ -34,6 +34,13 @@ diagnostics, MP4 export + supplied verify.mjs, 4th actor via extension.
   peers needed only by the CLI; `three` is a peer needed only for rendering. Core import has no runtime deps.
 - D4 Character SDK: `character(spec)` → serializable recipe incl. a part-based model spec; a generic procedural 3D
   adapter (`rigo.figure@1`) renders it; custom parts/adapters/verbs via extensions.
+
+## M10–M15 (brief: production reliability, natural acting, creative freedom)
+| Milestone | Status | Notes |
+|---|---|---|
+| M10 | COMPLETE (local) | provenance (src/cli/provenance.ts) + verify recomputes from current source + fresh re-render pixel check; codes STALE_RENDER/SOURCE_CHANGED/DEPENDENCY_CHANGED/ASSET_CHANGED/CONFIG_CHANGED/ARTIFACT_MISMATCH/PROVENANCE_MISSING; test/provenance.test.ts 16 cases; examples use public imports via `source` export condition; integration 30/30 incl. every shipped example from the packed package; docs/LICENSING.md (no license chosen) |
+| M11 | in progress | |
+| M12–M15, final short | pending | |
 
 ## Active milestone
 M9 (agent experience). M5–M8 done locally. Order: M5 → M6 → M7 → M8 → M9.

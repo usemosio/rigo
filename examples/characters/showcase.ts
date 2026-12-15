@@ -1,6 +1,6 @@
 // Shared showcase performance for new characters: wave, walk, glance at the camera, surprise, joy.
-import { shot, performance, shopCamera, type Shot } from '../../src/index.ts'
-import type { Recipe } from '../../src/index.ts'
+import { shot, performance, shopCamera, type Shot } from '@usemosio/rigo'
+import type { Recipe } from '@usemosio/rigo'
 
 export const showcase = (lead: Recipe, name: string, size: readonly [number, number] = [720, 1280]): Shot => shot({
   name, fps: 24, frames: 192, size, seed: 11, cast: { lead },

@@ -2,6 +2,7 @@
 //   <name>.expect.json  — what a correct render must contain (frames, fps, size, expected motion, inspect frames)
 //   <name>-raw/         — lossless reference captures of the inspect frames
 //   <name>.frames.json  — per-frame diagnostics, timings and screen landmarks
+//   <name>.provenance.json — fingerprints of everything that produced the MP4 (see provenance.ts)
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -10,6 +11,7 @@ import { openPage, captureFrame } from './browser.ts'
 import { expectation } from './expect.ts'
 import { FFMPEG, encoder } from './media.ts'
 import { outDir } from './paths.ts'
+import { computeProvenance, provenancePath, withArtifact } from './provenance.ts'
 
 type PlanDiag = Record<string, { code: string; frame: number; severity: string; suggestion: string }[]>
 export function reportPlan(d: PlanDiag): void {
@@ -85,6 +87,8 @@ export async function video(o: BuildOptions & { out?: string; chunks?: string; g
     planDiagnostics: results[0].planDiagnostics as PlanDiag, frameDiagnostics: [...new Set(infos.flatMap((i: any) => i.diagnostics))],
   }
   fs.writeFileSync(`${base}.frames.json`, JSON.stringify({ summary, frames: infos }))
+  // Provenance: what produced this MP4 (source, modules, assets, framework, config, per-frame fingerprints, artifact hash).
+  fs.writeFileSync(provenancePath(out), JSON.stringify(withArtifact(computeProvenance(b), out, keepDir), null, 1))
   reportPlan(summary.planDiagnostics)
   return summary
 }

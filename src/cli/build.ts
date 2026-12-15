@@ -7,7 +7,7 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import type * as Esbuild from 'esbuild'
 import { CATALOG, RENDERERS, byName } from '../actors/catalog.ts'
-import { EXT, SRC_DIR, outDir, rigoModule } from './paths.ts'
+import { EXT, SRC_DIR, outDir, rigoModule, selfSource } from './paths.ts'
 import type { Shot } from '../shot.ts'
 import { makeVariant } from './variant.ts'
 
@@ -15,8 +15,18 @@ export type BuildOptions = {
   shot: string; cast?: string; size?: string; camera?: string; disable?: string; out?: string
   stage?: string; style?: string; minify?: string
 }
-export type BuiltPage = { dir: string; html: string; name: string; size: [number, number]; frames: number; fps: number; castIds: string[]; shot: Shot; shotModule: string }
+export type BuiltPage = { dir: string; html: string; name: string; size: [number, number]; frames: number; fps: number; castIds: string[]; shot: Shot; shotModule: string
+  /** Absolute paths of every file bundled into the page (shot, its imports, adapters, framework, packages, assets). */
+  pageInputs: string[]
+  /** Absolute paths of the files evaluated in Node to produce the shot (shot module and its local imports). */
+  shotInputs: string[]
+  /** Render options that select this variant (part of the render configuration). */
+  variant: { cast: Record<string, string>; size: [number, number]; camera?: string; stage?: string; style?: unknown; disable?: string }
+  adapterModules: string[] }
 export { makeVariant }
+
+/** Assets imported by shots, parts and sets are inlined (and fingerprinted in the render provenance). */
+export const ASSET_LOADERS: Record<string, Esbuild.Loader> = Object.fromEntries(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.glb', '.gltf', '.bin', '.ktx2', '.hdr', '.ttf', '.otf', '.woff', '.woff2', '.wav', '.mp3', '.ogg'].map(e => [e, 'dataurl' as const]))
 
 function loadEsbuild(): typeof Esbuild {
   for (const b of [path.join(process.cwd(), 'package.json'), import.meta.url]) { try { return createRequire(b)('esbuild') } catch { /* next */ } }
@@ -24,24 +34,28 @@ function loadEsbuild(): typeof Esbuild {
 }
 const actorAdapter = (name: string) => path.join(SRC_DIR, 'actors', name, `three${EXT}`)
 
+/** Repository mode: resolve `@usemosio/rigo` imports to TypeScript sources (see selfSource). */
+const selfPlugin: Esbuild.Plugin = { name: 'rigo-self-source', setup(b) { b.onResolve({ filter: /^@usemosio\/rigo(\/.*)?$/ }, a => { const p = selfSource(a.path); return p ? { path: p } : undefined }) } }
+
 /** Load a shot file in Node: bundle it (bare imports stay external), import it, return the default export. */
-export async function loadShot(shotFile: string): Promise<{ shot: Shot; module: string }> {
+export async function loadShot(shotFile: string): Promise<{ shot: Shot; module: string; inputs: string[] }> {
   const esbuild = loadEsbuild()
   const abs = path.resolve(shotFile)
   if (!fs.existsSync(abs)) throw new Error(`Shot file not found: ${abs}`)
   const cache = outDir('.cache'); fs.mkdirSync(cache, { recursive: true })
   const outfile = path.join(cache, `shot-${crypto.createHash('sha1').update(abs).digest('hex').slice(0, 10)}.mjs`)
-  await esbuild.build({ entryPoints: [abs], bundle: true, platform: 'node', format: 'esm', target: 'node18', outfile, packages: 'external', logLevel: 'silent', loader: { '.json': 'json' } })
+  const r = await esbuild.build({ entryPoints: [abs], bundle: true, platform: 'node', format: 'esm', target: 'node18', outfile, packages: 'external', logLevel: 'silent', loader: { ...ASSET_LOADERS, '.json': 'json' }, metafile: true, absWorkingDir: process.cwd(), plugins: [selfPlugin] })
+  const inputs = Object.keys(r.metafile!.inputs).map(p => path.resolve(process.cwd(), p.replace(/^[a-z-]+:/, '')))
   const mod = await import(pathToFileURL(outfile).href + `?t=${Date.now()}`)
   const shot = mod.default as Shot
   if (!shot || typeof shot !== 'object' || !shot.cast) throw new Error(`${shotFile} must "export default shot({...})"`)
-  return { shot, module: abs }
+  return { shot, module: abs, inputs }
 }
 
 export async function build(o: BuildOptions): Promise<BuiltPage> {
   const esbuild = loadEsbuild()
   const shotPath = path.resolve(o.shot)
-  const { shot: base } = await loadShot(shotPath)
+  const { shot: base, inputs: shotInputs } = await loadShot(shotPath)
   const overrides: Record<string, string> = {}
   for (const kv of (o.cast ?? '').split(',').filter(Boolean)) {
     const [role, name] = kv.split('=')
@@ -86,8 +100,8 @@ export async function build(o: BuildOptions): Promise<BuiltPage> {
   const result = await esbuild.build({
     stdin: { contents: entry, resolveDir: path.dirname(shotPath), sourcefile: 'rigo-entry.ts', loader: 'ts' },
     bundle: true, format: 'iife', target: 'es2022', outfile: path.join(dir, 'app.js'), write: true,
-    minify: o.minify === 'true', treeShaking: true, sourcemap: false, logLevel: 'silent', plugins: [plugin], metafile: true,
-    loader: { '.json': 'json' },
+    minify: o.minify === 'true', treeShaking: true, sourcemap: false, logLevel: 'silent', plugins: [selfPlugin, plugin], metafile: true, absWorkingDir: process.cwd(),
+    loader: { ...ASSET_LOADERS, '.json': 'json' },
   })
   fs.writeFileSync(path.join(dir, 'inputs.json'), JSON.stringify(Object.keys(result.metafile!.inputs), null, 1))
   const html = `<!doctype html><html><head><meta charset=utf-8><title>${name}</title>
@@ -95,5 +109,7 @@ export async function build(o: BuildOptions): Promise<BuiltPage> {
 <body><canvas id=c width=${size[0]} height=${size[1]}></canvas><script src="./app.js"></script></body></html>`
   fs.writeFileSync(path.join(dir, 'index.html'), html)
   const shot = makeVariant(base, variant)
-  return { dir, html: path.join(dir, 'index.html'), name, size, frames: shot.frames, fps: shot.fps / (shot.fpsDen ?? 1), castIds, shot, shotModule: shotPath }
+  const pageInputs = Object.keys(result.metafile!.inputs).filter(p => !p.startsWith('<stdin>')).map(p => path.resolve(process.cwd(), p.replace(/^[a-z-]+:/, '')))
+  return { dir, html: path.join(dir, 'index.html'), name, size, frames: shot.frames, fps: shot.fps / (shot.fpsDen ?? 1), castIds, shot, shotModule: shotPath,
+    pageInputs, shotInputs, variant: { ...variant, disable: o.disable }, adapterModules }
 }

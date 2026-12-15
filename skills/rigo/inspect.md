@@ -10,6 +10,8 @@
 
 | Symptom | Fix |
 |---|---|
+| `STALE_RENDER` / `SOURCE_CHANGED` / `CONFIG_CHANGED` / `ASSET_CHANGED` | the MP4 is older than your source: `rigo render` again, then `verify full` |
+| `ARTIFACT_MISMATCH` | the MP4 was edited/replaced after rendering: re-render; never hand-edit outputs |
 | `UNKNOWN_VERB` | typo, or custom verb not in `shot({ extensions })` |
 | `UNKNOWN_TARGET` | add the name to `world`, or use a role name / `'camera'` / `[x,y,z]` |
 | `REACH_SHORT` / `UNREACHABLE_TARGET` | walk closer first, or move the prop/point |

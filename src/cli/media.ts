@@ -10,8 +10,10 @@ export function run(bin: string, args: string[]): { status: number; stdout: stri
   return { status: r.status ?? 1, stdout: r.stdout, stderr: r.stderr }
 }
 /** Spawn an x264 encoder reading PNG frames from stdin. */
+/** Encoder settings (recorded in render provenance: changing them makes earlier renders stale). */
+export const ENCODER = { codec: 'libx264', preset: 'medium', crf: 17, pixFmt: 'yuv420p' } as const
 export function encoder(out: string, fps: number) {
-  return spawn(FFMPEG, ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'png', '-i', '-', '-c:v', 'libx264', '-preset', 'medium', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-r', String(fps), out], { stdio: ['pipe', 'inherit', 'inherit'] })
+  return spawn(FFMPEG, ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'png', '-i', '-', '-c:v', ENCODER.codec, '-preset', ENCODER.preset, '-crf', String(ENCODER.crf), '-pix_fmt', ENCODER.pixFmt, '-movflags', '+faststart', '-r', String(fps), out], { stdio: ['pipe', 'inherit', 'inherit'] })
 }
 /** Decode every frame as small grayscale rawvideo. */
 export function decodeGray(file: string, w = 96, h = 96): Uint8Array[] {

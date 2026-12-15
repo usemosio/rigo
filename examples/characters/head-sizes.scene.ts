@@ -1,6 +1,6 @@
 // Same character spec with three head sizes: glasses, hijab and the custom flower pin follow the head automatically.
-import { shot, character, type Performance, type CharacterSpec } from '../../src/index.ts'
-import { scoreFromTuples } from '../../src/core/index.ts'
+import { shot, character, type Performance, type CharacterSpec } from '@usemosio/rigo'
+import { scoreFromTuples } from '@usemosio/rigo'
 
 const base: CharacterSpec = {
   id: 'nenek', proportions: { height: 1.48, build: 0.55, belly: 0.55, legRatio: 0.44 }, skin: '#c98e62',

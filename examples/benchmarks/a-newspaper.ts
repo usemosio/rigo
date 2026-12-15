@@ -1,7 +1,7 @@
 // Benchmark A · Grandpa and the Newspaper.
 // Pak Arif sits reading. A bird flashes past the window (the "noise"), he pauses, lowers the paper, looks over,
 // is surprised, puts the paper on the side table, stands and walks to the window.
-import { shot, performance, grandpa, anchor, framing, establishing, sequence, dollyIn, clip, type PropDef } from '../../src/index.ts'
+import { shot, performance, grandpa, anchor, framing, establishing, sequence, dollyIn, clip, type PropDef } from '@usemosio/rigo'
 
 const s = (sec: number) => Math.round(sec * 24)
 const CHAIR: [number, number, number] = [-0.6, 0, -0.9]

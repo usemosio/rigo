@@ -1,6 +1,6 @@
 // M6 acceptance 3 · Stylized robot with unusual proportions: box head with a screen face, antenna,
 // very long arms, stubby legs, claw hands.
-import { character } from '../../src/index.ts'
+import { character } from '@usemosio/rigo'
 
 export const robot = character({
   id: 'bolt', name: 'Bolt',

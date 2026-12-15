@@ -1,5 +1,5 @@
 // M6 acceptance 2 · Cartoon street-food vendor (3D figure, big head, apron, bandana, moustache).
-import { character } from '../../src/index.ts'
+import { character } from '@usemosio/rigo'
 
 export const vendor = character({
   id: 'pakBudi', name: 'Pak Budi',

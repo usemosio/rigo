@@ -1,9 +1,9 @@
 // Three actors in one scene, each performing the same cup score on its own lane (performance defined in user code).
-import { shot, cupScene, type Performance, orbitCamera } from '../src/shot.ts'
-import { grandpa } from '../src/actors/grandpa/recipe.ts'
-import { stickman } from '../src/actors/stickman/recipe.ts'
-import { beanVendor } from '../src/actors/beanVendor/recipe.ts'
-import { add, anchor, type V3 } from '../src/core/index.ts'
+import { shot, cupScene, type Performance, orbitCamera } from '@usemosio/rigo'
+import { grandpa } from '@usemosio/rigo'
+import { stickman } from '@usemosio/rigo'
+import { beanVendor } from '@usemosio/rigo'
+import { add, anchor, type V3 } from '@usemosio/rigo'
 
 const lanes: Record<string, V3> = { a: [-1.6, 0, 0], b: [0, 0, 0], c: [1.6, 0, 0] }
 const trio: Performance = {

@@ -1,5 +1,5 @@
 // Benchmark D · Animated product mascot: "Nasi" the rice cooker (custom anatomy, no hands, semantic fallbacks).
-import { shot, performance, framing, sequence, establishing, dollyIn } from '../../src/index.ts'
+import { shot, performance, framing, sequence, establishing, dollyIn } from '@usemosio/rigo'
 import { nasi, nasiExtension } from './d-mascot/cooker.ts'
 
 const s = (sec: number) => Math.round(sec * 24)

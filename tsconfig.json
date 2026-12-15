@@ -17,11 +17,9 @@
     "skipLibCheck": true,
     "noUncheckedIndexedAccess": false,
     "resolveJsonModule": true,
-    "paths": {
-      "playwright": [
-        "/opt/node-tools/node_modules/playwright/index.d.ts"
-      ]
-    }
+    "customConditions": [
+      "source"
+    ]
   },
   "include": [
     "src",

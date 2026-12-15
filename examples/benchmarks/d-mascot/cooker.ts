@@ -1,6 +1,6 @@
 // Benchmark D (pure part) · "Nasi" the rice cooker: custom anatomy (no arms, body = head, stubby legs),
 // custom verbs and fallbacks declared by value. No core changes.
-import { character, defineVerb, defineExtension, humanoidProportions, smoother, type Anatomy } from '../../../src/index.ts'
+import { character, defineVerb, defineExtension, humanoidProportions, smoother, type Anatomy } from '@usemosio/rigo'
 
 /** Appliance anatomy: a humanoid layout without arms; the head is the whole body. */
 export const appliance: Anatomy = {

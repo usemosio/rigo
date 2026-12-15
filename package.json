@@ -18,11 +18,11 @@
     "typescript"
   ],
   "engines": {
-    "node": ">=18.18"
+    "node": ">=20.19"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
-    "test": "node --test --test-reporter=spec test/*.test.ts",
+    "test": "node --conditions=source --test --test-reporter=spec test/*.test.ts",
     "audit": "node tools/audit.ts",
     "build": "node src/cli/main.ts still examples/cup-scene.ts --frame 0",
     "preview": "node src/cli/main.ts preview examples/cup-scene.ts",
@@ -51,37 +51,48 @@
   "types": "./dist/src/index.d.ts",
   "exports": {
     ".": {
+      "source": "./src/index.ts",
       "types": "./dist/src/index.d.ts",
       "default": "./dist/src/index.js"
     },
     "./render": {
+      "source": "./src/render/index.ts",
       "types": "./dist/src/render/index.d.ts",
       "default": "./dist/src/render/index.js"
     },
     "./actors/grandpa/three": {
+      "source": "./src/actors/grandpa/three.ts",
       "types": "./dist/src/actors/grandpa/three.d.ts",
       "default": "./dist/src/actors/grandpa/three.js"
     },
     "./actors/stickman/three": {
+      "source": "./src/actors/stickman/three.ts",
       "types": "./dist/src/actors/stickman/three.d.ts",
       "default": "./dist/src/actors/stickman/three.js"
     },
     "./actors/beanVendor/three": {
+      "source": "./src/actors/beanVendor/three.ts",
       "types": "./dist/src/actors/beanVendor/three.d.ts",
       "default": "./dist/src/actors/beanVendor/three.js"
     },
     "./package.json": "./package.json",
     "./figure": {
+      "source": "./src/figure/three.ts",
       "types": "./dist/src/figure/three.d.ts",
       "default": "./dist/src/figure/three.js"
     },
     "./model": {
+      "source": "./src/model/index.ts",
       "types": "./dist/src/model/index.d.ts",
       "default": "./dist/src/model/index.js"
+    },
+    "./assets": {
+      "types": "./types/assets.d.ts"
     }
   },
   "files": [
     "dist",
+    "types/assets.d.ts",
     "README.md",
     "docs/SDK.md",
     "docs/ARCHITECTURE.md",

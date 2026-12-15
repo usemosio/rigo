@@ -1,9 +1,9 @@
 // Like-for-like recreation of the legacy Motion Duo timeline (14 s, 24 fps): actions Santai, Melambai,
 // Jalan (in place), Bicara, Panik and the five expressions, with the legacy orbit camera path.
 // Render once per actor (--cast lead=stickman) and place side by side to compare with Motion-Duo.mp4.
-import { shot, performance, type CameraFn } from '../src/shot.ts'
-import { grandpa } from '../src/actors/grandpa/recipe.ts'
-import { smooth } from '../src/core/index.ts'
+import { shot, performance, type CameraFn } from '@usemosio/rigo'
+import { grandpa } from '@usemosio/rigo'
+import { smooth } from '@usemosio/rigo'
 
 const s = (sec: number) => Math.round(sec * 24)
 // Legacy direct(): action u<2.45 wave, <7.65 walk, <8.27 idle, <10.24 panic, <12.3 talk, else wave.

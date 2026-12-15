@@ -1,7 +1,7 @@
 // Benchmark B · Stickman Explains Inflation.
 // The stickman walks in, holds up a banknote, points at a bar chart as the bars rise, watches the price tag climb,
 // worries, shrugs, and turns to the audience.
-import { shot, performance, stickman, anchor, framing, sequence, dollyIn, establishing, type PropDef } from '../../src/index.ts'
+import { shot, performance, stickman, anchor, framing, sequence, dollyIn, establishing, type PropDef } from '@usemosio/rigo'
 
 const s = (sec: number) => Math.round(sec * 24)
 const CHART: [number, number, number] = [0.95, 0, -0.9]

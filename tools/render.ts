@@ -16,6 +16,8 @@ export async function still(o: BuildOptions & { frame?: string; frames?: string;
   const list = (o.frames ?? o.frame ?? '0').split(',').map(Number)
   const outs: string[] = []
   const infos: unknown[] = []
+  const planDiagnostics = await page.evaluate(() => window.__mc!.diagnostics()) as Record<string, { code: string; frame: number; severity: string; suggestion: string }[]>
+  reportPlan(planDiagnostics)
   for (const f of list) {
     const { png, info } = await captureFrame(page, f)
     const out = o.out && list.length === 1 ? path.resolve(o.out) : path.join(ROOT, 'out', 'stills', `${b.name}-${o.camera ? o.camera.replace(/:/g, '_') + '-' : ''}f${String(f).padStart(3, '0')}.png`)
@@ -23,11 +25,17 @@ export async function still(o: BuildOptions & { frame?: string; frames?: string;
   }
   await browser.close()
   if (errors.length) console.error('page errors:', errors)
-  return { outs, infos, browser: version }
+  return { outs, infos, browser: version, planDiagnostics }
+}
+
+/** Print plan-level diagnostics (capability gaps, unreachable targets, approaches) so authors see them in the terminal. */
+function reportPlan(d: Record<string, { code: string; frame: number; severity: string; suggestion: string }[]>) {
+  for (const [role, list] of Object.entries(d)) for (const x of list) console.error(`[${x.severity}] ${role} ${x.code} @frame ${x.frame}: ${x.suggestion}`)
 }
 
 async function renderChunk(b: Awaited<ReturnType<typeof build>>, from: number, to: number, out: string, gpu: boolean, keep: Set<number>, keepDir: string) {
   const { browser, page, errors, readyMs } = await openPage(b.html, b.size, { gpu })
+  const planDiagnostics = await page.evaluate(() => window.__mc!.diagnostics())
   const ff = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', String(b.fps), '-c:v', 'png', '-i', '-', '-c:v', 'libx264', '-preset', 'medium', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-r', String(b.fps), out], { stdio: ['pipe', 'inherit', 'inherit'] })
   const infos: any[] = []
   const times: number[] = []
@@ -42,7 +50,7 @@ async function renderChunk(b: Awaited<ReturnType<typeof build>>, from: number, t
   ff.stdin.end()
   await new Promise<void>((res, rej) => ff.on('close', c => (c === 0 ? res() : rej(new Error(`ffmpeg exited ${c}`)))))
   await browser.close()
-  return { infos, times, readyMs, errors }
+  return { infos, times, readyMs, errors, planDiagnostics }
 }
 
 export async function video(o: BuildOptions & { out?: string; chunks?: string; gpu?: string; keep?: string }) {
@@ -68,7 +76,8 @@ export async function video(o: BuildOptions & { out?: string; chunks?: string; g
   const elapsed = performance.now() - t0
   const infos = results.flatMap(r => r.infos)
   const times = results.flatMap(r => r.times).sort((a, c) => a - c)
-  const summary = { out, frames: b.frames, size: b.size, chunks: n, elapsedMs: elapsed, firstFrameReadyMs: Math.max(...results.map(r => r.readyMs)), captureMsP50: times[Math.floor(times.length * 0.5)], captureMsP95: times[Math.floor(times.length * 0.95)], errors: results.flatMap(r => r.errors) }
+  const summary = { out, frames: b.frames, size: b.size, chunks: n, elapsedMs: elapsed, firstFrameReadyMs: Math.max(...results.map(r => r.readyMs)), captureMsP50: times[Math.floor(times.length * 0.5)], captureMsP95: times[Math.floor(times.length * 0.95)], errors: results.flatMap(r => r.errors), planDiagnostics: results[0].planDiagnostics, frameDiagnostics: [...new Set(infos.flatMap((i: any) => i.diagnostics))] }
+  reportPlan(summary.planDiagnostics)
   fs.writeFileSync(out.replace(/\.mp4$/, '.frames.json'), JSON.stringify({ summary, frames: infos }))
   return summary
 }

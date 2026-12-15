@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 test('fresh process with grandpa blocked: stickman walks, waves and reacts', () => {
-  const r = spawnSync(process.execPath, ['--import', fileURLToPath(new URL('./support/block-grandpa.mjs', import.meta.url)), fileURLToPath(new URL('./support/stickman-alone.ts', import.meta.url))], { encoding: 'utf8' })
+  const r = spawnSync(process.execPath, ['--import', new URL('./support/block-grandpa.mjs', import.meta.url).href, fileURLToPath(new URL('./support/stickman-alone.ts', import.meta.url))], { encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   const o = JSON.parse(r.stdout.trim().split('\n').pop()!)
   assert.equal(o.grandpaLoaded, false, 'the block must actually prevent loading grandpa')

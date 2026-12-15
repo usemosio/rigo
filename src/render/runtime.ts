@@ -59,6 +59,7 @@ export function mount(canvas: HTMLCanvasElement, s: Shot, o: { pixelRatio?: numb
   scene.add(stage.group)
   let override: Shot['camera'] | null = null
 
+  const syncPx = new Uint8Array(4)
   const toScreen = (v: THREE.Vector3): [number, number] => { const p = v.clone().project(camera); return [(p.x * 0.5 + 0.5) * W, (1 - (p.y * 0.5 + 0.5)) * H] }
 
   function seek(frame: number): FrameInfo {
@@ -79,7 +80,8 @@ export function mount(canvas: HTMLCanvasElement, s: Shot, o: { pixelRatio?: numb
     }
     const t2 = performance.now()
     renderer.render(scene, camera)
-    const gl = renderer.getContext(); gl.finish()
+    // Force completion: a 1-pixel readback waits for the GPU (gl.finish alone did not, measured on SwiftShader).
+    const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, syncPx)
     const t3 = performance.now()
     for (const role of roles) {
       const lm = adapters[role].landmarks()
@@ -87,7 +89,11 @@ export function mount(canvas: HTMLCanvasElement, s: Shot, o: { pixelRatio?: numb
       const view = Object.keys(lm).find(k => k.startsWith('view:')); if (view) info.view = view.slice(5)
       const sm = samples[role]
       info.sockets[role] = Object.fromEntries(Object.entries(sm.sockets).map(([k, v]) => [k, toScreen(new THREE.Vector3(...v))]))
-      for (const [id, a] of Object.entries(sm.pose.props)) info.sockets[role][`prop:${id}`] = toScreen(new THREE.Vector3(...a.p))
+      for (const [id, a] of Object.entries(sm.pose.props)) {
+        info.sockets[role][`prop:${id}`] = toScreen(new THREE.Vector3(...a.p))
+        const h = plans[role].props[id]?.handle
+        if (h) info.sockets[role][`prop:${id}.handle`] = toScreen(new THREE.Vector3(...h).applyQuaternion(new THREE.Quaternion(...a.q)).add(new THREE.Vector3(...a.p)))
+      }
     }
     info.timing.applyMs = t2 - t1; info.timing.renderMs = t3 - t2
     info.drawCalls = renderer.info.render.calls; info.triangles = renderer.info.render.triangles

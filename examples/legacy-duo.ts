@@ -21,6 +21,6 @@ const legacyCam: CameraFn = Object.assign((_f: number, c: Parameters<CameraFn>[1
   const zoom = 1 - 0.13 * ease((u - 7.4) / 1.1) - 0.12 * ease((u - 10) / 1.2) + 0.25 * ease((u - 12) / 1.45)
   const h = c.plans.lead.rig.height
   const d = 4.4 * zoom, cy = h * 0.55, pitch = 0.092
-  return { pos: [d * Math.sin(yaw) * Math.cos(pitch), cy + d * Math.sin(pitch), d * Math.cos(yaw) * Math.cos(pitch)], look: [0, cy, 0], fov: 30 }
+  return { pos: [d * Math.sin(yaw) * Math.cos(pitch), cy + d * Math.sin(pitch), d * Math.cos(yaw) * Math.cos(pitch)] as [number, number, number], look: [0, cy, 0] as [number, number, number], fov: 30 }
 }, { id: 'legacyCam' })
 export default shot({ name: 'legacy-duo', fps: 24, frames: 336, size: [432, 540], seed: 1729, cast: { lead: grandpa() }, performance: performance('lead', tracks as never, { frames: 336, world: { start: [0, 0, 0] } }), camera: legacyCam, stage: { kind: 'studio', post: null, shelf: false } })

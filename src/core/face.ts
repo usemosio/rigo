@@ -37,10 +37,12 @@ export const EXPRESSIONS: Record<string, Face> = {
   neutral: {},
 }
 export const EXPRESSION_ALIASES: Record<string, string> = { shock: 'surprise', mad: 'angry', senang: 'happy', kaget: 'surprise', sedih: 'sad', kesal: 'angry', tertawa: 'laugh' }
-export const resolveExpression = (name: unknown): string | undefined => {
-  const n = String(name ?? '').toLowerCase()
+export const resolveExpression = (name: unknown, extra: Readonly<Record<string, unknown>> = {}): string | undefined => {
+  const raw = String(name ?? '')
+  if (raw in extra) return raw
+  const n = raw.toLowerCase()
   const k = EXPRESSION_ALIASES[n] ?? n
-  return k in EXPRESSIONS ? k : undefined
+  return k in extra ? k : k in EXPRESSIONS ? k : undefined
 }
 
 export type BlinkEvent = { readonly t: number; readonly dur: number }

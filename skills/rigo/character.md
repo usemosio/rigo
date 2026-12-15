@@ -23,6 +23,11 @@ export const pakDarto = character({
 })
 ```
 
+6. Visual language (not just colours): `look: { shading: 'flat'|'toon'|'clay'|'lowpoly'|'standard', detail }`,
+   `limbs: { arms/legs: 'stroke'|'segments'|'tube'|'none' }`, `proportions.torsoProfile` (custom silhouette),
+   `outline: false|{width}`, `motion: { steps: 2 }` (stop-motion) or `{ snap: 0.9 }` (mechanical). Anything the options
+   cannot express → a custom part (modeling.md) or a whole adapter.
+
 Check it: render a turnaround still set with `orbitCamera({ role: 'lead', azimuth: 0|90|180 })` or `framing` with
 different `azimuth`, plus a close-up (`size: 'closeup'`). Look for floating/clipping parts and unreadable faces.
 Built-in illustrated alternatives: `grandpa()`, `stickman()`, `beanVendor()` (2D bean-head card).

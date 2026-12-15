@@ -41,6 +41,8 @@ export type GestureCtx = {
   /** World → chest space conversion at this frame. */
   readonly toChest: (world: V3) => V3
   readonly target: (id: string) => V3 | undefined
+  /** Channels of a named expression (built-in or from an extension); undefined if unknown. */
+  readonly expression: (name: unknown) => Readonly<Record<string, number>> | undefined
 }
 
 export type VerbDef = {
@@ -79,6 +81,8 @@ export type Extension = {
   readonly verbs?: readonly VerbDef[]
   /** Extra fallbacks for existing verbs, e.g. { wave: ['lidFlap'] } for an actor without hands. */
   readonly fallbacks?: Readonly<Record<string, readonly string[]>>
+  /** New named expressions (face channel values, built-in or custom channels), usable by react/express/emotion. */
+  readonly expressions?: Readonly<Record<string, Readonly<Record<string, number>>>>
 }
 export const defineExtension = (e: Extension): Extension => e
 

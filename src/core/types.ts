@@ -117,6 +117,8 @@ export type Recipe = {
   readonly timingOffset?: number
   /** Continuous personality parameters read by shared motion code. */
   readonly personality?: import('./personality.ts').Personality
+  /** Motion style: steps = hold each pose N frames (stop-motion); snap 0..1 = sharper, mechanical transitions. */
+  readonly motion?: { readonly steps?: number; readonly snap?: number }
 }
 
 export type Q4 = Q

@@ -3,13 +3,13 @@
 // Extend with custom parts: figureAdapterWith([definePart('lamp-shade', ctx => ...)]).
 import * as THREE from 'three'
 import type { Pose, Recipe, Rig } from '../core/index.ts'
-import type { FigureSpec, MaterialSpec, PartSpec } from '../author/figure.ts'
+import type { FigureSpec, MaterialSpec, PartSpec, Shading } from '../author/figure.ts'
 import { isFigure } from '../author/figure.ts'
 import { FIGURE_RENDERER } from '../author/character.ts'
 import { type ActorAdapter, type ApplyContext, type AdapterDef, defineAdapter } from '../render/adapter.ts'
 import { limbPath, limbPoints } from '../model/limb.ts'
 export { limbPath, limbPoints, type LimbPath } from '../model/limb.ts'
-import { TaperedTube, addOutline, disposeDeep, ellipsoid, flatMaterial, lathe, materialFrom, normalQuat, onEllipsoid, outlineMaterial, roundedBox, torsoProfile } from '../model/index.ts'
+import { TaperedTube, addOutline, disposeDeep, ellipsoid, flatMaterial, lathe, materialFrom, styledMaterial, normalQuat, onEllipsoid, outlineMaterial, roundedBox, torsoProfile } from '../model/index.ts'
 import { radialShadow } from '../render/util.ts'
 
 const P = Math.PI
@@ -18,7 +18,16 @@ const W = (a: readonly number[]) => v3(a[0], a[1], a[2])
 const setA = (o: THREE.Object3D, a: { p: readonly number[]; q: readonly number[] }) => { o.position.set(a.p[0], a.p[1], a.p[2]); o.quaternion.set(a.q[0], a.q[1], a.q[2], a.q[3]) }
 
 // ---------------------------------------------------------------- part API
-export type Anchors = Record<'root' | 'pelvis' | 'spine' | 'chest' | 'neck' | 'head' | 'head.top' | 'face' | 'wrist.L' | 'wrist.R' | 'hand.L' | 'hand.R' | 'ankle.L' | 'ankle.R', THREE.Group>
+/** Joints that drive limbs; each has an anchor group following its world transform. */
+export const LIMB_JOINTS = ['shoulder.L', 'shoulder.R', 'elbow.L', 'elbow.R', 'wrist.L', 'wrist.R', 'hip.L', 'hip.R', 'knee.L', 'knee.R', 'ankle.L', 'ankle.R'] as const
+export const ANCHOR_NAMES = ['root', 'pelvis', 'spine', 'chest', 'neck', 'head', 'head.top', 'face', 'hand.L', 'hand.R', ...LIMB_JOINTS] as const
+export type Anchors = Record<(typeof ANCHOR_NAMES)[number], THREE.Group>
+/** Place a unit-height cylinder (or any Y-aligned unit mesh) between two points. */
+export function placeSegment(m: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3): void {
+  const dir = new THREE.Vector3().subVectors(b, a), L = dir.length()
+  m.position.copy(a).addScaledVector(dir, 0.5); m.scale.set(1, Math.max(1e-4, L), 1)
+  if (L > 1e-6) m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.divideScalar(L))
+}
 export type PartContext = {
   readonly three: typeof THREE
   readonly figure: FigureSpec
@@ -32,6 +41,9 @@ export type PartContext = {
   material(spec: MaterialSpec | string, repeat?: [number, number]): THREE.Material
   outline(mesh: THREE.Mesh): void
   readonly anchors: Anchors
+  /** Figure-wide rendering technique and geometry detail (use them so a part matches the character's style). */
+  readonly shading: Shading
+  readonly detail: number
 }
 export type PartInstance = { update?(pose: Pose, ctx: ApplyContext & { anchors: Anchors }): void; hidesFace?: boolean; hidesEars?: boolean; hidesHairTop?: boolean }
 export type PartBuilder = (ctx: PartContext) => PartInstance | void
@@ -233,10 +245,14 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
   const fig = recipe.style.figure
   if (!isFigure(fig)) throw new Error(`Recipe "${recipe.id}" for actor "${recipe.actor}" has no figure spec. Build it with character({...}).`)
   const d = rig.dims
+  const shading = fig.shading ?? 'standard', detail = fig.detail ?? 1
+  const stickArms = fig.arms.style === 'stroke' && fig.torso.shape === 'stroke', stickLegs = fig.legs.limb === 'stroke' && fig.torso.shape === 'stroke'
+  const seg = (n: number, min = 6) => Math.max(min, Math.round(n * detail))
+  const ell = (rx: number, ry = rx, rz = rx, sg = 40) => ellipsoid(rx, ry, rz, seg(sg))
   const partDefs = new Map<string, PartDef>([...BUILTIN_PARTS, ...extraParts].map(p => [p.name, p]))
   const root = new THREE.Group(); root.name = `figure:${recipe.actor}`
-  const anchors = Object.fromEntries(['root', 'pelvis', 'spine', 'chest', 'neck', 'head', 'head.top', 'face', 'wrist.L', 'wrist.R', 'hand.L', 'hand.R', 'ankle.L', 'ankle.R'].map(k => { const g = new THREE.Group(); g.name = k; return [k, g] })) as Anchors
-  for (const k of ['root', 'pelvis', 'spine', 'chest', 'neck', 'wrist.L', 'wrist.R', 'ankle.L', 'ankle.R'] as const) root.add(anchors[k])
+  const anchors = Object.fromEntries([...ANCHOR_NAMES].map(k => { const g = new THREE.Group(); g.name = k; return [k, g] })) as Anchors
+  for (const k of ['root', 'pelvis', 'spine', 'chest', 'neck', ...LIMB_JOINTS] as const) root.add(anchors[k])
   const headJoint = new THREE.Group(); root.add(headJoint)
   headJoint.add(anchors.head); anchors.head.position.y = d.headCenter
   anchors.head.add(anchors.face); anchors.head.add(anchors['head.top'])
@@ -245,7 +261,8 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
   const ow = fig.outline?.width ?? 0
   const outlineMat = ow > 0 ? outlineMaterial(fig.outline!.color, ow) : null
   const outline = (m: THREE.Mesh) => { if (outlineMat) addOutline(m, outlineMat) }
-  const matOf = (s: MaterialSpec | string, repeat: [number, number] = [2, 2]): THREE.Material => materialFrom(typeof s === 'string' ? fig.materials[s] ?? { color: s } : s, repeat)
+  const matOf = (s: MaterialSpec | string, repeat: [number, number] = [2, 2]): THREE.Material => styledMaterial(typeof s === 'string' ? fig.materials[s] ?? { color: s } : s, repeat, shading)
+  const ink = fig.stroke ? flatMaterial(fig.stroke.color) : flatMaterial('#1b1b1f'), strokeW = fig.stroke?.width ?? 0.012
   const skin = matOf(fig.skin)
 
   // Head + face surface helpers.
@@ -255,12 +272,12 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
   const surf = (u: number, v: number, dd = 0) => head.shape === 'box' ? v3(u * head.rx * 0.92, v * head.ry * 0.92, head.rz + dd) : onEllipsoid(head.rx, head.ry, head.rz, u, v, dd)
   const surfQuat = (u: number, v: number) => head.shape === 'box' ? new THREE.Quaternion() : normalQuat(head.rx, head.ry, head.rz, u, v)
   if (head.shape !== 'none') {
-    const headMesh = new THREE.Mesh(head.shape === 'box' ? roundedBox(head.rx * 2, head.ry * 2, head.rz * 2, r * 0.3) : ellipsoid(head.rx, head.ry, head.rz, 56), head.shape === 'box' ? matOf('top') : skin)
+    const headMesh = new THREE.Mesh(head.shape === 'box' ? roundedBox(head.rx * 2, head.ry * 2, head.rz * 2, r * 0.3) : ell(head.rx, head.ry, head.rz, 56), head.shape === 'box' ? matOf('top') : skin)
     anchors.head.add(headMesh); outline(headMesh)
   }
 
   // Parts first (they may hide the default face or ears).
-  const ctxBase = { three: THREE, figure: fig, rig, head, surf, surfQuat, material: matOf, outline, anchors }
+  const ctxBase = { three: THREE, figure: fig, rig, head, surf, surfQuat, material: matOf, outline, anchors, shading, detail }
   const parts: PartInstance[] = []
   for (const p of fig.parts) {
     const def = partDefs.get(p.kind)
@@ -273,27 +290,34 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
   type Eye = { s: number; eye: THREE.Group; pupil: THREE.Group; lid: THREE.Mesh; brow?: THREE.Group; tear: THREE.Mesh; cheek?: THREE.Mesh }
   const eyes: Eye[] = []
   let mouth: THREE.Group | undefined, mouthParts: [THREE.Mesh, THREE.BufferAttribute, Float32Array][] = [], teeth: THREE.Mesh | undefined, tongue: THREE.Mesh | undefined
-  const F = fig.face, ink = flatMaterial('#160f12'), white = flatMaterial('#fff8ec')
+  const F = fig.face, faceInk = flatMaterial('#160f12'), white = flatMaterial('#fff8ec')
   if (!hidesFace) {
     for (const s of [-1, 1]) {
       const es = F.eyes.size * r
       const eye = new THREE.Group(); eye.position.copy(surf(s * F.eyes.spacing, F.eyes.height, -0.01 * r)); eye.quaternion.copy(surfQuat(s * F.eyes.spacing, F.eyes.height)); anchors.face.add(eye)
       const pupil = new THREE.Group(); eye.add(pupil)
       if (F.eyes.style === 'cartoon' || F.eyes.style === 'sleepy') {
-        eye.add(new THREE.Mesh(ellipsoid(es * 1.08, es * 1.3, es * 0.2), ink))
-        const wh = new THREE.Mesh(ellipsoid(es, es * 1.22, es * 0.2), white); wh.position.z = es * 0.04; eye.add(wh)
+        eye.add(new THREE.Mesh(ell(es * 1.08, es * 1.3, es * 0.2), faceInk))
+        const wh = new THREE.Mesh(ell(es, es * 1.22, es * 0.2), white); wh.position.z = es * 0.04; eye.add(wh)
         pupil.position.z = es * 0.14
-        pupil.add(new THREE.Mesh(ellipsoid(es * 0.66, es * 0.84, es * 0.12), flatMaterial(F.eyes.iris)))
-        const pp = new THREE.Mesh(ellipsoid(es * 0.38, es * 0.48, es * 0.12), ink); pp.position.z = es * 0.02; pupil.add(pp)
-        const hl = new THREE.Mesh(ellipsoid(es * 0.18, es * 0.2, es * 0.05), white); hl.position.set(-es * 0.22, es * 0.3, es * 0.09); pupil.add(hl)
+        pupil.add(new THREE.Mesh(ell(es * 0.66, es * 0.84, es * 0.12), flatMaterial(F.eyes.iris)))
+        const pp = new THREE.Mesh(ell(es * 0.38, es * 0.48, es * 0.12), faceInk); pp.position.z = es * 0.02; pupil.add(pp)
+        const hl = new THREE.Mesh(ell(es * 0.18, es * 0.2, es * 0.05), white); hl.position.set(-es * 0.22, es * 0.3, es * 0.09); pupil.add(hl)
         if (F.eyes.style === 'sleepy') { const lidShell = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12, 0, P * 2, 0, P * 0.42).scale(es * 1.12, es * 1.34, es * 0.3), skin); lidShell.rotation.x = 0.2; eye.add(lidShell) }
-        if (F.eyes.lashes) for (const k of [-1, 0, 1]) { const l = new THREE.Mesh(new THREE.CylinderGeometry(es * 0.03, es * 0.015, es * 0.35, 6), ink); l.position.set(s * es * (0.75 + 0.15 * k), es * (1.15 - 0.1 * Math.abs(k)), 0); l.rotation.z = -s * (0.5 + 0.25 * k); eye.add(l) }
+        if (F.eyes.lashes) for (const k of [-1, 0, 1]) { const l = new THREE.Mesh(new THREE.CylinderGeometry(es * 0.03, es * 0.015, es * 0.35, 6), faceInk); l.position.set(s * es * (0.75 + 0.15 * k), es * (1.15 - 0.1 * Math.abs(k)), 0); l.rotation.z = -s * (0.5 + 0.25 * k); eye.add(l) }
+      } else if (F.eyes.style === 'almond') {
+        // Realistic proportions: a small almond white, iris and pupil, a lid crease line.
+        const wh = new THREE.Mesh(ell(es * 1.15, es * 0.62, es * 0.16), white); eye.add(wh)
+        pupil.position.z = es * 0.1
+        pupil.add(new THREE.Mesh(ell(es * 0.5, es * 0.5, es * 0.08), flatMaterial(F.eyes.iris)))
+        const pp = new THREE.Mesh(ell(es * 0.24, es * 0.24, es * 0.06), faceInk); pp.position.z = es * 0.03; pupil.add(pp)
+        const crease = new THREE.Mesh(new THREE.TorusGeometry(es * 1.05, es * 0.05, 4, 16, Math.PI * 0.8), flatMaterial(F.brows.color)); crease.rotation.z = Math.PI * 0.1; crease.position.y = -es * 0.25; eye.add(crease)
       } else if (F.eyes.style === 'dot') {
-        pupil.add(new THREE.Mesh(ellipsoid(es * 0.5, es * 0.68, es * 0.14), ink))
-        const hl = new THREE.Mesh(ellipsoid(es * 0.14, es * 0.16, es * 0.05), white); hl.position.set(-es * 0.14, es * 0.22, es * 0.08); pupil.add(hl)
+        pupil.add(new THREE.Mesh(ell(es * 0.5, es * 0.68, es * 0.14), faceInk))
+        const hl = new THREE.Mesh(ell(es * 0.14, es * 0.16, es * 0.05), white); hl.position.set(-es * 0.14, es * 0.22, es * 0.08); pupil.add(hl)
       }
       const lidPts: THREE.Vector3[] = []; for (let i = 0; i <= 16; i++) { const t = i / 16; lidPts.push(v3((t - 0.5) * es * 2.1, Math.sin(P * t) * es * 0.35 - es * 0.1, es * 0.25)) }
-      const lid = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(lidPts), 24, es * 0.09, 6), ink); lid.visible = false; eye.add(lid)
+      const lid = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(lidPts), 24, es * 0.09, 6), faceInk); lid.visible = false; eye.add(lid)
       let brow: THREE.Group | undefined
       if (F.brows.style !== 'none') {
         brow = new THREE.Group(); anchors.face.add(brow)
@@ -301,41 +325,49 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
         const pts = [v3(-bw, 0, 0), v3(0, bw * 0.28, 0.003), v3(bw, 0, 0)]
         const bm = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, bt, 8), flatMaterial(F.brows.color)); brow.add(bm)
       }
-      const tear = new THREE.Mesh(ellipsoid(es * 0.18, es * 0.3, es * 0.12), flatMaterial('#6ac3ea')); tear.visible = false; anchors.face.add(tear)
+      const tear = new THREE.Mesh(ell(es * 0.18, es * 0.3, es * 0.12), flatMaterial('#6ac3ea')); tear.visible = false; anchors.face.add(tear)
       let cheek: THREE.Mesh | undefined
-      if (F.cheeks.blush) { cheek = new THREE.Mesh(ellipsoid(es * 0.7, es * 0.36, es * 0.08), new THREE.MeshBasicMaterial({ color: F.cheeks.color, transparent: true, opacity: 0.55 })); cheek.position.copy(surf(s * (F.eyes.spacing + 0.22), F.eyes.height - 0.32, 0.005 * r)); cheek.quaternion.copy(surfQuat(s * (F.eyes.spacing + 0.22), F.eyes.height - 0.32)); anchors.face.add(cheek) }
+      if (F.cheeks.blush) { cheek = new THREE.Mesh(ell(es * 0.7, es * 0.36, es * 0.08), new THREE.MeshBasicMaterial({ color: F.cheeks.color, transparent: true, opacity: 0.55 })); cheek.position.copy(surf(s * (F.eyes.spacing + 0.22), F.eyes.height - 0.32, 0.005 * r)); cheek.quaternion.copy(surfQuat(s * (F.eyes.spacing + 0.22), F.eyes.height - 0.32)); anchors.face.add(cheek) }
       eyes.push({ s, eye, pupil, lid, brow, tear, cheek })
     }
     if (F.nose.style !== 'none') {
       const ns = r * (F.nose.style === 'long' ? 0.12 : 0.085)
-      const nose = new THREE.Mesh(ellipsoid(ns, ns * 0.85, F.nose.style === 'long' ? ns * 1.8 : ns), matOf({ color: F.nose.color ?? fig.skin.color, roughness: 0.7 })); nose.position.copy(surf(0, F.eyes.height - 0.2, 0)); anchors.face.add(nose)
+      const nose = new THREE.Mesh(ell(ns, ns * 0.85, F.nose.style === 'long' ? ns * 1.8 : ns), matOf({ color: F.nose.color ?? fig.skin.color, roughness: 0.7 })); nose.position.copy(surf(0, F.eyes.height - 0.2, 0)); anchors.face.add(nose)
     }
     if (F.mouth.style !== 'none') {
       mouth = new THREE.Group(); mouth.position.copy(surf(0, F.eyes.height - 0.42, 0.005 * r)); mouth.quaternion.copy(surfQuat(0, F.eyes.height - 0.42)); anchors.face.add(mouth)
       const mw = r * 0.2
-      const lips = new THREE.Mesh(ellipsoid(mw, mw * 0.42, mw * 0.14, 28), flatMaterial(F.mouth.lip))
-      teeth = new THREE.Mesh(ellipsoid(mw * 0.76, mw * 0.12, mw * 0.05, 20), white); teeth.position.set(0, mw * 0.2, mw * 0.12)
-      tongue = new THREE.Mesh(ellipsoid(mw * 0.5, mw * 0.1, mw * 0.05, 20), flatMaterial('#ec6a5a')); tongue.position.set(0, -mw * 0.2, mw * 0.12)
+      const lips = new THREE.Mesh(ell(mw, mw * 0.42, mw * 0.14, 28), flatMaterial(F.mouth.lip))
+      teeth = new THREE.Mesh(ell(mw * 0.76, mw * 0.12, mw * 0.05, 20), white); teeth.position.set(0, mw * 0.2, mw * 0.12)
+      tongue = new THREE.Mesh(ell(mw * 0.5, mw * 0.1, mw * 0.05, 20), flatMaterial('#ec6a5a')); tongue.position.set(0, -mw * 0.2, mw * 0.12)
       for (const o of [lips, teeth, tongue]) { mouth.add(o); mouthParts.push([o, o.geometry.attributes.position as THREE.BufferAttribute, (o.geometry.attributes.position.array as Float32Array).slice()]) }
     }
   }
-  if (F.ears && !hidesEars && head.shape !== 'box' && head.shape !== 'none') for (const s of [-1, 1]) { const e = new THREE.Mesh(ellipsoid(r * 0.11, r * 0.17, r * 0.09), skin); e.position.set(s * head.rx * 0.97, -head.ry * 0.05, 0); anchors.head.add(e); outline(e) }
+  if (F.ears && !hidesEars && head.shape !== 'box' && head.shape !== 'none') for (const s of [-1, 1]) { const e = new THREE.Mesh(ell(r * 0.11, r * 0.17, r * 0.09), skin); e.position.set(s * head.rx * 0.97, -head.ry * 0.05, 0); anchors.head.add(e); outline(e) }
 
   // Neck (skipped for headless/bodiless custom builds).
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(fig.torso.radius * 0.32, fig.torso.radius * 0.38, d.neck + d.headPivot + d.headCenter * 0.4, 20), skin)
-  neck.position.y = (d.neck + d.headPivot + d.headCenter * 0.4) / 2; if (fig.head.shape !== 'none' && fig.torso.shape !== 'none') anchors.chest.add(neck)
+  neck.position.y = (d.neck + d.headPivot + d.headCenter * 0.4) / 2; if (fig.head.shape !== 'none' && fig.torso.shape !== 'none' && fig.torso.shape !== 'stroke') anchors.chest.add(neck)
 
   // Torso (lathe or rounded box), attached to the spine.
   const tr = fig.torso.radius
   const bottomY = d.pelvisHeight - 0.45 * tr, topY = d.pelvisHeight + d.spine + d.chest + d.neck * 0.55
   const th = topY - bottomY
-  const torso = new THREE.Mesh(fig.torso.shape === 'box' ? roundedBox(tr * 2, th, tr * 2 * fig.torso.depth, tr * 0.35) : lathe(torsoProfile(fig.torso.shape, th, tr), 64, fig.torso.depth), matOf(fig.torso.material, [3, 2]))
-  if (fig.torso.shape === 'box') torso.position.y = th / 2
+  // Custom silhouette profile ([u, k] from hips to shoulders) or a named shape.
+  const torsoShape: (readonly [number, number])[] = fig.torso.profile?.length
+    ? [[0, 0], ...fig.torso.profile.map(([u, k]) => [k * tr, u * th] as [number, number]), [0, th]]
+    : torsoProfile(fig.torso.shape, th, tr)
+  const solidTorso = fig.torso.shape !== 'none' && fig.torso.shape !== 'stroke'
+  const torso = new THREE.Mesh(fig.torso.shape === 'box' && !fig.torso.profile ? roundedBox(tr * 2, th, tr * 2 * fig.torso.depth, tr * 0.35) : lathe(torsoShape, seg(64, 6), fig.torso.depth), matOf(fig.torso.material, [3, 2]))
+  if (fig.torso.shape === 'box' && !fig.torso.profile) torso.position.y = th / 2
   torso.position.y += bottomY - (d.pelvisHeight + d.spine)
-  if (fig.torso.shape !== 'none') { anchors.spine.add(torso); outline(torso) }
+  if (solidTorso) { anchors.spine.add(torso); outline(torso) }
+  // Stroke torso: one ink line from the hips to the neck (line-art styles).
+  let spineStroke: TaperedTube | undefined
+  if (fig.torso.shape === 'stroke') { spineStroke = new TaperedTube(seg(12, 4), seg(8, 4), () => strokeW); const m = new THREE.Mesh(spineStroke.geometry, ink); m.frustumCulled = false; root.add(m) }
 
   // Arms: sleeves/skin tubes through the elbow, shoulder caps, hands.
-  type Arm = { side: 'L' | 'R'; s: number; tubes: { tube: TaperedTube; mesh: THREE.Mesh; from: number; to: number }[]; cap: THREE.Mesh; fingers: { g: THREE.Group; tip: THREE.Group; j: number }[]; thumb?: THREE.Group }
+  type Arm = { side: 'L' | 'R'; s: number; tubes: { tube: TaperedTube; mesh: THREE.Mesh; from: number; to: number }[]; cap: THREE.Mesh; fingers: { g: THREE.Group; tip: THREE.Group; j: number }[]; thumb?: THREE.Group; segs: THREE.Mesh[]; joint?: THREE.Mesh }
   const arms: Arm[] = []
   const ar = fig.arms.radius
   for (const side of ['L', 'R'] as const) {
@@ -343,35 +375,42 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
     const s = side === 'L' ? 1 : -1
     const cloth = matOf(fig.arms.material, [1, 2])
     const tubes: Arm['tubes'] = []
-    const addTube = (m: THREE.Material, rad: (u: number) => number, from: number, to: number) => { const t = new TaperedTube(20, 14, rad); const mesh = new THREE.Mesh(t.geometry, m); mesh.frustumCulled = false; root.add(mesh); outline(mesh); tubes.push({ tube: t, mesh, from, to }) }
-    if (fig.arms.sleeve === 'long') addTube(cloth, u => ar * (1.12 - 0.22 * u), 0, 1)
-    else { addTube(skin, u => ar * (0.86 - 0.16 * u), 0, 1); if (fig.arms.sleeve === 'short') addTube(cloth, u => ar * (1.18 - 0.05 * u), 0, 0.3) }
-    const cap = new THREE.Mesh(ellipsoid(ar * 1.3), fig.arms.sleeve === 'none' ? skin : cloth); root.add(cap)
+    const addTube = (m: THREE.Material, rad: (u: number) => number, from: number, to: number, line = true) => { const t = new TaperedTube(seg(20), seg(14, 4), rad); const mesh = new THREE.Mesh(t.geometry, m); mesh.frustumCulled = false; root.add(mesh); if (line) outline(mesh); tubes.push({ tube: t, mesh, from, to }) }
+    const armStyle = fig.arms.style ?? 'tube'
+    const segs: THREE.Mesh[] = []
+    if (armStyle === 'stroke') addTube(ink, () => strokeW, 0, 1, false)
+    else if (armStyle === 'segments') for (const k of [0, 1]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(ar * (k ? 0.85 : 1), ar * (k ? 0.7 : 0.9), 1, seg(10, 4)), fig.arms.sleeve === 'none' ? skin : cloth); root.add(m); outline(m); segs.push(m) }
+    else if (armStyle === 'tube') {
+      if (fig.arms.sleeve === 'long') addTube(cloth, u => ar * (1.12 - 0.22 * u), 0, 1)
+      else { addTube(skin, u => ar * (0.86 - 0.16 * u), 0, 1); if (fig.arms.sleeve === 'short') addTube(cloth, u => ar * (1.18 - 0.05 * u), 0, 0.3) }
+    }
+    const cap = new THREE.Mesh(ell(armStyle === 'stroke' ? strokeW * 1.05 : ar * (armStyle === 'segments' ? 1.15 : 1.18)), armStyle === 'stroke' ? ink : fig.arms.sleeve === 'none' ? skin : cloth); if (armStyle !== 'none') root.add(cap)
+    const joint = armStyle === 'segments' ? new THREE.Mesh(ell(ar * 0.95), matOf({ color: '#3b3f46', metalness: 0.4, roughness: 0.4 })) : undefined; if (joint) root.add(joint)
     const hg = anchors[`wrist.${side}`]
     const hs = fig.arms.handSize
     const fingers: Arm['fingers'] = []
     let thumb: THREE.Group | undefined
     if (fig.arms.hand === 'cartoon' || fig.arms.hand === 'mitten') {
-      const palm = new THREE.Mesh(ellipsoid(hs * 0.42, hs * 0.55, hs * 0.5), skin); palm.position.y = -hs * 0.5; hg.add(palm); outline(palm)
+      const palm = new THREE.Mesh(ell(hs * 0.42, hs * 0.55, hs * 0.5), skin); palm.position.y = -hs * 0.5; hg.add(palm); outline(palm)
       if (fig.arms.hand === 'cartoon') for (const j of [-1, 0, 1]) {
         const g = new THREE.Group(); g.position.set(0, -hs * 0.95, j * hs * 0.32); hg.add(g)
-        const f1 = new THREE.Mesh(ellipsoid(hs * 0.15, hs * 0.26, hs * 0.15), skin); f1.position.y = -hs * 0.18; g.add(f1)
+        const f1 = new THREE.Mesh(ell(hs * 0.15, hs * 0.26, hs * 0.15), skin); f1.position.y = -hs * 0.18; g.add(f1)
         const tip = new THREE.Group(); tip.position.y = -hs * 0.36; g.add(tip)
-        const f2 = new THREE.Mesh(ellipsoid(hs * 0.14, hs * 0.22, hs * 0.14), skin); f2.position.y = -hs * 0.14; tip.add(f2)
+        const f2 = new THREE.Mesh(ell(hs * 0.14, hs * 0.22, hs * 0.14), skin); f2.position.y = -hs * 0.14; tip.add(f2)
         fingers.push({ g, tip, j })
-      } else { const g = new THREE.Group(); g.position.y = -hs * 0.9; hg.add(g); const mit = new THREE.Mesh(ellipsoid(hs * 0.38, hs * 0.42, hs * 0.46), skin); mit.position.y = -hs * 0.2; g.add(mit); outline(mit); fingers.push({ g, tip: new THREE.Group(), j: 0 }) }
+      } else { const g = new THREE.Group(); g.position.y = -hs * 0.9; hg.add(g); const mit = new THREE.Mesh(ell(hs * 0.38, hs * 0.42, hs * 0.46), skin); mit.position.y = -hs * 0.2; g.add(mit); outline(mit); fingers.push({ g, tip: new THREE.Group(), j: 0 }) }
       thumb = new THREE.Group(); thumb.position.set(-s * hs * 0.1, -hs * 0.45, hs * 0.42); hg.add(thumb)
-      const tm = new THREE.Mesh(ellipsoid(hs * 0.16, hs * 0.3, hs * 0.16), skin); tm.position.y = -hs * 0.2; thumb.add(tm)
+      const tm = new THREE.Mesh(ell(hs * 0.16, hs * 0.3, hs * 0.16), skin); tm.position.y = -hs * 0.2; thumb.add(tm)
     } else if (fig.arms.hand === 'claw') {
       const mm = matOf({ color: '#9aa0aa', metalness: 0.5, roughness: 0.35 })
       const base = new THREE.Mesh(roundedBox(hs * 0.7, hs * 0.4, hs * 0.7, hs * 0.1), mm); base.position.y = -hs * 0.2; hg.add(base)
       for (const j of [-1, 1]) { const g = new THREE.Group(); g.position.set(0, -hs * 0.4, j * hs * 0.25); hg.add(g); const p = new THREE.Mesh(roundedBox(hs * 0.18, hs * 0.7, hs * 0.14, hs * 0.05), mm); p.position.y = -hs * 0.35; g.add(p); fingers.push({ g, tip: new THREE.Group(), j }) }
     }
-    arms.push({ side, s, tubes, cap, fingers, thumb })
+    arms.push({ side, s, tubes, cap, fingers, thumb, segs, joint })
   }
 
   // Legs.
-  type Leg = { side: 'L' | 'R'; tubes: { tube: TaperedTube; to: number }[]; shoe: THREE.Mesh; shadow: THREE.Mesh }
+  type Leg = { side: 'L' | 'R'; tubes: { tube: TaperedTube; to: number }[]; shoe?: THREE.Mesh; shadow: THREE.Mesh; segs: THREE.Mesh[]; joint?: THREE.Mesh }
   const legs: Leg[] = []
   const lr = fig.legs.radius, legStyle = fig.legs.style
   const shadowTex = radialShadow()
@@ -380,22 +419,27 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
   if (hasLegs) {
     for (const side of ['L', 'R'] as const) {
       const tubes: Leg['tubes'] = []
-      const add = (m: THREE.Material, rad: (u: number) => number, to: number) => { const t = new TaperedTube(16, 12, rad); const mesh = new THREE.Mesh(t.geometry, m); mesh.frustumCulled = false; root.add(mesh); outline(mesh); tubes.push({ tube: t, to }) }
+      const add = (m: THREE.Material, rad: (u: number) => number, to: number, line = true) => { const t = new TaperedTube(seg(16), seg(12, 4), rad); const mesh = new THREE.Mesh(t.geometry, m); mesh.frustumCulled = false; root.add(mesh); if (line) outline(mesh); tubes.push({ tube: t, to }) }
       const cloth = matOf(fig.legs.material, [1, 2])
-      if (legStyle === 'pants') add(cloth, u => lr * (1.12 - 0.3 * u), 1)
+      const limb = fig.legs.limb ?? 'tube', segs: THREE.Mesh[] = []
+      let joint: THREE.Mesh | undefined
+      if (limb === 'stroke') add(ink, () => strokeW, 1, false)
+      else if (limb === 'segments') { for (const k of [0, 1]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(lr * (k ? 0.85 : 1.05), lr * (k ? 0.7 : 0.9), 1, seg(10, 4)), legStyle === 'robot' ? matOf({ color: '#8f97a3', metalness: 0.55, roughness: 0.35 }) : cloth); root.add(m); outline(m); segs.push(m) } joint = new THREE.Mesh(ell(lr * 0.9), matOf({ color: '#3b3f46', metalness: 0.4, roughness: 0.4 })); root.add(joint) }
+      else if (limb === 'none') { /* drawn by a part */ }
+      else if (legStyle === 'pants') add(cloth, u => lr * (1.12 - 0.3 * u), 1)
       else if (legStyle === 'shorts') { add(skin, u => lr * (0.85 - 0.25 * u), 1); add(cloth, u => lr * 1.15, 0.45) }
       else if (legStyle === 'robot') add(matOf({ color: '#8f97a3', metalness: 0.55, roughness: 0.35 }), u => lr * (0.75 - 0.15 * u), 1)
       else if (legStyle === 'skirt') add(skin, u => lr * (0.78 - 0.22 * u), 1)
       else if (legStyle === 'sarong' || legStyle === 'long-skirt') add(skin, u => lr * 0.6, 1)
-      const shoe = new THREE.Mesh(ellipsoid(lr * 0.95, lr * 0.62, d.footLength * 0.6), matOf(fig.legs.shoe)); root.add(shoe); outline(shoe)
+      const shoe = fig.legs.shoe ? new THREE.Mesh(ell(lr * 0.95, lr * 0.62, d.footLength * 0.6), matOf(fig.legs.shoe)) : undefined; if (shoe) { root.add(shoe); outline(shoe) }
       const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.26), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })); shadow.rotation.x = -P / 2; shadow.renderOrder = 1; root.add(shadow)
-      legs.push({ side, tubes, shoe, shadow })
+      legs.push({ side, tubes, shoe, shadow, segs, joint })
     }
     if (legStyle === 'sarong' || legStyle === 'long-skirt' || legStyle === 'skirt') {
       const length = legStyle === 'skirt' ? d.pelvisHeight * 0.55 : d.pelvisHeight - d.ankleHeight * 1.4
       const top = 0.4 * tr, hem = Math.max(tr * 1.02, d.stanceWidth * 1.8 + lr * 1.6)
       const prof: [number, number][] = [[0, -length], [hem, -length], [hem * 1.02, -length + 0.02], [tr * 1.05, -length * 0.35], [tr * 1.0, -0.02], [tr * 0.96, top], [0, top]]
-      const geo = lathe(prof, 72, fig.torso.depth)
+      const geo = lathe(prof, seg(72, 6), fig.torso.depth)
       const mesh = new THREE.Mesh(geo, matOf(fig.legs.material, [4, 2])); anchors.pelvis.add(mesh); outline(mesh)
       skirt = { mesh, pos: geo.attributes.position as THREE.BufferAttribute, rest: (geo.attributes.position.array as Float32Array).slice(), length }
     }
@@ -410,7 +454,8 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
     setA(anchors.root, pose.root)
     for (const k of ['pelvis', 'spine', 'chest', 'neck'] as const) setA(anchors[k], w[k])
     setA(headJoint, w.head)
-    for (const s of ['L', 'R'] as const) { if (w[`wrist.${s}`]) setA(anchors[`wrist.${s}`], w[`wrist.${s}`]); if (w[`ankle.${s}`]) setA(anchors[`ankle.${s}`], w[`ankle.${s}`]) }
+    for (const k of LIMB_JOINTS) if (w[k]) setA(anchors[k], w[k])
+    if (spineStroke && w.pelvis && w.neck) spineStroke.update([W(w.pelvis.p), W(w.chest.p), W(w.neck.p)], v3(0, 0, 1))
     const f = pose.face
     // Face.
     for (const e of eyes) {
@@ -441,10 +486,12 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
     const chestQ = new THREE.Quaternion(w.chest.q[0], w.chest.q[1], w.chest.q[2], w.chest.q[3])
     const fwd = v3(0, 0, 1).applyQuaternion(chestQ)
     for (const a of arms) {
-      const S = W(w[`shoulder.${a.side}`].p), E = W(w[`elbow.${a.side}`].p), Wr = W(w[`wrist.${a.side}`].p)
+      // Stroke arms start at the base of the neck (classic stick figure); other styles at the shoulder joint.
+      const S = W((stickArms ? w.neck : w[`shoulder.${a.side}`]).p), E = W(w[`elbow.${a.side}`].p), Wr = W(w[`wrist.${a.side}`].p)
       const along = limbPath(S, E, Wr, ar * 1.25)
       for (const t of a.tubes) t.tube.update(limbPoints(along, t.from, t.to), fwd)
       a.cap.position.copy(S)
+      if (a.segs.length) { placeSegment(a.segs[0], S, E); placeSegment(a.segs[1], E, Wr); a.joint?.position.copy(E) }
       const op = f[`hand.${a.side}.open`] ?? 0.55, pt = f[`hand.${a.side}.point`] ?? 0
       for (const fg of a.fingers) { const curl = (1 - op) * (fg.j === 1 ? 1 - pt : 1); fg.g.rotation.set(0.12 * fg.j * op, 0, -a.s * (curl * 1.0 + 0.06)); fg.tip.rotation.set(0, 0, -a.s * curl * 1.1) }
       if (a.thumb) a.thumb.rotation.set(-0.35 - 0.5 * (1 - op), 0, -a.s * 0.25)
@@ -452,10 +499,11 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
     }
     // Legs.
     for (const l of legs) {
-      const H = W(w[`hip.${l.side}`].p), K = W(w[`knee.${l.side}`].p), A = W(w[`ankle.${l.side}`].p)
+      const H = W((stickLegs ? w.pelvis : w[`hip.${l.side}`]).p), K = W(w[`knee.${l.side}`].p), A = W(w[`ankle.${l.side}`].p)
       const along = limbPath(H, K, A, lr * 1.25)
       for (const t of l.tubes) t.tube.update(limbPoints(along, 0, t.to), fwd)
-      setA(l.shoe, w[`ankle.${l.side}`]); l.shoe.translateY(-d.ankleHeight + lr * 0.55); l.shoe.translateZ(d.footLength * 0.22)
+      if (l.segs.length) { placeSegment(l.segs[0], H, K); placeSegment(l.segs[1], K, A); l.joint?.position.copy(K) }
+      if (l.shoe) { setA(l.shoe, w[`ankle.${l.side}`]); l.shoe.translateY(-d.ankleHeight + lr * 0.55); l.shoe.translateZ(d.footLength * 0.22) }
       const sole = ctx.sockets[`sole.${l.side}`]; landmarks[`sole.${l.side}`] = W(sole)
       const lift = Math.max(0, sole[1]); l.shadow.position.set(sole[0], 0.002, sole[2]); (l.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - lift * 6)
     }

@@ -5,12 +5,13 @@ description: Create original animated characters and short character videos in c
 
 # Rigo — characters for agents
 
-Work loop (always): **write shot file → `rigo verify core` → `rigo still` key frames → look at them → fix → `rigo render` → `rigo verify full`**.
+Work loop (always): **write shot file → `rigo verify core` → `rigo inspect` → `rigo still` key frames → look at them → fix → `rigo render` → `rigo verify full`**.
 Never claim a video is good without looking at stills (Read the PNGs) and a passing `verify full`.
 
 ```bash
 npx rigo doctor                                  # once: node, three, esbuild, playwright, chromium, ffmpeg
 npx rigo verify core scene.ts                    # compile + diagnostics (fast, no browser)
+npx rigo inspect scene.ts                        # visual problems + contact sheet of the frames
 npx rigo still scene.ts --frames 0,40,80,120     # → out/stills/<name>-<W>x<H>-f000.png, …-f040.png, …
 npx rigo render scene.ts [--size 1920x1080]      # → out/video/<name>-<W>x<H>.mp4
 npx rigo verify full scene.ts out/video/<name>-<W>x<H>.mp4

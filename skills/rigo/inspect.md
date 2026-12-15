@@ -1,6 +1,9 @@
 # Inspect, verify, troubleshoot
 
-1. `rigo verify core scene.ts` — fix every `error`, read every `warning` (each has a `suggestion`).
+1. `rigo verify core scene.ts`: fix every `error` and read every `warning` (each has a `suggestion`).
+1b. `rigo inspect scene.ts`: visual problems before rendering. It catches expressions done with the back to the
+   camera, actors out of frame during a beat, props hidden at the moment they matter, hands in tables, pose pops and a
+   camera inside an actor. Open `out/inspect/<name>-issues.png` to see the frames. Fix warnings; `info` items are hints.
 2. `rigo still scene.ts --frames …` at: first frame, each contact (grip/release/sit), each emotional peak, each camera
    cut, last frame. Read the PNGs. Check: faces visible and readable, hands touching props, feet on floor (no float
    or sink), nothing clipping through bodies/furniture, character inside frame in both aspect ratios.

@@ -234,7 +234,7 @@ export function inspectShot(s: Shot, o: { name?: string } = {}): InspectReport {
       clipT.push(ct)
       // Hands inside another actor's torso.
       let cb: number | null = null
-      for (const r2 of roles) { if (r2 === role) continue; const o = bodies[f][r2]; for (const [k, p] of Object.entries(b.grips)) { const sd = segDist(o.pelvis, o.neck, p); if (sd.d < o.torsoR * 0.75 && sd.u > 0.05 && sd.u < 0.95) { cb = Math.max(cb ?? 0, o.torsoR - sd.d); bodyWhat = `grip.${k} inside ${r2}` } } }
+      for (const r2 of roles) { if (r2 === role) continue; const o = bodies[f][r2]; const low: V3 = [o.pelvis[0], o.pelvis[1] - 0.45 * o.torsoR, o.pelvis[2]]; for (const [k, p] of Object.entries(b.grips)) { const sd = segDist(low, o.neck, p); if (sd.d < o.torsoR * 0.75 && sd.u > 0.05 && sd.u < 0.95) { cb = Math.max(cb ?? 0, o.torsoR - sd.d); bodyWhat = `grip.${k} inside ${r2}` } } }
       clipB.push(cb)
     }
     for (const r of runs(slide, 2)) add({ code: 'FOOT_SLIDING', category: 'geometric', severity: 'warning', actor: role, frames: [r.a, r.b], frame: r.worst, joint: 'sole', measured: +r.value.toFixed(4), unit: 'm/frame', expected: '≤ 0.004', detail: `a planted foot moves ${r.value.toFixed(3)} m per frame (frames ${r.a}–${r.b})`, suggestion: 'Give the walk more time, or check custom root motion.' })

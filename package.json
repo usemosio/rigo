@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Isolated prototype: TypeScript actors and reusable performances across visual styles (integration with the Mosio host unverified).",
+  "description": "TypeScript library for designing actors and directing one reusable performance across visual styles (3D, stroke, Canvas card). Mosio host integration unverified.",
   "engines": {
     "node": ">=22.18"
   },
@@ -15,7 +15,10 @@
     "preview": "node tools/preview.ts",
     "still": "node tools/render.ts still",
     "render": "node tools/render.ts video",
-    "verify": "node tools/verify.ts"
+    "verify": "node tools/verify.ts",
+    "build:lib": "rm -rf dist && tsc -p tsconfig.build.json",
+    "prepack": "npm run build:lib",
+    "test:package": "node tools/package-test.ts"
   },
   "dependencies": {
     "three": "^0.172.0"
@@ -25,5 +28,47 @@
     "@types/three": "^0.172.0",
     "esbuild": "^0.24.2",
     "typescript": "5.7"
+  },
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    },
+    "./render": {
+      "types": "./dist/src/render/index.d.ts",
+      "default": "./dist/src/render/index.js"
+    },
+    "./actors/grandpa/three": {
+      "types": "./dist/src/actors/grandpa/three.d.ts",
+      "default": "./dist/src/actors/grandpa/three.js"
+    },
+    "./actors/stickman/three": {
+      "types": "./dist/src/actors/stickman/three.d.ts",
+      "default": "./dist/src/actors/stickman/three.js"
+    },
+    "./actors/beanVendor/three": {
+      "types": "./dist/src/actors/beanVendor/three.d.ts",
+      "default": "./dist/src/actors/beanVendor/three.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": [
+    "./dist/src/actors/*/three.js",
+    "./dist/src/core/gestures.js"
+  ],
+  "peerDependencies": {
+    "three": ">=0.170 <0.180",
+    "@types/three": ">=0.170 <0.180"
+  },
+  "peerDependenciesMeta": {
+    "@types/three": {
+      "optional": true
+    }
   }
 }

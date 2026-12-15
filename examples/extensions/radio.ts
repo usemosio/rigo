@@ -120,4 +120,3 @@ function createRadio(recipe: Recipe, rig: Rig) {
   }
 }
 registerAdapter('ext.radio@1', (r, rig) => createRadio(r, rig))
-export const _v = { ramp }

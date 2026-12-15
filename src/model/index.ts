@@ -184,3 +184,4 @@ export function disposeDeep(o: THREE.Object3D): void {
     for (const mm of mats) if (!mm.userData?.rigoCached) mm.dispose()
   })
 }
+export { limbPath, limbPoints, type LimbPath } from './limb.ts'

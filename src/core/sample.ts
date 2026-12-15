@@ -12,6 +12,7 @@ import type { ArmGoal, BodyDelta, GestureCtx } from './registry.ts'
 import { sideSign } from './rig.ts'
 import { frameAt, seconds, rand01 } from './score.ts'
 import { motionFactors } from './personality.ts'
+import { faceGroup, idleShift, locoNuance, overshootWeight, shapeWeight } from './nuance.ts'
 import { propGoal, propSocket, heldAnchor, staticAnchor, type PropGoal } from './carry.ts'
 import { handQuat } from './gestures.ts'
 import type { CompiledTrack, Plan } from './compile.ts'
@@ -32,6 +33,19 @@ const joints = (rig: Rig) => {
   let j = jointCache.get(rig)
   if (!j) { j = Object.fromEntries(rig.joints.map(d => [d.id, d])); jointCache.set(rig, j) }
   return j
+}
+
+/** Push a chest-space hand target out of the torso (an elliptic cylinder from the hips to the shoulders). */
+function outOfTorso(p: V3, d: Rig['dims']): V3 {
+  const r = d.torsoDepth!, hand = 0.022 * d.height
+  const top = d.chest + 0.02, bottom = -d.spine - 0.06
+  if (p[1] > top || p[1] < bottom) return p
+  const rx = r * 1.02 + hand, rz = r * 0.9 + hand
+  const e = (p[0] / rx) ** 2 + (p[2] / rz) ** 2
+  if (e >= 1) return p
+  if (e < 1e-6) return [p[0], p[1], rz]
+  const k = 1 / Math.sqrt(e)
+  return [p[0] * k, p[1], p[2] * k]
 }
 
 export function sample(plan: Plan, frame: number): Sample {
@@ -64,6 +78,9 @@ function seatState(plan: Plan, t: number): { w: number; seat?: V3; moving: numbe
   }
   return { w, seat, moving }
 }
+
+/** Effective ramp-in length (envelopes shrink for short tracks). */
+const envInOf = (tr: CompiledTrack) => tr.envIn * Math.min(1, (tr.t1 - tr.t0) / Math.max(1e-9, tr.envIn + tr.envOut))
 
 function envelope(tr: CompiledTrack, t: number): number {
   if (t < tr.t0 || t >= tr.t1) return 0
@@ -172,10 +189,18 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
     const b = a.tr.def.body?.(ctxFor(a, toRestChest))
     if (b) for (const k of Object.keys(b) as (keyof BodyDelta)[]) if (allowed(a, k.startsWith('head') ? 'head' : 'body')) body[k] += (b[k] ?? 0) * a.w
   }
-  // Breathing on the chest only; weight shift is slow and small. No constant sine on every joint.
+  // Breathing on the chest only (a 'hold' quiets it a little). Weight shifts are aperiodic: seeded poses held between
+  // irregular transitions, not a constant sine. A 'hold' track or locomotion suppresses them (intentional stillness).
+  const holdW = acts.reduce((m, a) => (a.tr.verb === 'hold' ? Math.max(m, a.w) : m), 0)
   const breath = Math.sin(TAU * (t / (3.7 / (0.8 + 0.4 * mf.tempo))) + 0.4 * (plan.seed % 7))
-  body.chestPitch += 0.012 * breath
-  body.pelvisX += (0.004 + 0.004 * mf.fidget) * Math.sin(TAU * t / (9.1 - 3 * mf.fidget))
+  body.chestPitch += 0.012 * breath * (1 - 0.5 * holdW)
+  const idle = idleShift(plan.seed, plan.actor, t, mf, d.legLength)
+  const idleW = (1 - loco) * (1 - holdW), standW = idleW * (1 - seatS.w)
+  body.pelvisX += idle.pelvisX * standW; body.spineRoll += idle.spineRoll * standW
+  body.headRoll += idle.headRoll * idleW; body.headYaw += idle.headYaw * idleW * 0.6
+  // Locomotion nuance: anticipation dip, acceleration lean, stop settle, shoulders leading turns, gaze lead.
+  const ln = locoNuance(plan.root.segs, t, mf, d.legLength, rig.height - d.headRadius)
+  body.pelvisY += ln.pelvisY; body.spinePitch += ln.spinePitch; body.chestPitch += ln.chestPitch; body.chestYaw += ln.chestYaw; body.headPitch += ln.headPitch
   // Posture from personality (stoop for elderly/timid), lean into a run, anticipation when sitting down or standing up.
   body.spinePitch += 0.55 * mf.stoop + 0.06 * runW; body.chestPitch += 0.35 * mf.stoop + 0.1 * runW; body.headPitch -= 0.5 * mf.stoop
   body.chestPitch += 0.42 * seatS.moving; body.spinePitch += 0.18 * seatS.moving; body.headPitch -= 0.25 * seatS.moving
@@ -248,6 +273,18 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
       if (a.tr.verb === 'lookAt') addSource(String(a.tr.opts.target ?? ''), a.w)
       else if (a.tr.def.gaze && allowed(a, 'gaze')) addSource(a.tr.def.gaze(ctxFor(a, toChest)), a.w)
     }
+    // Eyes go to an object before and while the hand takes or sets it down.
+    for (const [id, tl] of Object.entries(plan.carry)) {
+      const prop = plan.props[id]; if (!prop) continue
+      const seg = tl.segs.find(sg => (sg.kind === 'take' || sg.kind === 'place') && t >= sg.t0 - 0.3 && t < sg.t1)
+      if (!seg) continue
+      const u = (t - seg.t0) / Math.max(1e-6, seg.t1 - seg.t0)
+      const w = 0.85 * smoother(clamp((t - (seg.t0 - 0.3)) / 0.3)) * (1 - smoother(clamp((u - (seg.kind === 'take' ? 0.65 : 0.8)) / 0.3)))
+      const at = seg.kind === 'place' && seg.target ? seg.target.p : transformPoint(staticAnchor(tl, prop, seg.t0), prop.handle)
+      if (w > 0) addSource(at, w)
+    }
+    // Gaze lead toward the next destination fills in where nothing else directs the eyes.
+    if (ln.gaze) { const explicit = sources.reduce((s, x) => s + x.w, 0); addSource(ln.gaze.p, ln.gaze.w * (1 - clamp(explicit))) }
     let tw = sources.reduce((s, x) => s + x.w, 0)
     const k = tw > 1 ? 1 / tw : 1
     let dir: V3 = scale(fwd, Math.max(0, 1 - tw * k))
@@ -306,10 +343,13 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
   for (const a of acts) {
     const g = a.tr.def.arms?.(ctxFor(a, toChest))
     if (!g) continue
+    // The arm overshoots slightly and settles; the wrist follows the arm and the fingers follow the wrist.
+    const wArm = overshootWeight(a.w, t, a.tr.t0, envInOf(a.tr), mf)
+    const wWrist = shapeWeight(a.w, t, a.tr.t0, a.tr.t1, 1.7, 0.6), wFingers = shapeWeight(a.w, t, a.tr.t0, a.tr.t1, 2.4, 0.45)
     for (const s of ['L', 'R'] as const) {
       const x = g[s], cur = goals[s]
       if (!x || !cur || !allowed(a, `arm.${s}`)) continue
-      goals[s] = { target: lerp3(cur.target, x.target, a.w), pole: lerp3(cur.pole, x.pole, a.w), hand: x.hand ? qSlerp(cur.hand, x.hand, a.w) : cur.hand, open: lerp(cur.open, x.open ?? cur.open, a.w), point: lerp(cur.point, x.point ?? 0, a.w) }
+      goals[s] = { target: lerp3(cur.target, x.target, wArm), pole: lerp3(cur.pole, x.pole, a.w), hand: x.hand ? qSlerp(cur.hand, x.hand, wWrist) : cur.hand, open: lerp(cur.open, x.open ?? cur.open, wFingers), point: lerp(cur.point, x.point ?? 0, wFingers) }
     }
   }
   // Carried props drive the hands (above gestures, below explicit reach/grip contacts).
@@ -324,7 +364,14 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
       const k = sideSign(s), tw = transformPoint(goal.anchor, propSocket(prop, s, two)), tc = toChest(tw)
       const fingers = norm([tc[0] - sh[s]![0] * 0.3, (tc[1] - sh[s]![1]) * 0.25, Math.max(0.3, tc[2])])
       const hand = two ? handQuat(fingers, [-k, 0, 0], s) : handQuat(fingers, [-k * 0.6, 0.5, 0], s)
-      goals[s] = { target: lerp3(cur.target, tc, goal.weight), pole: lerp3(cur.pole, [k * 0.9, -1, -0.4], goal.weight), hand: qSlerp(cur.hand, hand, goal.weight), open: lerp(cur.open, goal.held ? 0.12 : 0.9, goal.weight), point: lerp(cur.point, 0, goal.weight) }
+      // Taking: the hand travels on an arc that arrives from above (it does not cut through the surface the prop is on).
+      let target = lerp3(cur.target, tc, goal.weight)
+      if (goal.seg.kind === 'take' && !goal.held) {
+        const p0 = cur.target, w = goal.weight, span = dist(p0, tc)
+        const ctrl: V3 = [(p0[0] + tc[0]) / 2, Math.max(p0[1], tc[1]) + Math.max(0.05, 0.4 * span), (p0[2] + tc[2]) / 2 + 0.25 * span]
+        target = add(add(scale(p0, (1 - w) * (1 - w)), scale(ctrl, 2 * w * (1 - w))), scale(tc, w * w))
+      }
+      goals[s] = { target, pole: lerp3(cur.pole, [k * 0.9, -1, -0.4], goal.weight), hand: qSlerp(cur.hand, hand, goal.weight), open: lerp(cur.open, goal.held ? 0.12 : 0.9, goal.weight), point: lerp(cur.point, 0, goal.weight) }
     }
   }
   const handW: Partial<Record<Side, Q>> = {}
@@ -339,6 +386,8 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
       target = lerp3(target, tC, c.w); pole = lerp3(pole, [k * 0.8, -1, -0.5], c.w); hand = qSlerp(hand, gC, c.w)
       open = lerp(open, c.gripping ? 0.12 : 0.95, c.w); point = lerp(point, 0, c.w)
     }
+    // Keep hands out of the torso (gestures and carries; contacts with external targets are left alone).
+    if (!c && d.torsoDepth) target = outOfTorso(target, d)
     const shW = compose(chestW, J[`shoulder.${s}`].rest)
     const hq = qNorm(qMul(chestW.q, hand))
     const gripW = transformPoint(chestW, target)
@@ -395,8 +444,18 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
   for (const [ch, v] of Object.entries(baseline)) face[ch] = (face[ch] ?? 0) + v * (1 - clamp(replace))
   for (const a of acts) {
     if (!allowed(a, 'face')) continue
-    const f = a.tr.def.face?.(ctxFor(a, toChest))
-    if (f) for (const [ch, v] of Object.entries(f)) face[ch] = (face[ch] ?? 0) + v * a.w
+    const ctx = ctxFor(a, toChest)
+    const f = a.tr.def.face?.(ctx)
+    if (!f) continue
+    // Overlapping action in the face: brows and eyes lead, mouth and cheeks follow and release last — both in the
+    // verb's own animation time (verbs that animate internally) and in the layer weight (verbs that rely on the envelope).
+    const shifted = (dt: number) => { const local = Math.max(0, a.local + dt); return a.tr.def.face!({ ...ctx, local, u: clamp(local / Math.max(1e-6, ctx.dur)) }) }
+    const fLead = shifted(0.06), fLag = shifted(-0.08)
+    const wLead = shapeWeight(a.w, t, a.tr.t0, a.tr.t1, 0.6, 1.6), wLag = shapeWeight(a.w, t, a.tr.t0, a.tr.t1, 1.6, 0.6)
+    for (const [ch, v] of Object.entries(f)) {
+      const g = faceGroup(ch)
+      face[ch] = (face[ch] ?? 0) + (g === 'lead' ? (fLead[ch] ?? v) * wLead : g === 'lag' ? (fLag[ch] ?? v) * wLag : v * a.w)
+    }
   }
   face['eye.x'] += eyeX; face['eye.y'] += eyeY
   const blink = blinkAt(plan.blinks, t) * (1 - clamp(face.squint * 1.5))

@@ -7,6 +7,8 @@ import type { FigureSpec, MaterialSpec, PartSpec } from '../author/figure.ts'
 import { isFigure } from '../author/figure.ts'
 import { FIGURE_RENDERER } from '../author/character.ts'
 import { type ActorAdapter, type ApplyContext, type AdapterDef, defineAdapter } from '../render/adapter.ts'
+import { limbPath, limbPoints } from '../model/limb.ts'
+export { limbPath, limbPoints, type LimbPath } from '../model/limb.ts'
 import { TaperedTube, addOutline, disposeDeep, ellipsoid, flatMaterial, lathe, materialFrom, normalQuat, onEllipsoid, outlineMaterial, roundedBox, torsoProfile } from '../model/index.ts'
 import { radialShadow } from '../render/util.ts'
 
@@ -440,11 +442,8 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
     const fwd = v3(0, 0, 1).applyQuaternion(chestQ)
     for (const a of arms) {
       const S = W(w[`shoulder.${a.side}`].p), E = W(w[`elbow.${a.side}`].p), Wr = W(w[`wrist.${a.side}`].p)
-      for (const t of a.tubes) {
-        const along = (u: number) => (u <= 0.5 ? S.clone().lerp(E, u * 2) : E.clone().lerp(Wr, u * 2 - 1))
-        const pts = [0, 0.25, 0.42, 0.5, 0.58, 0.75, 1].map(u => t.from + (t.to - t.from) * u).map(along)
-        t.tube.update(pts, fwd)
-      }
+      const along = limbPath(S, E, Wr, ar * 1.25)
+      for (const t of a.tubes) t.tube.update(limbPoints(along, t.from, t.to), fwd)
       a.cap.position.copy(S)
       const op = f[`hand.${a.side}.open`] ?? 0.55, pt = f[`hand.${a.side}.point`] ?? 0
       for (const fg of a.fingers) { const curl = (1 - op) * (fg.j === 1 ? 1 - pt : 1); fg.g.rotation.set(0.12 * fg.j * op, 0, -a.s * (curl * 1.0 + 0.06)); fg.tip.rotation.set(0, 0, -a.s * curl * 1.1) }
@@ -454,7 +453,8 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
     // Legs.
     for (const l of legs) {
       const H = W(w[`hip.${l.side}`].p), K = W(w[`knee.${l.side}`].p), A = W(w[`ankle.${l.side}`].p)
-      for (const t of l.tubes) { const along = (u: number) => (u <= 0.5 ? H.clone().lerp(K, u * 2) : K.clone().lerp(A, u * 2 - 1)); t.tube.update([0, 0.25, 0.45, 0.5, 0.55, 0.75, 1].map(u => along(u * t.to)), fwd) }
+      const along = limbPath(H, K, A, lr * 1.25)
+      for (const t of l.tubes) t.tube.update(limbPoints(along, 0, t.to), fwd)
       setA(l.shoe, w[`ankle.${l.side}`]); l.shoe.translateY(-d.ankleHeight + lr * 0.55); l.shoe.translateZ(d.footLength * 0.22)
       const sole = ctx.sockets[`sole.${l.side}`]; landmarks[`sole.${l.side}`] = W(sole)
       const lift = Math.max(0, sole[1]); l.shadow.position.set(sole[0], 0.002, sole[2]); (l.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - lift * 6)

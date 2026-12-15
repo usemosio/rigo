@@ -48,3 +48,4 @@ export function motionFactors(p: Personality) {
     onsetLag: 0.02 + 0.12 * p.age + 0.06 * (1 - p.energy) - 0.04 * p.tension,
   }
 }
+export type MotionFactors = ReturnType<typeof motionFactors>

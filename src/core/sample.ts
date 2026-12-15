@@ -332,4 +332,3 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
   return { pose, diagnostics: diags, sockets, world }
 }
 
-export const _keep = { QI, has: 0 }

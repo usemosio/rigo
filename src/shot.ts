@@ -132,4 +132,3 @@ export function keyedCamera(keys: { frame: number; pos: V3; look: V3; fov: numbe
 }
 
 export const rootOf = (plan: Plan, t: number) => rootAt(plan.root, t)
-export const _keep = { clamp }

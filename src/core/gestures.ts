@@ -162,4 +162,3 @@ for (const verb of ['walkTo', 'march', 'turn', 'lookAt', 'reach', 'grip', 'lift'
   })
 }
 
-export const _unused = { PI, clamp, sideWord }

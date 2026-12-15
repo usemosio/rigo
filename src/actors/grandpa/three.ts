@@ -250,4 +250,3 @@ export function createGrandpa(recipe: Recipe, rig: Rig): ActorAdapter {
 }
 
 registerAdapter('mosio.grandpa@1', (r, rig) => createGrandpa(r, rig))
-export const _v: V3 = [0, 0, 0]

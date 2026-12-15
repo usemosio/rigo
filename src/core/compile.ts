@@ -256,4 +256,3 @@ export function compile(input: CompileInput): Plan {
   return { ...plan, key }
 }
 
-export const _keep = { QI, scale }

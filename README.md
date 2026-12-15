@@ -23,6 +23,29 @@ Every command takes `--shot <file>` (default `examples/cup-scene.ts`). Useful fl
 `--cast lead=stickman|beanVendor|grandpa` (swap actors without editing the shot), `--size WxH`,
 `--camera shop|fixed|closeup|orbit:<azimuth>:<elevation>`, `--frames 0,48,207`, `--chunks 3` (parallel export, joined in order).
 
+## Use it as a library
+
+```bash
+npm run build:lib          # dist/ (ESM + .d.ts)
+npm pack                   # mosio-character-0.1.0.tgz (private: not published)
+npm install ./mosio-character-0.1.0.tgz three        # in your app (+ @types/three for TypeScript)
+npm run test:package       # does exactly that in an empty project and renders a frame
+```
+
+| Import | What | Needs |
+|---|---|---|
+| `mosio-character` | evaluator (`compile`, `sample`), author API (`shot`, `cupScene`, `performance`, cameras), recipes (`grandpa`, `stickman`, `beanVendor`), `registerVerb` | nothing (runs in Node) |
+| `mosio-character/render` | `mount`, `boot`, `registerAdapter`, `buildStage` | browser + `three` |
+| `mosio-character/actors/<grandpa\|stickman\|beanVendor>/three` | one built-in adapter each; import only the actors you cast | browser + `three` |
+
+```ts
+import { shot, cupScene, shopCamera, stickman } from 'mosio-character'
+import { boot } from 'mosio-character/render'
+import 'mosio-character/actors/stickman/three'
+
+boot(shot({ fps: 24, frames: 336, size: [1080, 1920], seed: 1729, cast: { lead: stickman() }, performance: cupScene('lead'), camera: shopCamera() }))
+```
+
 ## Write a shot (one file)
 
 ```ts

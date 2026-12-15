@@ -19,6 +19,18 @@ function projector(k: Cam, W: number, H: number) {
     return [((x + 1) / 2) * W, ((1 - y) / 2) * H]
   }
 }
+/** Distance from p to segment a–b. */
+function distToSeg(p: V3, a: V3, b: V3): number {
+  const ab = sub(b, a), u = Math.max(0, Math.min(1, dot(sub(p, a), ab) / Math.max(1e-12, dot(ab, ab))))
+  const c: V3 = [a[0] + ab[0] * u, a[1] + ab[1] * u, a[2] + ab[2] * u]
+  return Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2])
+}
+/** Closest approach between the sight line camera→p and segment a–b (u = position along the sight line). */
+function segClosest(cam: V3, p: V3, a: V3, b: V3): { d: number; u: number } {
+  let best = { d: Infinity, u: 0 }
+  for (let i = 0; i <= 16; i++) { const u = i / 16, q: V3 = [cam[0] + (p[0] - cam[0]) * u, cam[1] + (p[1] - cam[1]) * u, cam[2] + (p[2] - cam[2]) * u], d = distToSeg(q, a, b); if (d < best.d) best = { d, u } }
+  return best
+}
 // Fixed world points: make camera moves count as motion even when the actors hold still.
 const GRID: V3[] = []
 for (const x of [-2, -1, 0, 1, 2]) for (const y of [0, 1, 2]) for (const z of [-1.5, 0, 1]) GRID.push([x, y, z])
@@ -37,10 +49,15 @@ export function expectation(s: Shot, inspect?: number[]): Expectation {
     const ctx: CameraCtx = { t, frame: f, aspect: W / H, size: [W, H], root: role => rootAt(plans[role].root, t), plans, stage: s.stage }
     const proj = projector(s.camera(f, ctx), W, H)
     const pts: { px: [number, number] | undefined; face?: number[]; headPx?: number }[] = []
-    for (const r of roles) {
-      const plan = plans[r], pose = sample(plan, f).pose, w = worldJoints(plan.rig, pose)
-      for (const j of plan.rig.joints) pts.push({ px: proj(w[j.id].p) })
-      for (const k of Object.keys(pose.props).sort()) pts.push({ px: proj(pose.props[k].p) })
+    // Bodies as torso capsules, to drop points hidden behind an actor (an arm working on the far side of the body).
+    const poses = roles.map(r => { const plan = plans[r], pose = sample(plan, f).pose; return { plan, pose, w: worldJoints(plan.rig, pose) } })
+    const cam = s.camera(f, ctx).pos
+    const caps = poses.map(({ plan, w }) => { const r = plan.rig.dims.torsoDepth ?? 0.15, pe = w.pelvis?.p ?? [0, 0, 0], ne = w.neck?.p ?? pe; return { a: [pe[0], pe[1] - 0.45 * r, pe[2]] as V3, b: ne as V3, r: r * 0.85 } })
+    const hidden = (p: V3) => caps.some(c => { const near = segClosest(cam, p, c.a, c.b); return near.d < c.r && near.u < 0.9 && distToSeg(p, c.a, c.b) > c.r * 1.05 })
+    const vis = (p: V3) => (hidden(p) ? undefined : proj(p))
+    for (const { plan, pose, w } of poses) {
+      for (const j of plan.rig.joints) pts.push({ px: vis(w[j.id].p) })
+      for (const k of Object.keys(pose.props).sort()) pts.push({ px: vis(pose.props[k].p) })
       const head = w.head?.p, hr = plan.rig.dims.headRadius
       if (head) {
         const a = proj(head), b = proj([head[0], head[1] + hr, head[2]])

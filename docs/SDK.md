@@ -359,6 +359,30 @@ step with `--fresh false`.
 `verify render` also fails on: missing/empty/corrupt file, wrong resolution, frame count, rate or duration, blank frames,
 frozen video where motion was expected, and (full) reference frames that do not match the render (PSNR).
 
+### Visual diagnostics: `rigo inspect shot.ts`
+
+Analyses what a viewer will see using the same evaluator and camera as the renderer. It needs no MP4 and takes about
+a second. Every issue lists the actor, the frame range, the frame worth looking at, the joint or object, a severity,
+the measured value with the expected range, and a suggested fix. The report is printed for humans and written as
+JSON to `out/inspect/<name>.json`. A contact sheet of the first, worst and last frame of each warning goes to
+`out/inspect/<name>-issues.png` (`--sheet false` skips it).
+
+| Category | Code | Flags when |
+|---|---|---|
+| screen | `EXPRESSION_NOT_VISIBLE` | a face-driving beat (react, express, speak, …) is performed facing away from the camera for > 60% of the beat |
+| screen | `FACE_OCCLUDED` | another actor's head or torso blocks the face during an expressive beat (> 60%) |
+| screen | `ACTOR_OUT_OF_FRAME` | the actor's head is off-screen for > 60% of a beat (entrances and exits are exempt) |
+| screen | `IMPORTANT_PROP_OCCLUDED` | a prop is off-screen or hidden by a body during its `take` or `place` |
+| screen | `GESTURE_UNREADABLE` | the gesturing hand is off-screen or hidden for most of a gesture |
+| screen | `CAMERA_TOO_CLOSE` | the camera is within 12 cm of an actor's body |
+| geometric | `FOOT_SLIDING`, `UNEXPECTED_POSE_DISCONTINUITY` | a planted foot moves; a joint jumps (stop-motion `motion.steps` is respected) |
+| geometric | `HAND_CLIPPING`, `BODY_INTERSECTION` | a hand or elbow inside a table, counter or seat (footprint + height); a hand inside another actor |
+| geometric | `FLOATING_PROP` | a resting prop has no known surface under it |
+| judgment (info) | `EXPRESSION_IN_PROFILE`, `EXPRESSION_TOO_SMALL` | readability hints; never errors |
+
+Profiles, brief occlusions, entrances, stylised stepping and intentional framing are not flagged as warnings. The tool
+never changes the shot: it reports. `rigo inspect` exits non-zero only on `error` severity.
+
 Compile diagnostics (`compile()` / `rigo verify core`): `UNKNOWN_VERB`, `UNKNOWN_TARGET`, `UNKNOWN_PROP`,
 `UNSUPPORTED_CAPABILITY`, `CAPABILITY_FALLBACK`, `LOCOMOTION_OVERLAP`, `STRIDE_TOO_LONG`, `UNREACHABLE_TARGET`,
 `REACH_SHORT`, `CARRY_WITHOUT_TAKE`, `ALREADY_HELD`, `STAND_WITHOUT_SIT`, `PROCEDURAL_MOUTH`; per-frame:

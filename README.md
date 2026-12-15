@@ -1,125 +1,80 @@
-# Rigo by Mosio
+# Rigo by Mosio — Characters for Agents
 
-A TypeScript framework in which a coding agent designs original actors and directs **one reusable performance**
-across radically different visual styles: a procedural 3D grandpa, a 3D stroke stickman, an illustrated Canvas card,
-and any actor you register yourself.
-
-> **Status: isolated prototype.** Built without a Mosio checkout. Host integration (HyperFrames clock, player,
-> inspector) is **unverified**; see `docs/EVIDENCE.md`.
-
-## Quick start
-
-```bash
-npm install                     # three, esbuild, typescript (Chromium + ffmpeg must already be on the machine)
-npm test                        # evaluator tests: determinism, contacts, diagnostics, isolation
-npm run preview                 # http://127.0.0.1:5173/?ui=1 (scrub, play, manual action/expression, orbit, zoom)
-npm run still -- --frame 207    # out/stills/cup-scene-1080x1920-f207.png
-npm run render                  # out/video/cup-scene-1080x1920.mp4 (H.264, yuv420p, faststart, 24 fps, silent)
-npm run render -- --size 1920x1080
-npm run verify                  # audit.json + MP4 checks with the supplied fixtures/verify.mjs
-```
-
-Every command takes `--shot <file>` (default `examples/cup-scene.ts`). Useful flags:
-`--cast lead=stickman|beanVendor|grandpa` (swap actors without editing the shot), `--size WxH`,
-`--camera shop|fixed|closeup|orbit:<azimuth>:<elevation>`, `--frames 0,48,207`, `--chunks 3` (parallel export, joined in order).
-
-## Use it as a library
-
-```bash
-npm run build:lib          # dist/ (ESM + .d.ts)
-npm pack                   # usemosio-rigo-0.1.0.tgz (private: not published)
-npm install ./usemosio-rigo-0.1.0.tgz three        # in your app (+ @types/three for TypeScript)
-npm run test:package       # does exactly that in an empty project and renders a frame
-```
-
-| Import | What | Needs |
-|---|---|---|
-| `@usemosio/rigo` | evaluator (`compile`, `sample`), author API (`shot`, `cupScene`, `performance`, cameras), recipes (`grandpa`, `stickman`, `beanVendor`), `registerVerb` | nothing (runs in Node) |
-| `@usemosio/rigo/render` | `mount`, `boot`, `registerAdapter`, `buildStage` | browser + `three` |
-| `@usemosio/rigo/actors/<grandpa\|stickman\|beanVendor>/three` | one built-in adapter each; import only the actors you cast | browser + `three` |
+Rigo is a TypeScript character-animation framework for AI coding agents. Write an original character in a few lines,
+direct it with semantic actions (walk, sit, carry, hand over, point, speak, react), preview it, inspect exact frames,
+and render an MP4 — all from code, deterministically (any frame, any order, same pixels).
 
 ```ts
-import { shot, cupScene, shopCamera, stickman } from '@usemosio/rigo'
-import { boot } from '@usemosio/rigo/render'
-import '@usemosio/rigo/actors/stickman/three'
+// scene.ts
+import { character, shot, performance, framing } from '@usemosio/rigo'
 
-boot(shot({ fps: 24, frames: 336, size: [1080, 1920], seed: 1729, cast: { lead: stickman() }, performance: cupScene('lead'), camera: shopCamera() }))
-```
+const nenek = character({
+  id: 'nenek', proportions: { height: 1.48, headRatio: 0.3, belly: 0.55 },
+  headwear: { kind: 'hijab', color: '#7c4f8a', pattern: 'dots' },
+  top: { kind: 'kebaya', color: '#e9c46a', pattern: 'floral' }, bottom: { kind: 'long-skirt', pattern: 'batik' },
+  accessories: [{ kind: 'glasses', shape: 'round' }], personality: 'elderly',
+})
 
-## Write a shot (one file)
-
-```ts
-// examples/cup-scene.ts
-import { shot, cupScene, shopCamera } from '../src/shot.ts'
-import { grandpa } from '../src/actors/grandpa/recipe.ts'
-
-const cast = { lead: grandpa({ shirt: 'red-plaid' }) }
 export default shot({
-  name: 'cup-scene', fps: 24, frames: 336, size: [1080, 1920], seed: 1729,
-  cast, performance: cupScene('lead'), camera: shopCamera(),
+  fps: 24, frames: 120, size: [1080, 1920], seed: 1,
+  cast: { lead: nenek },
+  performance: performance('lead', [
+    ['wave', 0, 36, { hand: 'right', gaze: 'camera' }],
+    ['walkTo', 36, 96, { target: 'mark' }],
+    ['react', 96, 120, { emotion: 'joy' }],
+  ], { frames: 120, world: { start: [-1, 0, 0], mark: [0.4, 0, 0] } }),
+  camera: framing({ role: 'lead', size: 'full' }),
 })
 ```
 
-No render loop, joint math, browser automation or ffmpeg script is needed by the author.
-
-### Change the actor
-Replace the recipe: `const cast = { lead: stickman() }` (from `src/actors/stickman/recipe.ts`), `beanVendor()`, or your own.
-The performance and camera stay untouched. Actors without some ability (e.g. no hands) get explicit fallbacks or a
-diagnostic, never silent failure.
-
-### The cup scene timeline (fixtures.json, 24 fps, 336 frames)
-
-| frames | verb | | frames | verb |
-|---|---|---|---|---|
-| 0–48 | `wave {hand: right, gaze: camera}` | | 176–208 | `reach {hand: right, target: cup.handle}` |
-| 48–144 | `walkTo {target: destination}` | | 208–268 | `grip` (with `lift` 212–236, `lower` 244–268) |
-| 104–148 | `lookAt {target: cup.handle}` | | 268–280 | `release` |
-| 144–168 | `turn {face: +Z}` | | 280–336 | `react {emotion: joy}` |
-| 154–193 | `react {emotion: surprise}` | | | |
-
-### Diagnostics
-`still` and `render` print plan diagnostics to the terminal (`[warning] lead UNSUPPORTED_CAPABILITY @frame 176: ...`):
-capability gaps and fallbacks, unreachable targets, inserted approach steps. The render summary JSON repeats them
-(`planDiagnostics`, `frameDiagnostics`), and per-frame codes are in `out/video/<name>.frames.json`.
-An actor without hands (the radio) cannot pick up the cup: you will see `UNSUPPORTED_CAPABILITY` for reach/grip/release.
-
-`npm run verify` checks the fixture benchmark (grandpa, stickman, beanVendor audit + the two cup-scene MP4s); it does not audit custom shots.
-
-### Change timing or add tracks
-`cupScene('lead', { edit: tracks => tracks.map(...) })` receives the fixture tracks as tuples
-`[verb, startFrame, endFrame, options]` (zero based, end exclusive). Or write your own with
-`performance('lead', [[verb, start, end, opts], ...], { frames, world })`. The shot's `frames` must cover the score.
-
-Verbs: `idle`, `wave {hand, gaze}`, `walkTo {target, faceTravel}`, `march`, `turn {face: '+Z'|'-X'|targetId}`,
-`lookAt {target}`, `point {hand, target}`, `talk`, `panic`, `react {emotion, weight}`, `express {emotion}`,
-`reach {hand, target, approach?: 'none'}`, `grip {hand, target}`, `lift {delta}`, `lower {delta}`, `release {hand}`, `hold`.
-Emotions: `happy`, `surprise`, `sad`, `angry`, `laugh`, `joy`, `neutral`.
-Targets are ids from the world (`start`, `destination`, `camera`) or prop sockets (`cup.handle`).
-
-### Camera
-`shopCamera({ closeUps: [{ from, to }] })` tracks the lead and recomposes for portrait/landscape; `closeUps`
-pushes in on the face between two frames (e.g. `{ from: 150, to: 200 }` around the surprise at 154).
-Also `fixedCamera()`, `orbitCamera({ azimuth, elevation })`, `keyedCamera([...])`, or any function
-`(frame, ctx) => ({ pos, look, fov })`. The camera never changes the pose.
-
-### Outfits
-`withStyle(recipe, { hat: { kind: 'beret', side: 'left' } })` or factory options (`grandpa({ shirt: 'green-plaid', raincoat: true })`).
-Style changes never change motion.
-
-## Add your own actor or gesture (no core edits)
-
-See `examples/extensions/radio.ts`: a recipe (pure data), `registerVerb()` for new gestures and fallbacks, and
-`registerAdapter('<recipe id>', factory)` for its look. List the module in `shot({ modules: ['examples/extensions/radio.ts'] })`.
-
-## Layout
-
+```bash
+npx rigo preview scene.ts          # interactive preview (scrub, play, orbit, manual action/expression)
+npx rigo still scene.ts --frame 60 # exact frame → out/stills/*.png
+npx rigo render scene.ts           # MP4 → out/video/*.mp4 (H.264, 24 fps)
+npx rigo verify full scene.ts out/video/scene-1080x1920.mp4
 ```
-src/core/       evaluator: math, rig, score, footsteps, IK, gestures, compile(), sample()   (no DOM / Three.js)
-src/actors/*/   recipe.ts (data) + three.ts (adapter) per actor; independent of each other
-src/render/     adapter contract, shop stage, runtime (seek-only clock), boot (page + HyperFrames bridge)
-src/shot.ts     author API: shot(), cupScene(), performance(), cameras
-tools/          build, preview, render (temporary ffmpeg bridge), audit, verify, evidence, profile
-examples/       cup-scene, stickman-alone, trio, expressions, legacy-duo, extensions/
-test/           node:test suites
-docs/           M0 baseline, evidence report, contract changes, checkpoint
+
+## Install
+
+```bash
+npm install @usemosio/rigo three
+npm install --save-dev esbuild playwright @types/three typescript
+npx playwright install chromium
+npx rigo doctor
 ```
+
+Requirements and platform notes: [docs/INSTALL.md](docs/INSTALL.md). The core (`character`, `compile`, `sample`) has no
+runtime dependencies and runs in Node; rendering uses Three.js in a browser; the CLI adds esbuild, Playwright and ffmpeg.
+
+## What you can build
+
+| Need | API | Docs |
+|---|---|---|
+| A new character from semantic options | `character({ ... })` | [SDK §Characters](docs/SDK.md#characters) |
+| Custom geometry, garments, accessories | `definePart`, `@usemosio/rigo/model` helpers | [SDK §Parts](docs/SDK.md#custom-parts-level-3) |
+| A completely custom renderer | `defineAdapter` | [SDK §Adapters](docs/SDK.md#custom-adapters) |
+| Non-human anatomy (no arms, rolling, appliance) | `defineAnatomy` / anatomy object, capabilities, fallbacks | [SDK §Anatomy](docs/SDK.md#anatomy-and-capabilities) |
+| Acting: walk, run, sit, carry, hand over, point, speak, react… | track tuples `[verb, start, end, opts]` | [SDK §Verbs](docs/SDK.md#verbs) |
+| New gestures and motions | `defineVerb` + `defineExtension` | [SDK §Custom verbs](docs/SDK.md#custom-verbs) |
+| Environments, props, animated set pieces | `stage`, `defineSet`, `definePropModel` | [SDK §Stage](docs/SDK.md#stage-sets-and-props) |
+| Cameras and shot lists | `framing`, `overShoulder`, `establishing`, `sequence`, `dollyIn` | [SDK §Cameras](docs/SDK.md#cameras) |
+| Inspection and release checks | `rigo still/verify`, diagnostics | [SDK §Inspect](docs/SDK.md#inspect-verify-and-diagnostics) |
+
+Agent skills (short, task-oriented): [skills/](skills/). Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Benchmarks (in this repository)
+
+| Scene | Source | What it exercises |
+|---|---|---|
+| A · Grandpa and the Newspaper | `examples/benchmarks/a-newspaper.ts` | sit/stand, two-hand prop, place, gaze, weight transfer, shot list |
+| B · Stickman Explains Inflation | `examples/benchmarks/b-inflation.ts` | enter, present, point at an animated chart, speech, reactions |
+| C · Indonesian Street-Food Vendor | `examples/benchmarks/c-street-food.ts` | two illustrated bean-head actors, handover, payment, street set |
+| D · Rice-Cooker Mascot | `examples/benchmarks/d-mascot.ts` + `d-mascot/` | custom anatomy & body part, no hands → declared fallbacks |
+
+```bash
+npm ci && npm test                      # unit + regression
+npm run test:integration                # clean install → pack → consumer → render → verify
+node src/cli/main.ts render examples/benchmarks/c-street-food.ts
+```
+
+Status, measurements and known limitations: [docs/EVIDENCE.md](docs/EVIDENCE.md) · Checkpoint: [docs/CHECKPOINT.md](docs/CHECKPOINT.md).

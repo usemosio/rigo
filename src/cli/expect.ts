@@ -1,27 +1,71 @@
 // What a correct render of a shot must look like: frame count, rate, size and per-frame expected motion
-// (pose + camera change). Verification uses it to tell intentional holds from frozen captures.
-import { auditRecord, rootAt, sample, seconds } from '../core/index.ts'
+// on screen (projected pose + camera change). Verification uses it to tell intentional holds from frozen captures.
+import { FACE_CHANNELS, rootAt, sample, seconds, worldJoints, type V3 } from '../core/index.ts'
+import { cross, dot, norm, sub } from '../core/math.ts'
 import { evaluateShot, type Shot, type CameraCtx } from '../shot.ts'
 
-export type Expectation = { frames: number; fps: number; width: number; height: number; motion: number[]; inspect: number[] }
+export type Expectation = { frames: number; fps: number; width: number; height: number; motion: number[]; motionUnit?: 'px'; inspect: number[] }
 
+type Cam = { pos: V3; look: V3; fov: number }
+/** Project a world point to pixels; undefined when behind the camera or outside the frame. */
+function projector(k: Cam, W: number, H: number) {
+  const f = norm(sub(k.look, k.pos)), r = norm(cross(f, [0, 1, 0])), u = cross(r, f)
+  const ty = Math.tan((k.fov * Math.PI) / 360), tx = ty * (W / H)
+  return (p: V3): [number, number] | undefined => {
+    const d = sub(p, k.pos), z = dot(d, f)
+    if (z < 0.05) return undefined
+    const x = dot(d, r) / (z * tx), y = dot(d, u) / (z * ty)
+    if (Math.abs(x) > 1.02 || Math.abs(y) > 1.02) return undefined
+    return [((x + 1) / 2) * W, ((1 - y) / 2) * H]
+  }
+}
+// Fixed world points: make camera moves count as motion even when the actors hold still.
+const GRID: V3[] = []
+for (const x of [-2, -1, 0, 1, 2]) for (const y of [0, 1, 2]) for (const z of [-1.5, 0, 1]) GRID.push([x, y, z])
+
+/**
+ * Expected on-screen motion per frame, in pixels at the output resolution: the largest displacement of any visible
+ * joint, prop or fixed reference point between consecutive frames, plus face-channel change scaled by the projected
+ * head size. Actors outside the frame, and sub-pixel motion (breathing while seated), do not count as motion.
+ */
 export function expectation(s: Shot, inspect?: number[]): Expectation {
   const { plans } = evaluateShot(s)
   const roles = Object.keys(plans)
   const [W, H] = s.size
-  const vec = (f: number) => {
+  const points = (f: number) => {
     const t = seconds(f, { fpsNum: s.fps, fpsDen: s.fpsDen })
-    const out: number[] = []
-    for (const r of roles) { const a = auditRecord(plans[r].rig, sample(plans[r], f).pose, f); out.push(...a.root, ...a.joints, ...a.face) }
     const ctx: CameraCtx = { t, frame: f, aspect: W / H, size: [W, H], root: role => rootAt(plans[role].root, t), plans, stage: s.stage }
-    const k = s.camera(f, ctx); out.push(...k.pos, ...k.look, k.fov)
-    return out
+    const proj = projector(s.camera(f, ctx), W, H)
+    const pts: { px: [number, number] | undefined; face?: number[]; headPx?: number }[] = []
+    for (const r of roles) {
+      const plan = plans[r], pose = sample(plan, f).pose, w = worldJoints(plan.rig, pose)
+      for (const j of plan.rig.joints) pts.push({ px: proj(w[j.id].p) })
+      for (const k of Object.keys(pose.props).sort()) pts.push({ px: proj(pose.props[k].p) })
+      const head = w.head?.p, hr = plan.rig.dims.headRadius
+      if (head) {
+        const a = proj(head), b = proj([head[0], head[1] + hr, head[2]])
+        pts.push({ px: a, face: FACE_CHANNELS.map(c => pose.face[c] ?? 0), headPx: a && b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 0 })
+      }
+    }
+    for (const g of GRID) pts.push({ px: proj(g) })
+    return pts
   }
-  const motion: number[] = []
-  let prev = vec(0)
-  motion.push(1)
-  for (let f = 1; f < s.frames; f++) { const cur = vec(f); let m = 0; for (let i = 0; i < cur.length; i++) m = Math.max(m, Math.abs(cur[i] - prev[i])); motion.push(m); prev = cur }
+  const motion: number[] = [Math.max(W, H)]
+  let prev = points(0)
+  for (let f = 1; f < s.frames; f++) {
+    const cur = points(f)
+    let m = 0
+    for (let i = 0; i < cur.length; i++) {
+      const a = prev[i]?.px, b = cur[i].px
+      if (a && b) m = Math.max(m, Math.hypot(a[0] - b[0], a[1] - b[1]))
+      else if (a || b) m = Math.max(m, 1) // entering or leaving the frame
+      const fa = prev[i]?.face, fb = cur[i].face
+      if (fa && fb && (a || b)) { let d = 0; for (let c = 0; c < fb.length; c++) d = Math.max(d, Math.abs(fb[c] - fa[c])); m = Math.max(m, d * 0.5 * (cur[i].headPx ?? 0)) }
+    }
+    motion.push(Math.round(m * 1000) / 1000)
+    prev = cur
+  }
   const n = s.frames
   const defaults = [...new Set([0, Math.floor(n * 0.15), Math.floor(n * 0.3), Math.floor(n * 0.45), Math.floor(n * 0.6), Math.floor(n * 0.75), Math.floor(n * 0.9), n - 1])]
-  return { frames: n, fps: s.fps / s.fpsDen, width: W, height: H, motion, inspect: (inspect ?? defaults).filter(f => f >= 0 && f < n).sort((a, b) => a - b) }
+  return { frames: n, fps: s.fps / s.fpsDen, width: W, height: H, motion, motionUnit: 'px', inspect: (inspect ?? defaults).filter(f => f >= 0 && f < n).sort((a, b) => a - b) }
 }

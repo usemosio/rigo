@@ -4,7 +4,7 @@ import { nasi, nasiExtension } from './d-mascot/cooker.ts'
 
 const s = (sec: number) => Math.round(sec * 24)
 const tracks = [
-  ['enter', 0, s(2.6), { to: 'mark', from: 'right' }],
+  ['enter', 0, s(2.6), { to: 'mark', from: 'offRight' }],
   ['turn', s(2.6), s(3.1), { face: '+Z' }],
   ['wave', s(3.1), s(4.4), { gaze: 'camera' }], // no hands → declared fallback lidFlap
   ['speak', s(4.4), s(6.4), { text: 'Nasi pulen, sekali tekan!' }],
@@ -17,7 +17,7 @@ const tracks = [
 export default shot({
   name: 'd-mascot', fps: 24, frames: s(11), size: [1080, 1080], seed: 54,
   cast: { lead: nasi }, extensions: [nasiExtension], adapters: ['./d-mascot/cooker.three.ts'],
-  performance: performance('lead', tracks as never, { frames: s(11), world: { mark: [0, 0, 0], badge: [-0.9, 0.9, -0.4] } }),
+  performance: performance('lead', tracks as never, { frames: s(11), world: { mark: [0, 0, 0], offRight: [1.45, 0, 0], badge: [-0.9, 0.9, -0.4] } }),
   camera: sequence([
     { from: 0, camera: establishing({ center: [0.2, 0.45, -0.2], distance: 3.2, height: 0.35 }) },
     { from: s(2.8), camera: framing({ role: 'lead', size: 'full', azimuth: 14, elevation: 8 }), blend: s(0.8) },

@@ -82,7 +82,13 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "docs/SDK.md",
+    "docs/ARCHITECTURE.md",
+    "docs/INSTALL.md",
+    "skills",
+    "examples/characters",
+    "examples/benchmarks"
   ],
   "sideEffects": false,
   "peerDependencies": {

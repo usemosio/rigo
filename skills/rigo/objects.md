@@ -1,0 +1,22 @@
+# Props and interactions
+
+```ts
+import { anchor, type PropDef } from '@usemosio/rigo'
+const bowl: PropDef = { id: 'bowl', model: 'bowl', handle: [-0.07, 0.03, 0],
+  sockets: { left: [-0.08, 0.03, 0], right: [0.08, 0.03, 0] },   // two-hand grip points (prop space)
+  rest: anchor([0.4, 0.78, -1.0]) }                               // where it sits (world, y = surface height)
+```
+
+Models: cup, newspaper, bowl, plate, glass, money, box, phone, or `definePropModel('name', (prop, three) => obj)`.
+
+| Want | Tracks |
+|---|---|
+| pick up | `['take', a, b, { prop:'bowl', hand:'right' }]` or `hands:'both'` (actor must be within reach — walk there first) |
+| hold while acting | `['carry', b, c, { prop, hands:'both', at:'tray' }]`; poses: read, chest, tray, lap, present, offer, side, or `[x,y,z]` chest-space |
+| already holding at start | `carry` with `attached: true` from frame 0 |
+| put down | `['place', c, d, { prop, hand, target:'table' }]` (world point on the surface) |
+| hand over A→B | A: `place {target:'handoff'}` ends at frame R; B: `take` spanning R (grip lands ~0.4 s before R). Give both actors the PropDef; B's rest = the handoff point |
+
+Check `PROP_IN_BODY`, `REACH_SHORT`, `CARRY_WITHOUT_TAKE`, `ALREADY_HELD` diagnostics with `rigo verify core`.
+Then look at stills at the grip frame and the release frame: the hand must touch the prop, the prop must not float.
+Multi-actor: write a `Performance` with `roles` and per-role `build` (see examples/benchmarks/c-street-food.ts).

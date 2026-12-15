@@ -97,12 +97,35 @@ fs.writeFileSync(path.join(consumer, 'src', 'builtin.ts'), `
 import { shot, cupScene, shopCamera, grandpa } from '@usemosio/rigo'
 export default shot({ name: 'consumer-grandpa', fps: 24, frames: 336, size: [270, 480], seed: 1729, cast: { lead: grandpa() }, performance: cupScene('lead'), camera: shopCamera() })
 `)
+// Level 1 + level 3 authoring through the public API: character() with a built-in part and a custom part.
+fs.writeFileSync(path.join(consumer, 'src', 'badge.three.ts'), `
+import { definePart, figureAdapterWith } from '@usemosio/rigo/figure'
+import { ellipsoid } from '@usemosio/rigo/model'
+export const badge = definePart('badge', c => {
+  const m = new c.three.Mesh(ellipsoid(c.head.rx * 0.18, c.head.rx * 0.18, 0.01), c.material({ color: String(c.params.color ?? '#e63946') }))
+  const r = c.rig.dims.torsoDepth ?? 0.15
+  m.position.set(-r * 0.4, 0.02, r * 0.95); c.anchors.chest.add(m); c.outline(m)
+})
+export default figureAdapterWith([badge])
+`)
+fs.writeFileSync(path.join(consumer, 'src', 'figure.ts'), `
+import { shot, performance, character, framing } from '@usemosio/rigo'
+const sari = character({ id: 'sari', proportions: { height: 1.55, headRatio: 0.28 }, headwear: { kind: 'hijab', color: '#2a9d8f' },
+  top: { kind: 'kebaya', pattern: 'floral' }, bottom: { kind: 'long-skirt', pattern: 'batik' }, parts: [{ kind: 'badge', attach: 'chest' }], personality: 'energetic' })
+export default shot({
+  name: 'consumer-figure', fps: 24, frames: 48, size: [360, 640], seed: 3, cast: { lead: sari },
+  performance: performance('lead', [['wave', 0, 30, { hand: 'right', gaze: 'camera' }], ['react', 24, 48, { emotion: 'joy' }]], { frames: 48 }),
+  camera: framing({ role: 'lead', size: 'full' }), stage: { kind: 'studio' }, adapters: ['./badge.three.ts'],
+})
+`)
 fs.writeFileSync(path.join(consumer, 'exports.mjs'), `
-const subs = ['@usemosio/rigo', '@usemosio/rigo/render', '@usemosio/rigo/actors/grandpa/three', '@usemosio/rigo/actors/stickman/three', '@usemosio/rigo/actors/beanVendor/three']
+import fs from 'node:fs'
+for (const f of ['docs/SDK.md', 'docs/ARCHITECTURE.md', 'docs/INSTALL.md', 'skills/rigo/SKILL.md', 'examples/benchmarks/c-street-food.ts']) if (!fs.existsSync('node_modules/@usemosio/rigo/' + f)) throw new Error('package is missing ' + f)
+const subs = ['@usemosio/rigo', '@usemosio/rigo/render', '@usemosio/rigo/figure', '@usemosio/rigo/model', '@usemosio/rigo/actors/grandpa/three', '@usemosio/rigo/actors/stickman/three', '@usemosio/rigo/actors/beanVendor/three']
 const out = {}
 for (const s of subs) { const m = await import(s); out[s] = Object.keys(m).length }
 const core = await import('@usemosio/rigo')
-for (const k of ['shot', 'compile', 'sample', 'defineVerb', 'defineExtension', 'grandpa', 'stickman', 'beanVendor', 'cupScene', 'performance']) if (typeof core[k] !== 'function') throw new Error('missing export ' + k)
+for (const k of ['shot', 'compile', 'sample', 'defineVerb', 'defineExtension', 'grandpa', 'stickman', 'beanVendor', 'cupScene', 'performance', 'character', 'framing', 'sequence', 'defineAnatomy']) if (typeof core[k] !== 'function') throw new Error('missing export ' + k)
 const r = await import('@usemosio/rigo/render')
 for (const k of ['mount', 'boot', 'defineAdapter', 'collectAdapters']) if (typeof r[k] !== 'function') throw new Error('missing render export ' + k)
 console.log(JSON.stringify(out))
@@ -116,6 +139,9 @@ if (!opt['skip-render']) {
   step('rigo still (custom actor)', npx, ['rigo', 'still', 'src/scene.ts', '--frames', '0,20,60'], consumer)
   step('rigo render (custom actor)', npx, ['rigo', 'render', 'src/scene.ts', '--chunks', '2'], consumer)
   step('rigo verify full (custom actor)', npx, ['rigo', 'verify', 'full', 'src/scene.ts', 'out/video/consumer-scene-540x960.mp4'], consumer)
+  step('rigo verify core (character() + custom part)', npx, ['rigo', 'verify', 'core', 'src/figure.ts'], consumer)
+  step('rigo render (character() + custom part)', npx, ['rigo', 'render', 'src/figure.ts', '--chunks', '2'], consumer)
+  step('rigo verify full (character() + custom part)', npx, ['rigo', 'verify', 'full', 'src/figure.ts', 'out/video/consumer-figure-360x640.mp4'], consumer)
   step('rigo render (built-in grandpa, cup scene)', npx, ['rigo', 'render', 'src/builtin.ts', '--chunks', '3'], consumer)
   step('rigo verify full (built-in)', npx, ['rigo', 'verify', 'full', 'src/builtin.ts', 'out/video/consumer-grandpa-270x480.mp4'], consumer)
   step('rigo verify full fails on a missing MP4', npx, ['rigo', 'verify', 'full', 'src/scene.ts', 'out/video/nope.mp4'], consumer, true)

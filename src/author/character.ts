@@ -33,7 +33,13 @@ export type CharacterSpec = {
   readonly bottom?: Garment & { readonly kind?: 'pants' | 'shorts' | 'sarong' | 'skirt' | 'long-skirt' | 'robot' }
   readonly shoes?: Color
   readonly hands?: 'cartoon' | 'mitten' | 'claw' | 'none'
-  readonly headwear?: { readonly kind: 'hijab' | 'cap' | 'beret' | 'kopiah' | 'helmet' | 'bandana' | (string & {}); readonly color?: Color; readonly pattern?: Pattern | Pattern['kind']; readonly colors?: readonly Color[]; readonly side?: 'left' | 'right' }
+  readonly headwear?: {
+    readonly kind: 'hijab' | 'cap' | 'beret' | 'kopiah' | 'helmet' | 'bandana' | (string & {}); readonly color?: Color; readonly pattern?: Pattern | Pattern['kind']; readonly colors?: readonly Color[]
+    /** beret: which side it tilts to. */
+    readonly side?: 'left' | 'right'
+    /** hijab: 'short' (default: a collar to the shoulders; arms stay visible), 'cape' (covers shoulders and chest), 'none'. */
+    readonly drape?: 'cape' | 'short' | 'none'
+  }
   readonly accessories?: readonly (PartSpec | { readonly kind: 'glasses'; readonly shape?: 'round' | 'square'; readonly color?: Color } | { readonly kind: 'apron'; readonly color?: Color })[]
   /** Extra parts (built-in or custom kinds). */
   readonly parts?: readonly PartSpec[]
@@ -117,10 +123,12 @@ export function character(spec: CharacterSpec): Recipe {
     ears: spec.face?.ears ?? spec.headwear?.kind !== 'hijab',
   }
   const parts: PartSpec[] = []
-  if (spec.hair && spec.hair.style !== 'none') parts.push({ kind: 'hair', attach: 'head', params: { style: spec.hair.style, color: spec.hair.color ?? '#2b1d16' } })
+  // A hijab covers the hair completely; a bun under it becomes a covered bump (hijab param `bun`).
+  const underHijab = spec.headwear?.kind === 'hijab'
+  if (spec.hair && spec.hair.style !== 'none' && !underHijab) parts.push({ kind: 'hair', attach: 'head', params: { style: spec.hair.style, color: spec.hair.color ?? '#2b1d16' } })
   if (spec.facialHair?.moustache) parts.push({ kind: 'moustache', attach: 'face', params: { color: spec.facialHair.moustache } })
   if (spec.facialHair?.beard) parts.push({ kind: 'beard', attach: 'head', params: { color: spec.facialHair.beard } })
-  if (spec.headwear) parts.push({ kind: spec.headwear.kind, attach: spec.headwear.kind === 'hijab' ? 'head' : 'head.top', params: { color: spec.headwear.color, pattern: pat(spec.headwear.pattern, spec.headwear.colors), side: spec.headwear.side } })
+  if (spec.headwear) parts.push({ kind: spec.headwear.kind, attach: spec.headwear.kind === 'hijab' ? 'head' : 'head.top', params: { color: spec.headwear.color, pattern: pat(spec.headwear.pattern, spec.headwear.colors), side: spec.headwear.side, drape: spec.headwear.drape, bun: underHijab && spec.hair?.style === 'bun' ? true : undefined } })
   for (const a of spec.accessories ?? []) parts.push({ attach: a.kind === 'apron' ? 'spine' : a.kind === 'glasses' ? 'face' : 'chest', ...a, params: { ...('params' in a ? a.params : {}), ...Object.fromEntries(Object.entries(a).filter(([k]) => k !== 'kind' && k !== 'attach' && k !== 'params')) } } as PartSpec)
   for (const p of spec.parts ?? []) parts.push(p)
   const bottomKind = spec.bottom?.kind ?? (anatomy.id === 'roller' ? 'none' : 'pants')

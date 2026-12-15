@@ -7,15 +7,20 @@ const bowl: PropDef = { id: 'bowl', model: 'bowl', handle: [-0.07, 0.03, 0],
   rest: anchor([0.4, 0.78, -1.0]) }                               // where it sits (world, y = surface height)
 ```
 
-Models: cup, newspaper, bowl, plate, glass, money, box, phone, or `definePropModel('name', (prop, three) => obj)`.
+Models: cup, newspaper, bowl, plate, glass (Ø0.07 × 0.12), money, box, phone, or `definePropModel(...)` — sizes in
+docs/SDK.md §5. Prop space: origin at the bottom centre, axes = world axes at rest. The left hand (+X) grips a handle
+at +X, the right hand at −X (e.g. glass: left `[0.035, 0.05, 0]`, right `[-0.035, 0.05, 0]`).
 
 | Want | Tracks |
 |---|---|
 | pick up | `['take', a, b, { prop:'bowl', hand:'right' }]` or `hands:'both'` (actor must be within reach — walk there first) |
-| hold while acting | `['carry', b, c, { prop, hands:'both', at:'tray' }]`; poses: read, chest, tray, lap, present, offer, side, or `[x,y,z]` chest-space |
+| hold while acting | `['carry', b, c, { prop, hands:'both', at:'tray' }]`; poses: read (in front of face), chest, tray (level, two hands), lap (seated), present (raised to the viewer), offer (arm extended forward — handing), side (by the hip), or `[x,y,z]` chest space: meters from the chest joint, +X actor's left, +Y up, +Z forward |
 | already holding at start | `carry` with `attached: true` from frame 0 |
 | put down | `['place', c, d, { prop, hand, target:'table' }]` (world point on the surface) |
 | hand over A→B | A: `place {target:'handoff'}` ends at frame R; B: `take` spanning R (grip lands ~0.4 s before R). Give both actors the PropDef; B's rest = the handoff point |
+
+`take` moves the hand in a straight line from the hanging arm to the handle (no path planning): a table top between
+them is crossed — put the prop above hand height or stand beside the table, and check the grip frames.
 
 Check `PROP_IN_BODY`, `REACH_SHORT`, `CARRY_WITHOUT_TAKE`, `ALREADY_HELD` diagnostics with `rigo verify core`.
 Then look at stills at the grip frame and the release frame: the hand must touch the prop, the prop must not float.

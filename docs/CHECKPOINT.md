@@ -45,10 +45,9 @@ M9 (agent experience). M5–M8 done locally. Order: M5 → M6 → M7 → M8 → 
 | M6 | COMPLETE (local) | `character()` + `@usemosio/rigo/model` + `definePart`/`figureAdapterWith`/`defineAnatomy`; 3 unseen characters (nenek, pakBudi, bolt) 13 lines each, no core branches; docs/M6-AUTHORING.md; test/character.test.ts |
 | M7 | COMPLETE (local) | sit/stand, take/carry/place (two-hand, handover), run, enter/exit, turnTo, nod/shake/glance/lean/listen/speak/shrug/present/pointAt/think/pose, personality, masks/priorities, saccades, PROP_IN_BODY; test/acting.test.ts (9) |
 | M8 | COMPLETE (local) | 4 benchmarks, 6 MP4s all `verify full` PASS, contact sheets + stills in docs/benchmarks, numbers + limitations in docs/M8-BENCHMARKS.md; verifier now pixel-space |
-| M9 | IN PROGRESS | CLI (`rigo preview/still/render/verify/doctor`), README, docs/SDK.md, docs/ARCHITECTURE.md, skills/rigo (7 files); freeze commit dd9ee35; independent authoring self-test running |
+| M9 | COMPLETE (local; AX = self-test) | CLI `rigo preview/still/render/verify/doctor`; README, docs/SDK.md, docs/ARCHITECTURE.md, skills/rigo (7 files); freeze dd9ee35 → fresh-agent authoring test: success, first valid MP4 6.9 min, 14 errors, 11 doc gaps → docs fixed + hijab drape/hair fix; docs/ax/, EVIDENCE.md |
 
 ## Exact next steps
-1. Collect the authoring self-test result (fresh agent, packed package from dd9ee35, brief in the scratchpad `ax/BRIEF.md`),
-   record it in docs/EVIDENCE.md (AX section), fix doc gaps it found, re-run tests/integration.
-2. Update docs/EVIDENCE.md header for M5–M9, final report (Indonesian) with status per milestone.
-3. Do NOT push/publish without explicit authorization.
+1. Waiting for the user: authorization to push `dev/m5-m9` (and later to publish). Nothing has been pushed.
+2. Open items: path planning for `take`, elbow crease artifacts, sky/time-of-day for sets, back-of-head art for
+   bean cards, SVG/2D backend, audio + lip sync, run CI on GitHub, repeat AX test with a second fresh agent on the updated docs.

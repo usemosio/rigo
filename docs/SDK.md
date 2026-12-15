@@ -79,7 +79,7 @@ Pure data (JSON-serializable). Every field is optional except `id`.
 | `anatomy` | `'humanoid'` (default), `'roller'`, or an `Anatomy` object (§2.3) |
 | `proportions` | `height` (m, default 1.6), `headRatio` (0.13 realistic … 0.5 chibi), `build`, `belly`, `shoulders` (0–1), `legRatio`, `armRatio`, `headWidth`, `headShape: 'sphere'\|'box'\|'bean'\|'none'`, `torsoShape: 'pear'\|'barrel'\|'column'\|'box'\|'bean'\|'none'` |
 | `skin` | color |
-| `face` | `eyes {style: 'cartoon'\|'dot'\|'sleepy'\|'none', size, spacing, height, iris, lashes}`, `brows {style: 'thick'\|'thin'\|'none', color}`, `nose {style: 'button'\|'long'\|'none'}`, `mouth {style: 'cartoon'\|'line'\|'none', lip}`, `cheeks {blush, color}`, `ears` |
+| `face` | `eyes {style: 'cartoon'\|'dot'\|'sleepy'\|'none', size, spacing, height, iris, lashes}`, `brows {style: 'thick'\|'thin'\|'none', color}`, `nose {style: 'button'\|'long'\|'none'}`, `mouth {style: 'cartoon'\|'line'\|'none', lip}`, `cheeks {blush: boolean, color}`, `ears: boolean` |
 | `hair` | `{ style: 'none'\|'short'\|'bun'\|'bob'\|'spiky'\|'long', color }` |
 | `facialHair` | `{ moustache?: color, beard?: color }` |
 | `top` | `{ kind: 'shirt'\|'tunic'\|'kebaya'\|'tshirt'\|'coat'\|'shell', color, pattern, colors, sleeves: 'long'\|'short'\|'none' }` |
@@ -87,7 +87,7 @@ Pure data (JSON-serializable). Every field is optional except `id`.
 | `pattern` | `'plaid'\|'check'\|'stripes'\|'dots'\|'batik'\|'floral'\|'knit'` (with `colors: [...]`) |
 | `shoes` | color |
 | `hands` | `'cartoon'\|'mitten'\|'claw'\|'none'` (`none` removes grip capabilities) |
-| `headwear` | `{ kind: 'hijab'\|'cap'\|'beret'\|'kopiah'\|'helmet'\|'bandana'\|<custom part>, color, pattern, colors, side }` |
+| `headwear` | `{ kind, color, pattern, colors, side?, drape? }`. Kinds and their look: `hijab` (head shell with a face opening; hides ears and all hair; `drape: 'short'` default collar to the shoulders, `'cape'` over shoulders and chest, `'none'`; a `hair.style: 'bun'` becomes a covered bump), `kopiah` (black cap/peci), `cap` (baseball cap with brim), `beret` (tilts to `side`), `helmet`, `bandana` (thin band around the forehead, **not** a headscarf), or a custom part name |
 | `accessories` | `{ kind: 'glasses', shape: 'round'\|'square' }`, `{ kind: 'apron', color }`, or any part spec |
 | `parts` | extra `{ kind, attach?, params? }` parts — built-in (`antenna`, `screen`, `wheel`, `scarf`, …) or custom (§3) |
 | `personality` | preset name or `{ energy, tension, confidence, age, expressiveness }` (0–1 each) |
@@ -140,7 +140,11 @@ export default figureAdapterWith([pin])
 ```
 
 `PartContext`: `three`, `figure`, `rig` (`rig.dims` = proportions in meters; a few fields such as `torsoDepth` are
-optional in the type, so write `c.rig.dims.torsoDepth ?? 0.15` under `strict`), `params`, `head {rx, ry, rz, shape}`,
+optional in the type, so write `c.rig.dims.torsoDepth ?? 0.15` under `strict`). The visible torso is
+`c.figure.torso.radius` (meters, half-width) by `radius * c.figure.torso.depth` (half-depth front/back; `depth` is a
+ratio). Anchor frames: +Y up, +Z forward, +X the character's left; `chest` sits at the bottom of the chest segment
+(top of the spine, about mid-torso), `neck` at the base of the neck, `head` at the head centre, `pelvis` at the hips.
+Other fields: `params`, `head {rx, ry, rz, shape}`,
 `surf(u, v, d)` / `surfQuat(u, v)` (points on the face surface, u,v ∈ [−1, 1]), `material(spec | color)`,
 `outline(mesh)`, `anchors` (`root, pelvis, spine, chest, neck, head, head.top, face, wrist.L/R, hand.L/R, ankle.L/R`).
 Return `{ update?, hidesFace?, hidesEars?, hidesHairTop? }`. `update(pose, ctx)` gets the sampled pose: `pose.face`
@@ -154,7 +158,8 @@ Model helpers (`@usemosio/rigo/model`): `ellipsoid`, `roundedBox`, `lathe(profil
 
 For a renderer that is not the generic figure (sprites, a hand-made rig, SVG-like cards), implement `ActorAdapter`
 and export `defineAdapter(recipeId, (recipe, rig, three) => adapter)`; set the recipe's `id` (or `character({ renderer })`)
-to the same `recipeId`. See `src/actors/stickman/three.ts` for a compact example. An adapter receives the pose each
+to the same `recipeId`. The `ActorAdapter` interface is in `dist/src/render/adapter.d.ts`; the built-in illustrated
+actors (`@usemosio/rigo/actors/stickman/three`) are adapters of this kind. An adapter receives the pose each
 frame and must not change motion.
 
 ---
@@ -170,8 +175,8 @@ Common options on every track: `in`/`out` (envelope seconds), `priority`, `mask`
 | `enter` / `exit` | `to`, `from: 'left'\|'right'` / `to: 'left'\|'right'\|<target>` | walk in from / out of frame |
 | `turn` / `turnTo` | `face: '+Z'\|'-Z'\|'+X'\|'-X'\|<target>` / `target` | in-place stepping turn |
 | `sit` / `stand` | `seat: <target on the seat surface>`, `facing?` / — | anticipation lean, hands on thighs |
-| `take` | `prop`, `hand` or `hands: 'both'` | reach, grip, lift from its rest/current place |
-| `carry` | `prop`, `hand`/`hands`, `at: 'read'\|'chest'\|'tray'\|'lap'\|'present'\|'offer'\|'side'\|[x,y,z]`, `attached?`, `facing?`, `tilt?`, `yaw?` | `attached: true` = already in hand at track start |
+| `take` | `prop`, `hand` or `hands: 'both'` | reach, grip, lift from its rest/current place. The hand travels in a straight line from the hanging pose to the handle (no path planning): keep furniture tops out of that line (prop at or above hand height, or walk closer). The grip closes 60% into the track; the prop follows the hand after that |
+| `carry` | `prop`, `hand`/`hands`, `at`, `attached?`, `facing?: 'upright'\|'actor'\|'away'`, `tilt?`, `yaw?` | `attached: true` = already in hand at track start. Presets: `read` (two hands in front of the face, tilted toward the actor), `chest` (in front of the chest), `tray` (level, lower chest, two hands), `lap` (on the thighs while seated), `present` (raised forward-sideways at shoulder height, shown to the viewer), `offer` (arm extended forward at upper-chest height — the handing gesture), `side` (hanging by the hip). Or `[x, y, z]` in **chest space**: meters from the chest joint, +X the actor's left, +Y up, +Z forward (shoulders are at about y ≈ +0.1…0.2; full reach ≈ arm length) |
 | `place` | `prop`, `hand`/`hands`, `target` | lowers, releases; the prop stays there |
 | `reach` / `grip` / `lift` / `lower` / `release` | `target`/`prop`, `hand`, `delta` | low-level contact verbs (cup scene) |
 | `lookAt` / `glanceAt` | `target` | head+eyes; glance returns |
@@ -223,9 +228,9 @@ stage: { kind: 'set', set: 'livingRoom', params: { wall: '#e8d8c0' },
 | Piece | Params |
 |---|---|
 | `livingRoom` | `wall` |
-| `streetBackdrop` | `signs`, `tarpX` |
-| `armchair` | `color`, `seatHeight` |
-| `sideTable` | `color`, `height` |
+| `streetBackdrop` | `signs: string[]` (shop-sign texts, repeated left → right over the shophouses), `tarpX` (canopy centre) |
+| `armchair` | `color`, `seatHeight` (0.42; seat 0.70 wide × 0.62 deep, centred on `at`) |
+| `sideTable` | `color`, `height` (0.5; round top radius 0.24) |
 | `window` | `width`, `height`, `sill`, `sky`, `curtain`, `birdAt` (seconds) |
 | `lamp`, `plant` | `height` / — |
 | `rug` | `color`, `width`, `depth` |
@@ -233,12 +238,27 @@ stage: { kind: 'set', set: 'livingRoom', params: { wall: '#e8d8c0' },
 | `chart` | `values`, `labels`, `title`, `colors`, `width`, `height`, `at: [t0, t1]` (bars grow) |
 | `priceTag` | `prices: [...]`, `label`, `at: [t0, t1]` (price steps) |
 | `cart` | `color`, `counterHeight`, `name` |
-| `stool` | `color` |
+| `stool` | `color` (seat height 0.44, radius 0.17) |
 
 Scenery is visual only: put seat/table heights into your `world` points yourself (e.g. `seat: [0, 0.44, -0.4]`).
 
 `PropDef`: `{ id, model?, handle: [x,y,z], sockets?: { left, right }, rest: anchor([x, y, z]) }`.
-Built-in models: `cup, newspaper, bowl, plate, glass, money, box, phone`. Two-hand carries use `sockets.left/right`.
+Built-in models (prop space: origin at the bottom centre, +Y up; sizes in meters):
+
+| Model | Size | Typical `handle` |
+|---|---|---|
+| `cup` | Ø 0.094, h 0.10, handle on −X | `[-0.062, 0.05, 0]` (right hand) |
+| `glass` | Ø 0.07 (top), h 0.12 | `[±0.035, 0.05, 0]` |
+| `bowl` | Ø 0.17, h 0.06 | sockets `left [-0.08, 0.03, 0]`, `right [0.08, 0.03, 0]` |
+| `plate` | Ø 0.22, h 0.02 | `[±0.1, 0.01, 0]` |
+| `money` | 0.15 × 0.075 note | `[-0.06, 0, 0]` |
+| `box` | 0.16 × 0.10 × 0.12 | `[±0.08, 0.05, 0]` |
+| `phone` | 0.07 × 0.14 × 0.01 | `[0, -0.04, 0]` |
+| `newspaper` | width from `sockets.left/right` (+0.06), height 0.72 × width | sockets at the two edges |
+
+`handle` is the point the hand closes on, in prop space. Prop axes match world axes at rest, so for an actor facing
++Z the left hand (+X side) grips a handle at **+X** and the right hand one at **−X**. Two-hand carries use
+`sockets.left/right` (the actor's left/right).
 
 Custom scenery/props (render module listed in `shot({ adapters })`):
 
@@ -259,17 +279,28 @@ export const durian = definePropModel('durian', (prop, three) => new three.Mesh(
 | `establishing({ center, distance, height?, azimuth?, fov? })` | static wide |
 | `sequence([{ from, camera, blend? }])` | shot list: cut (no blend) or blend over N frames |
 | `dollyIn(camera, { from, to, amount })` | push in |
-| `fixedCamera`, `orbitCamera`, `keyedCamera`, `shopCamera` | utilities |
+| `fixedCamera`, `orbitCamera({ role, azimuth, elevation?, distance? })`, `keyedCamera`, `shopCamera` | utilities (orbit inside `sequence` makes a turnaround) |
 
-Azimuth/elevation are degrees relative to the actor's facing. Portrait (`[1080, 1920]`) and landscape use the same
-camera code; render both with `--size`.
+**Angles are world-space degrees** for every helper: azimuth 0 looks from +Z (the front of an actor at yaw 0),
+positive azimuth moves the camera toward **+X** (that actor's left), 90 = from +X, 180 = from behind. Elevation is
+degrees above the subject (default 6). If the actor has turned, add its yaw yourself. `framing` defaults to
+azimuth −10 and, when another actor blocks the view, rotates in ±15° steps up to ±90° until the view is clear —
+pass `avoid: false` to keep your exact angle, or `avoid: ['role']` to consider only some actors. Scenery is never
+considered: check stills for poles or furniture in front of faces.
+
+Shot sizes (`framing`): `wide` = 3.2 × body height; `full` = whole body (1.22 × height); `medium` = from the waist
+(chest joint minus chest length) to the top of the head × 1.3; `closeup` = 1.55 × head diameter around the head
+centre; `extremeCloseup` = 1.05 ×. They are measured from the actual body, so a big-headed character's `medium` is
+chest-up. For "knees-up" or custom framing use `heightFraction` or `establishing` with an explicit distance.
+
+Portrait (`[1080, 1920]`) and landscape use the same camera code; render both with `--size`.
 
 ---
 
 ## 7. Inspect, verify and diagnostics
 
 ```bash
-npx rigo still shot.ts --frames 0,48,96        # exact frames (PNG) — look at them
+npx rigo still shot.ts --frames 0,48,96        # out/stills/<name>-<W>x<H>-f000.png … — look at them
 npx rigo render shot.ts --size 1920x1080       # MP4 + expect.json + frames.json (per-frame diagnostics/timing)
 npx rigo verify core shot.ts                   # compile errors, determinism, finite values (no browser)
 npx rigo verify full shot.ts out/video/<name>-<W>x<H>.mp4   # release gate: exits non-zero on any failure

@@ -21,7 +21,10 @@ export default figureAdapterWith([caping])
 
 - Size everything from `c.head.{rx,ry,rz}` and `c.rig.dims` (proportions) so the part follows any body size.
 - Anchors: root, pelvis, spine, chest, neck, head, head.top, face, wrist.L/R, hand.L/R, ankle.L/R. Anchor frames:
-  +Z forward, +Y up; the head anchor is at the head centre.
+  +Z forward, +Y up, +X the character's left; `head` is at the head centre, `chest` at mid-torso (top of the spine).
+- Torso surface: half-width `c.figure.torso.radius` (m), half-depth `radius * c.figure.torso.depth` (`depth` is a
+  ratio). Put back-mounted things at `-(radius * depth) * 1.1` in z from the chest anchor.
+- `scale` on a mesh also scales its children's positions; size geometry instead of scaling groups you position.
 - `c.surf(u, v, d)` gives points on the face surface (u,v ∈ [−1,1]) for stickers, masks, freckles.
 - Animate only in `update(pose, ctx)` from `ctx.t` and `pose.face[...]` channels.
 - Only one module may define the figure adapter for a shot: put all your parts into one `figureAdapterWith([...])`.

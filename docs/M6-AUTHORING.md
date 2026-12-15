@@ -8,7 +8,7 @@
 | 3 | `definePart(name, build)` + `figureAdapterWith([...])`; `defineAdapter`; `defineVerb`/`defineExtension`; `defineAnatomy`; custom face channels pass through the evaluator | `@usemosio/rigo/figure`, `/render`, root |
 
 Generic renderer: `rigo.figure@1` (`src/figure/three.ts`) builds head/face/torso/limbs/garments from the figure spec and the rig
-measurements. Built-in parts: hair (short, bob, long, bun, spiky), hijab (face opening + cape drape), glasses (round,
+measurements. Built-in parts: hair (short, bob, long, bun, spiky), hijab (face opening; drape short/cape/none; covers hair), glasses (round,
 square), moustache, beard, apron, kopiah, cap, beret (one-sided), helmet, bandana, antenna, screen face, wheel, scarf.
 Anatomy families: `humanoid` (biped) and `roller` (no legs; `walkTo` glides; wheels read `pose.travel`).
 

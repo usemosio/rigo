@@ -1,0 +1,97 @@
+// Build a self-contained page for a shot file: out/pages/<name>/index.html + app.js (offline, no network at runtime).
+// The shot is also loaded in Node (bundled with esbuild) to read its cast, size and adapter modules.
+import path from 'node:path'
+import fs from 'node:fs'
+import crypto from 'node:crypto'
+import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
+import type * as Esbuild from 'esbuild'
+import { CATALOG, byName } from '../actors/catalog.ts'
+import { EXT, SRC_DIR, outDir, rigoModule } from './paths.ts'
+import type { Shot } from '../shot.ts'
+import { makeVariant } from './variant.ts'
+
+export type BuildOptions = {
+  shot: string; cast?: string; size?: string; camera?: string; disable?: string; out?: string
+  stage?: string; style?: string; minify?: string
+}
+export type BuiltPage = { dir: string; html: string; name: string; size: [number, number]; frames: number; fps: number; castIds: string[]; shot: Shot; shotModule: string }
+export { makeVariant }
+
+function loadEsbuild(): typeof Esbuild {
+  for (const b of [path.join(process.cwd(), 'package.json'), import.meta.url]) { try { return createRequire(b)('esbuild') } catch { /* next */ } }
+  throw new Error('Building pages needs esbuild. Install it in your project:\n  npm install --save-dev esbuild')
+}
+const actorAdapter = (name: string) => path.join(SRC_DIR, 'actors', name, `three${EXT}`)
+
+/** Load a shot file in Node: bundle it (bare imports stay external), import it, return the default export. */
+export async function loadShot(shotFile: string): Promise<{ shot: Shot; module: string }> {
+  const esbuild = loadEsbuild()
+  const abs = path.resolve(shotFile)
+  if (!fs.existsSync(abs)) throw new Error(`Shot file not found: ${abs}`)
+  const cache = outDir('.cache'); fs.mkdirSync(cache, { recursive: true })
+  const outfile = path.join(cache, `shot-${crypto.createHash('sha1').update(abs).digest('hex').slice(0, 10)}.mjs`)
+  await esbuild.build({ entryPoints: [abs], bundle: true, platform: 'node', format: 'esm', target: 'node18', outfile, packages: 'external', logLevel: 'silent', loader: { '.json': 'json' } })
+  const mod = await import(pathToFileURL(outfile).href + `?t=${Date.now()}`)
+  const shot = mod.default as Shot
+  if (!shot || typeof shot !== 'object' || !shot.cast) throw new Error(`${shotFile} must "export default shot({...})"`)
+  return { shot, module: abs }
+}
+
+export async function build(o: BuildOptions): Promise<BuiltPage> {
+  const esbuild = loadEsbuild()
+  const shotPath = path.resolve(o.shot)
+  const { shot: base } = await loadShot(shotPath)
+  const overrides: Record<string, string> = {}
+  for (const kv of (o.cast ?? '').split(',').filter(Boolean)) {
+    const [role, name] = kv.split('=')
+    if (!byName(name)) throw new Error(`Unknown built-in actor "${name}". Known: ${Object.values(CATALOG).map(c => c.name).join(', ')}`)
+    overrides[role] = name
+  }
+  const castIds = Object.entries(base.cast).map(([role, r]) => (overrides[role] ? byName(overrides[role])![0] : r.id))
+  const size: [number, number] = o.size ? (o.size.split('x').map(Number) as [number, number]) : [base.size[0], base.size[1]]
+  const name = o.out ? path.basename(o.out) : `${base.name ?? path.basename(shotPath).replace(/\.[^.]+$/, '')}${o.cast ? '-' + Object.values(overrides).join('-') : ''}${o.stage ? '-' + o.stage : ''}${o.style ? '-styled' : ''}${o.disable ? '-no-' + o.disable : ''}-${size[0]}x${size[1]}`
+  const dir = path.resolve(o.out ?? outDir('pages', name))
+  fs.mkdirSync(dir, { recursive: true })
+  const q = (p: string) => JSON.stringify(p)
+  // Adapters are imported as module namespaces and handed to boot() explicitly: nothing relies on module
+  // side effects, so tree shaking cannot drop an adapter that the cast needs.
+  const adapterModules = [
+    ...new Set(castIds.map(id => CATALOG[id]?.name).filter((x): x is string => !!x).map(actorAdapter)),
+    ...(base.adapters ?? []).map(p => path.resolve(path.dirname(shotPath), p)),
+    ...(base.modules ?? []).map(p => path.resolve(p)),
+  ]
+  const variant = { cast: overrides, size, camera: o.camera, stage: o.stage, style: o.style ? JSON.parse(o.style) : undefined }
+  const entry = [
+    `import base from ${q(shotPath)}`,
+    `import { makeVariant } from ${q(rigoModule('cli/variant'))}`,
+    `import { boot, collectAdapters } from ${q(rigoModule('render/index'))}`,
+    ...adapterModules.map((p, i) => `import * as __A${i} from ${q(p)}`),
+    `boot(makeVariant(base, ${JSON.stringify(variant)}), { adapters: collectAdapters([${adapterModules.map((_, i) => `__A${i}`).join(', ')}]) })`,
+  ].join('\n')
+  const disabled = (o.disable ?? '').split(',').filter(Boolean)
+  const plugin: Esbuild.Plugin = {
+    name: 'rigo-disable-actors',
+    setup(b) {
+      for (const n of disabled) {
+        if (!byName(n)) throw new Error(`--disable: unknown actor ${n}`)
+        const dirAbs = path.join(SRC_DIR, 'actors', n)
+        const esc = dirAbs.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+        b.onLoad({ filter: new RegExp(`${esc}[\\\\/].*\\.(ts|js)$`) }, () => ({ contents: `throw new Error(${q(`actor ${n} disabled for this build`)})`, loader: 'js' }))
+      }
+    },
+  }
+  const result = await esbuild.build({
+    stdin: { contents: entry, resolveDir: path.dirname(shotPath), sourcefile: 'rigo-entry.ts', loader: 'ts' },
+    bundle: true, format: 'iife', target: 'es2022', outfile: path.join(dir, 'app.js'), write: true,
+    minify: o.minify === 'true', treeShaking: true, sourcemap: false, logLevel: 'silent', plugins: [plugin], metafile: true,
+    loader: { '.json': 'json' },
+  })
+  fs.writeFileSync(path.join(dir, 'inputs.json'), JSON.stringify(Object.keys(result.metafile!.inputs), null, 1))
+  const html = `<!doctype html><html><head><meta charset=utf-8><title>${name}</title>
+<style>html,body{margin:0;background:#2a2320;height:100%}canvas{display:block;margin:0 auto;max-width:100vw;max-height:100vh;object-fit:contain;width:auto;height:100vh}</style></head>
+<body><canvas id=c width=${size[0]} height=${size[1]}></canvas><script src="./app.js"></script></body></html>`
+  fs.writeFileSync(path.join(dir, 'index.html'), html)
+  const shot = makeVariant(base, variant)
+  return { dir, html: path.join(dir, 'index.html'), name, size, frames: shot.frames, fps: shot.fps / (shot.fpsDen ?? 1), castIds, shot, shotModule: shotPath }
+}

@@ -2,7 +2,7 @@
 // so the same wave reads correctly on a short-armed grandpa and a long-limbed stickman.
 import { type Q, type V3, PI, TAU, add, back, clamp, cross, norm, qFromBasis, ramp, reject, scale, settle, sub, smoother, len } from './math.ts'
 import { EXPRESSIONS, resolveExpression } from './face.ts'
-import { type ArmGoal, type GestureCtx, registerVerb } from './registry.ts'
+import type { ArmGoal, GestureCtx, VerbDef } from './registry.ts'
 import type { Side } from './types.ts'
 import { sideSign, sideWord } from './rig.ts'
 
@@ -15,6 +15,10 @@ export function handQuat(fingers: V3, palm: V3, side: Side): Q {
   const xn = norm(x)
   return qFromBasis(xn, y, cross(xn, y))
 }
+
+/** Built-in verbs, exported by value (no registration side effects; safe under tree shaking). */
+export const BUILTIN_VERBS: VerbDef[] = []
+const registerVerb = (d: VerbDef) => { BUILTIN_VERBS.push(d) }
 
 const armReq = (o: Readonly<Record<string, unknown>>) => [`arm.${o.hand === 'left' ? 'left' : 'right'}`]
 const at = (c: GestureCtx, side: Side, v: V3): V3 => add(c.shoulder[side] ?? [0, 0, 0], scale(v, c.reach))
@@ -158,7 +162,7 @@ for (const verb of ['walkTo', 'march', 'turn', 'lookAt', 'reach', 'grip', 'lift'
     id: `mosio.${verb}@1`, verb, core: true,
     requires: o => verb === 'grip' ? [`grip.${o.hand === 'left' ? 'left' : 'right'}`]
       : verb === 'reach' || verb === 'release' ? [`arm.${o.hand === 'left' ? 'left' : 'right'}`]
-      : verb === 'walkTo' || verb === 'march' || verb === 'turn' ? ['locomotion.biped'] : verb === 'lookAt' ? ['gaze'] : [],
+      : verb === 'march' ? ['locomotion.biped'] : verb === 'lookAt' ? ['gaze'] : [],
   })
 }
 

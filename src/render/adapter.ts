@@ -22,11 +22,29 @@ export interface ActorAdapter {
 }
 export type AdapterFactory = (recipe: Recipe, rig: Rig, three: typeof THREE) => ActorAdapter
 
-const factories = new Map<string, AdapterFactory>()
-export function registerAdapter(recipeId: string, f: AdapterFactory): void { factories.set(recipeId, f) }
-export function createAdapter(recipe: Recipe, rig: Rig, three: typeof THREE): ActorAdapter {
-  const f = factories.get(recipe.id)
-  if (!f) throw new Error(`No adapter registered for "${recipe.id}". Import its adapter module (e.g. src/actors/<name>/three.ts).`)
+/** An adapter passed by value. Recipes name it by `recipeId`; the renderer receives a list of these. */
+export type AdapterDef = { readonly kind: 'rigo.adapter'; readonly recipeId: string; readonly id: string; readonly create: AdapterFactory }
+export const defineAdapter = (recipeId: string, create: AdapterFactory, id = `${recipeId}#adapter`): AdapterDef => ({ kind: 'rigo.adapter', recipeId, id, create })
+export const isAdapterDef = (x: unknown): x is AdapterDef => !!x && typeof x === 'object' && (x as AdapterDef).kind === 'rigo.adapter'
+
+/** Collect adapter definitions from values, arrays or module namespaces (`import * as m`). */
+export function collectAdapters(items: readonly unknown[]): AdapterDef[] {
+  const out: AdapterDef[] = []
+  const visit = (x: unknown, depth: number) => {
+    if (isAdapterDef(x)) { out.push(x); return }
+    if (depth > 1 || !x || typeof x !== 'object') return
+    for (const v of Array.isArray(x) ? x : Object.values(x as object)) visit(v, depth + 1)
+  }
+  for (const i of items) visit(i, 0)
+  return out
+}
+
+const globalFactories = new Map<string, AdapterFactory>()
+/** Convenience global registration (kept for compatibility). Prefer passing `adapters` to mount()/boot(). */
+export function registerAdapter(recipeId: string, f: AdapterFactory): void { globalFactories.set(recipeId, f) }
+export function createAdapter(recipe: Recipe, rig: Rig, three: typeof THREE, adapters: readonly AdapterDef[] = []): ActorAdapter {
+  const f = adapters.find(a => a.recipeId === recipe.id)?.create ?? globalFactories.get(recipe.id)
+  if (!f) throw new Error(`No adapter for "${recipe.id}" (actor "${recipe.actor}"). Pass it to mount()/boot() via { adapters: [...] } — e.g. import { ${recipe.actor}Adapter } from '@usemosio/rigo/actors/${recipe.actor}/three'. Provided: ${adapters.map(a => a.recipeId).join(', ') || 'none'}.`)
   return f(recipe, rig, three)
 }
-export const registeredAdapters = () => [...factories.keys()]
+export const registeredAdapters = () => [...globalFactories.keys()]

@@ -8,7 +8,7 @@
     "rewriteRelativeImportExtensions": true,
     "rootDir": ".",
     "outDir": "dist",
-    "types": []
+    "types": ["node"]
   },
   "include": ["src", "fixtures/fixtures.json"]
 }

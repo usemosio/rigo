@@ -9,6 +9,7 @@ import { hash32, seconds } from './score.ts'
 import type { Diagnostic, PropDef, Recipe, Rig, Score, Side, Track, WorldTargets } from './types.ts'
 import { handQuat } from './gestures.ts'
 import { sampleAt } from './sample.ts'
+import { NEUTRAL_PERSONALITY, type Personality } from './personality.ts'
 
 export const SOLVER = 'rigo-solver@1'
 
@@ -45,6 +46,7 @@ export type Plan = {
   readonly props: Readonly<Record<string, PropDef>>
   readonly diagnostics: readonly Diagnostic[]
   readonly maxLean: number
+  readonly personality: Personality
 }
 
 export type CompileInput = {
@@ -53,8 +55,10 @@ export type CompileInput = {
   readonly world: WorldTargets
   readonly seed: number
   readonly actor?: string
-  readonly recipe?: Pick<Recipe, 'timingOffset' | 'actor'> & { baseline?: string }
+  readonly recipe?: Pick<Recipe, 'timingOffset' | 'actor' | 'personality'> & { baseline?: string }
   readonly props?: readonly PropDef[]
+  /** Verbs passed explicitly (extensions). Looked up before global and built-in verbs. */
+  readonly verbs?: readonly VerbDef[]
   /** Initial root placement; defaults to world.start (or origin) facing +Z. */
   readonly start?: Placement
 }
@@ -98,12 +102,12 @@ export function compile(input: CompileInput): Plan {
   // 1. Resolve verbs, capabilities and explicit fallbacks.
   const tracks: CompiledTrack[] = []
   for (const tr of score.tracks) {
-    let def = getVerb(tr.verb)
-    if (!def) { diags.push({ code: 'UNKNOWN_VERB', actor, frame: tr.start, severity: 'error', suggestion: `Register a verb named "${tr.verb}" with registerVerb() or fix the score.` }); continue }
+    let def = getVerb(tr.verb, input.verbs)
+    if (!def) { diags.push({ code: 'UNKNOWN_VERB', actor, frame: tr.start, severity: 'error', suggestion: `Pass a verb named "${tr.verb}" (defineVerb) in an extension (shot({ extensions })) or fix the score.` }); continue }
     const missing = (d: VerbDef) => (d.requires?.(tr.opts) ?? []).filter(c => !has(c))
     let miss = missing(def)
     if (miss.length) {
-      const alt = (def.fallbacks ?? []).map(v => getVerb(v)).find(d => d && missing(d).length === 0)
+      const alt = (def.fallbacks ?? []).map(v => getVerb(v, input.verbs)).find(d => d && missing(d).length === 0)
       if (alt) {
         diags.push({ code: 'CAPABILITY_FALLBACK', actor, frame: tr.start, severity: 'info', suggestion: `"${tr.verb}" needs ${miss.join(', ')}; using declared fallback "${alt.verb}".` })
         def = alt; miss = []
@@ -111,6 +115,10 @@ export function compile(input: CompileInput): Plan {
         diags.push({ code: 'UNSUPPORTED_CAPABILITY', actor, frame: tr.start, severity: 'warning', target: miss.join(','), suggestion: `Track ${tr.id} "${tr.verb}" needs ${miss.join(', ')} which rig ${rig.id} does not declare. Declare a fallback verb or remove the track.` })
         continue
       }
+    }
+    if ((def.verb === 'walkTo' || def.verb === 'turn') && !has('locomotion.biped') && !has('locomotion.roll')) {
+      diags.push({ code: 'UNSUPPORTED_CAPABILITY', actor, frame: tr.start, severity: 'warning', target: 'locomotion.biped|locomotion.roll', suggestion: `Track ${tr.id} "${tr.verb}" needs a locomotion capability (biped or roll).` })
+      continue
     }
     const t0 = seconds(tr.start, clock), t1 = seconds(tr.end, clock)
     tracks.push({ ...tr, verb: def.verb, t0, t1, def, side: parseSide(tr.opts.hand), envIn: def.envelope?.in ?? 0.2, envOut: def.envelope?.out ?? 0.3 })
@@ -157,7 +165,7 @@ export function compile(input: CompileInput): Plan {
       const grasp = handQuat(fingers, palm, side)
       const wristFor = (_r: Placement): V3 => addScaled(target, fingers, -rig.dims.gripDistance)
       let approach = 0
-      if (!reachable(rig, endRoot, side, wristFor(endRoot), COMFORT_LEAN) && has('locomotion.biped') && tr.opts.approach !== 'none') {
+      if (!reachable(rig, endRoot, side, wristFor(endRoot), COMFORT_LEAN) && (has('locomotion.biped') || has('locomotion.roll')) && tr.opts.approach !== 'none') {
         const wr0 = wristFor(endRoot)
         // Step so that the shoulder (not the root) moves toward the wrist target.
         const dirH = norm([wr0[0] - sh[0], 0, wr0[2] - sh[2]], [0, 0, 1])
@@ -219,7 +227,7 @@ export function compile(input: CompileInput): Plan {
     solver: SOLVER, key: '', actor, seed, rig, ...clock, durationFrames: score.durationFrames,
     timingOffset: input.recipe?.timingOffset ?? 0, baseline: input.recipe?.baseline ?? 'happy',
     world: targets, tracks, root, feet, blinks: blinkEvents(seed, actor, seconds(score.durationFrames, clock)),
-    reaches, grips: [], lifts, releases, props, diagnostics: diags, maxLean: MAX_LEAN,
+    reaches, grips: [], lifts, releases, props, diagnostics: diags, maxLean: MAX_LEAN, personality: input.recipe?.personality ?? NEUTRAL_PERSONALITY,
   }
 
   // 5. Grip bindings: probe the pose (props off) at grip start; bind once; never slide the prop.
@@ -252,7 +260,7 @@ export function compile(input: CompileInput): Plan {
     return { ...g, release: { p: add(at.sockets[`grip.${g.side}`]!, g.offset), q: props[g.prop].rest.q } }
   })
   const plan: Plan = { ...base, grips: finalGrips }
-  const key = hash32(JSON.stringify([SOLVER, rig, score, targets, seed, Object.values(props), plan.timingOffset, plan.baseline])).toString(16)
+  const key = hash32(JSON.stringify([SOLVER, rig, score, targets, seed, Object.values(props), plan.timingOffset, plan.baseline, plan.personality])).toString(16)
   return { ...plan, key }
 }
 

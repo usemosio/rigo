@@ -2,7 +2,7 @@
 // units, 1 u = 0.4 m) but every transform now comes from the sampled pose. No motion math lives here.
 import * as THREE from 'three'
 import type { Pose, Recipe, Rig, V3 } from '../../core/index.ts'
-import { type ActorAdapter, type ApplyContext, registerAdapter } from '../../render/adapter.ts'
+import { type ActorAdapter, type ApplyContext, defineAdapter } from '../../render/adapter.ts'
 import { PLAIDS, disposeDeep, flat, mat, plaid, radialShadow, setAnchor } from '../../render/util.ts'
 
 const U = 0.4
@@ -249,4 +249,5 @@ export function createGrandpa(recipe: Recipe, rig: Rig): ActorAdapter {
   }
 }
 
-registerAdapter('mosio.grandpa@1', (r, rig) => createGrandpa(r, rig))
+/** Pass to mount()/boot(): `{ adapters: [grandpaAdapter] }`. */
+export const grandpaAdapter = defineAdapter('mosio.grandpa@1', (r, rig) => createGrandpa(r, rig))

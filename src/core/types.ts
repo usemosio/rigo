@@ -56,6 +56,8 @@ export type Pose = {
   readonly contacts: readonly { socket: string; target: string; weight: number }[]
   /** World transforms of socket-bound props (e.g. "cup"). */
   readonly props: Readonly<Record<string, Anchor>>
+  /** Distance travelled along the root path so far (meters); drives wheels, treads, rolling bodies. */
+  readonly travel?: number
 }
 
 export type Diagnostic = {
@@ -107,6 +109,8 @@ export type Recipe = {
   readonly style: Readonly<Record<string, unknown>>
   /** Personality timing offset in seconds (gesture onset lag). */
   readonly timingOffset?: number
+  /** Continuous personality parameters read by shared motion code. */
+  readonly personality?: import('./personality.ts').Personality
 }
 
 export type Q4 = Q

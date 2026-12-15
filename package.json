@@ -18,20 +18,24 @@
     "typescript"
   ],
   "engines": {
-    "node": ">=22.18"
+    "node": ">=18.18"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
     "test": "node --test --test-reporter=spec test/*.test.ts",
     "audit": "node tools/audit.ts",
-    "build": "node tools/build.ts",
-    "preview": "node tools/preview.ts",
-    "still": "node tools/render.ts still",
-    "render": "node tools/render.ts video",
-    "verify": "node tools/verify.ts",
-    "build:lib": "rm -rf dist && tsc -p tsconfig.build.json",
+    "build": "node src/cli/main.ts still examples/cup-scene.ts --frame 0",
+    "preview": "node src/cli/main.ts preview examples/cup-scene.ts",
+    "still": "node src/cli/main.ts still examples/cup-scene.ts",
+    "render": "node src/cli/main.ts render examples/cup-scene.ts",
+    "verify": "node tools/verify.ts full",
+    "build:lib": "node tools/build-lib.ts",
     "prepack": "npm run build:lib",
-    "test:package": "node tools/package-test.ts"
+    "rigo": "node src/cli/main.ts",
+    "verify:core": "node tools/verify.ts core",
+    "verify:render": "node tools/verify.ts render",
+    "doctor": "node src/cli/main.ts doctor",
+    "test:integration": "node tools/integration.ts"
   },
   "dependencies": {
     "three": "^0.172.0"
@@ -40,7 +44,8 @@
     "@types/node": "^22.20.8",
     "@types/three": "^0.172.0",
     "esbuild": "^0.24.2",
-    "typescript": "5.7"
+    "typescript": "5.7",
+    "playwright": "1.63.0"
   },
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
@@ -71,17 +76,28 @@
     "dist",
     "README.md"
   ],
-  "sideEffects": [
-    "./dist/src/actors/*/three.js",
-    "./dist/src/core/gestures.js"
-  ],
+  "sideEffects": false,
   "peerDependencies": {
     "three": ">=0.170 <0.180",
-    "@types/three": ">=0.170 <0.180"
+    "@types/three": ">=0.170 <0.180",
+    "esbuild": ">=0.20",
+    "playwright": ">=1.40"
   },
   "peerDependenciesMeta": {
     "@types/three": {
       "optional": true
+    },
+    "esbuild": {
+      "optional": true
+    },
+    "playwright": {
+      "optional": true
+    },
+    "three": {
+      "optional": true
     }
+  },
+  "bin": {
+    "rigo": "./dist/src/cli/main.js"
   }
 }

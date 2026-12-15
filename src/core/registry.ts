@@ -3,6 +3,7 @@
 import type { Q, V3 } from './math.ts'
 import type { Face } from './face.ts'
 import type { Capability, Rig, Side } from './types.ts'
+import { BUILTIN_VERBS } from './gestures.ts'
 
 /** Arm goal in CHEST space (meters, relative to the chest joint). */
 export type ArmGoal = {
@@ -28,6 +29,8 @@ export type GestureCtx = {
   readonly rig: Rig
   readonly actor: string
   readonly seed: number
+  /** Personality of the actor (neutral when the recipe has none). */
+  readonly personality: import('./personality.ts').Personality
   /** Chest-space shoulder position per side (undefined when the rig has no such arm). */
   readonly shoulder: Readonly<Partial<Record<Side, V3>>>
   /** Shoulder → grip socket length at full extension. */
@@ -61,13 +64,23 @@ export type VerbDef = {
   readonly core?: boolean
 }
 
-const verbs = new Map<string, VerbDef>()
-export function registerVerb(def: VerbDef): void {
-  const prev = verbs.get(def.verb)
-  if (prev && prev.id !== def.id) {
-    // Same verb, different version: the newest registration wins, explicitly.
-  }
-  verbs.set(def.verb, def)
+/** Identity helper that types a verb definition. Pass verbs explicitly (extensions / compile input). */
+export const defineVerb = (def: VerbDef): VerbDef => def
+
+/** A pure (renderer-free) extension: verbs and other trusted TS contributions, passed by value. */
+export type Extension = { readonly id: string; readonly verbs?: readonly VerbDef[] }
+export const defineExtension = (e: Extension): Extension => e
+
+const globalVerbs = new Map<string, VerbDef>()
+let builtins: Map<string, VerbDef> | undefined
+const builtinMap = () => (builtins ??= new Map(BUILTIN_VERBS.map(v => [v.verb, v])))
+/** Convenience global registration (kept for compatibility). Prefer passing verbs explicitly. */
+export function registerVerb(def: VerbDef): void { globalVerbs.set(def.verb, def) }
+/** Resolve a verb: explicit list first, then globally registered, then built-in. */
+export function getVerb(verb: string, explicit?: readonly VerbDef[]): VerbDef | undefined {
+  return explicit?.find(v => v.verb === verb) ?? globalVerbs.get(verb) ?? builtinMap().get(verb)
 }
-export const getVerb = (verb: string): VerbDef | undefined => verbs.get(verb)
-export const listVerbs = (): VerbDef[] => [...verbs.values()]
+export function listVerbs(explicit?: readonly VerbDef[]): VerbDef[] {
+  const m = new Map(builtinMap()); for (const [k, v] of globalVerbs) m.set(k, v); for (const v of explicit ?? []) m.set(v.verb, v)
+  return [...m.values()]
+}

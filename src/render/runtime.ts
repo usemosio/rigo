@@ -3,7 +3,7 @@
 import * as THREE from 'three'
 import { type Plan, sample, seconds, rootAt, type Diagnostic } from '../core/index.ts'
 import { type Shot, evaluateShot, type CameraCtx } from '../shot.ts'
-import { createAdapter, type ActorAdapter } from './adapter.ts'
+import { createAdapter, type ActorAdapter, type AdapterDef } from './adapter.ts'
 import { buildStage, type Stage } from './stage.ts'
 
 export type FrameInfo = {
@@ -30,7 +30,8 @@ export type Mounted = {
   resources(): { geometries: number; textures: number; programs: number }
 }
 
-export function mount(canvas: HTMLCanvasElement, s: Shot, o: { pixelRatio?: number; size?: readonly [number, number] } = {}): Mounted {
+export type MountOptions = { pixelRatio?: number; size?: readonly [number, number]; adapters?: readonly AdapterDef[] }
+export function mount(canvas: HTMLCanvasElement, s: Shot, o: MountOptions = {}): Mounted {
   const [W, H] = o.size ?? s.size
   let renderer: THREE.WebGLRenderer
   try {
@@ -51,7 +52,7 @@ export function mount(canvas: HTMLCanvasElement, s: Shot, o: { pixelRatio?: numb
   const propDefs: Record<string, Plan['props'][string]> = {}
   for (const role of roles) {
     const plan = plans[role]
-    adapters[role] = createAdapter(s.cast[role], plan.rig, THREE)
+    adapters[role] = createAdapter(s.cast[role], plan.rig, THREE, o.adapters ?? [])
     scene.add(adapters[role].object)
     for (const [id, p] of Object.entries(plan.props)) propDefs[`${role}:${id}`] = p
   }

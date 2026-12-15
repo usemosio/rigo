@@ -2,7 +2,7 @@
 // Base: examples/cup-scene.ts. The intro wave is cut from 48 to 24 frames (2 s -> 1 s); every later
 // track is shifted 24 frames earlier, so the story (walk, surprise, reach, joy) is intact and in order.
 import { shot, cupScene, shopCamera } from '../src/shot.ts'
-import { radio } from './extensions/radio.ts'
+import { radio, radioExtension } from './extensions/radio.ts'
 
 const INTRO = 24            // new wave length (original: 48)
 const CUT = 48 - INTRO      // frames removed from the intro
@@ -18,7 +18,8 @@ export default shot({
   name: 'radio-portrait',
   fps: 24, frames: FRAMES, size: [1080, 1920], seed: 1729,
   cast: { lead: radio() },
-  modules: ['examples/extensions/radio.ts'],
+  extensions: [radioExtension],
+  adapters: ['./extensions/radio.three.ts'],
   performance: cupScene('lead', { edit: shorten }),
   camera: shopCamera({ closeUps: [{ from: SURPRISE - 4, to: SURPRISE + 46 }] }),
 })

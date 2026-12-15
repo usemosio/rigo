@@ -15,7 +15,7 @@ export type FaceSpec = {
   readonly eyes: { readonly style: EyeStyle; readonly size: number; readonly spacing: number; readonly height: number; readonly iris: Color; readonly lashes: boolean }
   readonly brows: { readonly style: 'thick' | 'thin' | 'none'; readonly color: Color }
   readonly nose: { readonly style: 'button' | 'long' | 'none'; readonly color?: Color }
-  readonly mouth: { readonly style: 'cartoon' | 'line' | 'none'; readonly lip: Color }
+  readonly mouth: { readonly style: 'cartoon' | 'line' | 'none'; readonly lip: Color; /** Mouth height below the eyes, in head units (default 0.42). */ readonly drop?: number }
   readonly cheeks: { readonly blush: boolean; readonly color: Color }
   readonly ears: boolean
 }
@@ -31,8 +31,12 @@ export type FigureSpec = {
     readonly shape: 'pear' | 'barrel' | 'column' | 'box' | 'bean' | 'stroke' | 'none'; readonly radius: number; readonly depth: number; readonly material: string
     /** Custom silhouette: [u, k] pairs, u = 0 (hips) … 1 (shoulders), k = radius multiplier. Overrides `shape`. */
     readonly profile?: readonly (readonly [number, number])[]
+    /** Rolled collar colour at the neckline (opt-in). */
+    readonly collar?: Color
+    /** Buttons down the front (opt-in). */
+    readonly buttons?: { readonly count: number; readonly color: Color }
   }
-  readonly arms: { readonly radius: number; readonly sleeve: 'long' | 'short' | 'none'; readonly material: string; readonly hand: 'cartoon' | 'mitten' | 'claw' | 'none'; readonly handSize: number; readonly style?: LimbStyle }
+  readonly arms: { readonly radius: number; readonly sleeve: 'long' | 'short' | 'none'; readonly material: string; readonly hand: 'cartoon' | 'mitten' | 'claw' | 'articulated' | 'none'; readonly handSize: number; readonly style?: LimbStyle }
   readonly legs: { readonly radius: number; readonly style: 'pants' | 'shorts' | 'sarong' | 'skirt' | 'long-skirt' | 'robot' | 'none'; readonly material: string; readonly shoe: MaterialSpec | null; readonly limb?: LimbStyle }
   /** Default shading for every material of the figure (and of parts that call ctx.material). */
   readonly shading?: Shading

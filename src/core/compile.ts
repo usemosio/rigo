@@ -10,7 +10,7 @@ import type { Diagnostic, PropDef, Recipe, Rig, Score, Side, Track, WorldTargets
 import { handQuat } from './gestures.ts'
 import { sampleAt } from './sample.ts'
 
-export const SOLVER = 'mosio-character-solver@1'
+export const SOLVER = 'rigo-solver@1'
 
 export type CompiledTrack = Track & {
   readonly t0: number; readonly t1: number

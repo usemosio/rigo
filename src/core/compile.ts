@@ -60,6 +60,8 @@ export type CompileInput = {
 }
 
 export const MAX_LEAN = 0.45 // radians of forward lean available to a reach
+/** Lean the planner aims for when it must insert an approach step (keeps big-headed actors from bowing). */
+export const COMFORT_LEAN = 0.18
 
 /** Shoulder world position for the rest rig at a root placement with forward lean λ split over spine/chest. */
 export function shoulderAt(rig: Rig, root: Placement, side: Side, lean: number): V3 | undefined {
@@ -75,8 +77,8 @@ export function shoulderAt(rig: Rig, root: Placement, side: Side, lean: number):
 
 const armLen = (rig: Rig) => (rig.dims.upperArm + rig.dims.forearm) * 0.995
 
-function reachable(rig: Rig, root: Placement, side: Side, wrist: V3): boolean {
-  const s = shoulderAt(rig, root, side, MAX_LEAN)
+function reachable(rig: Rig, root: Placement, side: Side, wrist: V3, lean = MAX_LEAN): boolean {
+  const s = shoulderAt(rig, root, side, lean)
   return !!s && dist(s, wrist) <= armLen(rig)
 }
 
@@ -155,12 +157,14 @@ export function compile(input: CompileInput): Plan {
       const grasp = handQuat(fingers, palm, side)
       const wristFor = (_r: Placement): V3 => addScaled(target, fingers, -rig.dims.gripDistance)
       let approach = 0
-      if (!reachable(rig, endRoot, side, wristFor(endRoot)) && has('locomotion.biped') && tr.opts.approach !== 'none') {
-        const dirH = norm([target[0] - endRoot.p[0], 0, target[2] - endRoot.p[2]], [0, 0, 1])
+      if (!reachable(rig, endRoot, side, wristFor(endRoot), COMFORT_LEAN) && has('locomotion.biped') && tr.opts.approach !== 'none') {
+        const wr0 = wristFor(endRoot)
+        // Step so that the shoulder (not the root) moves toward the wrist target.
+        const dirH = norm([wr0[0] - sh[0], 0, wr0[2] - sh[2]], [0, 0, 1])
         const maxApproach = 1.5 * rig.dims.legLength
         const moved = (d: number): Placement => ({ p: addScaled(endRoot.p, dirH, d), yaw: endRoot.yaw })
         // Scan for the first reachable approach distance (moving too far overshoots), then refine.
-        const ok = (m: number) => reachable(rig, moved(m), side, wristFor(moved(m)))
+        const ok = (m: number) => reachable(rig, moved(m), side, wristFor(moved(m)), COMFORT_LEAN) || (m >= maxApproach - 1e-9 && reachable(rig, moved(m), side, wristFor(moved(m))))
         let hit = -1
         for (let i = 1; i <= 64; i++) { if (ok((maxApproach * i) / 64)) { hit = i; break } }
         if (hit > 0) {

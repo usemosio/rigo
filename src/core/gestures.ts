@@ -33,7 +33,9 @@ registerVerb({
     if (!rest || !c.shoulder[side]) return {}
     const amp = 0.17 * ramp(c.local, 0.3, 0.55)
     const ph = TAU * 2.0 * Math.max(0, c.local - 0.3)
-    const up: V3 = [s * (0.42 + amp * Math.sin(ph)), 0.6 + 0.03 * Math.sin(ph * 2), 0.3]
+    // Keep the raised hand clear of a large head: lateral offset grows with head radius.
+    const clear = Math.min(0.9, Math.max(0.42, (c.rig.dims.headRadius + 0.1 - Math.abs(c.shoulder[side]![0])) / c.reach))
+    const up: V3 = [s * (clear + amp * Math.sin(ph)), 0.6 - 0.25 * (clear - 0.42) + 0.03 * Math.sin(ph * 2), 0.3]
     const target = add(scale(rest.target, 1 - raise), scale(at(c, side, up), raise))
     const pole: V3 = [s * (0.4 + 0.6 * elbowLead), -0.9 + 0.4 * elbowLead, -0.4]
     const tilt = 0.38 * Math.sin(ph - 0.9) * ramp(c.local, 0.3, 0.55) // wrist follows late
@@ -71,7 +73,8 @@ registerVerb({
       if (!c.shoulder[side]) continue
       const s = sideSign(side)
       const fl = Math.sin(TAU * 2.4 * c.local + (side === 'L' ? 0 : 1.7))
-      const v: V3 = [s * (0.62 + 0.08 * fl), 0.48 + 0.1 * fl, 0.18]
+      const clear = Math.min(0.9, Math.max(0.62, (c.rig.dims.headRadius + 0.1 - Math.abs(c.shoulder[side]![0])) / c.reach))
+      const v: V3 = [s * (clear + 0.08 * fl), 0.48 - 0.3 * (clear - 0.62) + 0.1 * fl, 0.18]
       out[side] = { target: at(c, side, v), pole: [s, -0.2, -0.3], hand: handQuat([s * 0.35, 1, 0.1], [0, 0, 1], side), open: 1 }
     }
     return out

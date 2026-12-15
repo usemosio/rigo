@@ -5,3 +5,6 @@ export const CATALOG: Record<string, { name: string; factory: string }> = {
   'mosio.beanVendor@1': { name: 'beanVendor', factory: 'beanVendor' },
 }
 export const byName = (name: string) => Object.entries(CATALOG).find(([, v]) => v.name === name)
+
+/** Built-in renderers that are not tied to one actor (recipe id → module under src/ without extension). */
+export const RENDERERS: Record<string, string> = { 'rigo.figure@1': 'figure/three' }

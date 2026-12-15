@@ -6,7 +6,7 @@ import crypto from 'node:crypto'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import type * as Esbuild from 'esbuild'
-import { CATALOG, byName } from '../actors/catalog.ts'
+import { CATALOG, RENDERERS, byName } from '../actors/catalog.ts'
 import { EXT, SRC_DIR, outDir, rigoModule } from './paths.ts'
 import type { Shot } from '../shot.ts'
 import { makeVariant } from './variant.ts'
@@ -56,11 +56,13 @@ export async function build(o: BuildOptions): Promise<BuiltPage> {
   const q = (p: string) => JSON.stringify(p)
   // Adapters are imported as module namespaces and handed to boot() explicitly: nothing relies on module
   // side effects, so tree shaking cannot drop an adapter that the cast needs.
-  const adapterModules = [
-    ...new Set(castIds.map(id => CATALOG[id]?.name).filter((x): x is string => !!x).map(actorAdapter)),
+  // Author-supplied adapter modules first, so they win over built-ins for the same recipe id.
+  const adapterModules = [...new Set([
     ...(base.adapters ?? []).map(p => path.resolve(path.dirname(shotPath), p)),
     ...(base.modules ?? []).map(p => path.resolve(p)),
-  ]
+    ...castIds.map(id => CATALOG[id]?.name).filter((x): x is string => !!x).map(actorAdapter),
+    ...castIds.map(id => RENDERERS[id]).filter((x): x is string => !!x).map(rigoModule),
+  ])]
   const variant = { cast: overrides, size, camera: o.camera, stage: o.stage, style: o.style ? JSON.parse(o.style) : undefined }
   const entry = [
     `import base from ${q(shotPath)}`,

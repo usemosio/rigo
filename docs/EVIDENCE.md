@@ -7,7 +7,7 @@ All numbers were measured on 2026-12-15 in this container:
 - 4 vCPU, Node 22.23.5.
 - Chromium with **SwiftShader software WebGL**, ffmpeg 6.1 libx264.
 
-Nothing was run on GitHub Actions, macOS, Windows or a GPU.
+Unit tests also ran on GitHub Actions (macOS, Windows, Ubuntu); rendering was only tested on Linux with software GL. Nothing was run on a GPU.
 
 ## M5–M9 summary
 
@@ -18,7 +18,7 @@ Nothing was run on GitHub Actions, macOS, Windows or a GPU.
 | Clean install → pack → consumer | `npm run test:integration` | **20/20 PASS**. Steps: copy of the tracked tree → npm ci → typecheck → test → build → pack → fresh consumer installs the tarball. The consumer then exercises: typecheck with the public API only; exports incl. `/figure` and `/model`; shipped docs and skills; `rigo doctor`; a custom actor + custom verb and a `character()` + custom part, each through `verify core`, still, render and `verify full`; the built-in grandpa; `verify full` failing on a missing MP4; preview serving. Report: `out/integration-report.json` |
 | Release gate (cup scene) | `npm run verify` | PASS (fixture audit, supplied `fixtures/verify.mjs`, `verify core`, portrait + landscape MP4 with reference frames) |
 | Benchmarks A–D | see docs/M8-BENCHMARKS.md | 6 MP4s, all `verify full` PASS; timings, contact sheets, stills, limitations |
-| CI | `.github/workflows/ci.yml` | written; **not run** (pushing requires authorization) |
+| CI | `.github/workflows/ci.yml` on GitHub Actions | run 49554776142 (commit 26cb5d7): **all green**. Unit: ubuntu, macOS and Windows × Node 22 and 24. Integration: pack → fresh consumer → render → verify. The first run failed on Windows only: a test passed a `D:\\` path to `--import`; fixed |
 | Authoring self-test | see "M9 authoring test" below | success: first valid MP4 in 6.9 min, 14 errors (9 docs/framework), 11 doc gaps → fixed |
 
 Milestone evidence: M5 → this table + docs/INSTALL.md; M6 → docs/M6-AUTHORING.md; M7 → test/acting.test.ts and

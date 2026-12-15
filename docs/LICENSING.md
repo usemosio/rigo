@@ -27,6 +27,16 @@
 | ffmpeg / ffprobe (libx264) | external executables called for encoding and probing | LGPL/GPL (x264 is GPL) | No, the user installs them. Rigo only spawns the binaries; it does not link or ship them. The encoded videos are not covered by the GPL |
 | TypeScript, @types/* | development only | Apache-2.0 / MIT | No |
 | Node.js | runtime | MIT | No |
+| three-procedural-locomotion v0.11.1 (Pablo Mesquida © 2026) | copied source in `src/adopted/locomotion/` (commit 03e7c43, unchanged, `debug/` omitted), used only by the opt-in `@usemosio/rigo/locomotion` entry | MIT, full text in `src/adopted/locomotion/LICENSE`; origin and change log in `ORIGIN.md` | **Yes**, it is compiled into `dist/`. Keep its LICENSE with every copy |
+
+Technique references without code reuse: the articulated hand follows the idea of apekshik/procedural-arm-rig
+(no licence, nothing copied); the clothed arm, grasp timing and finger contact rule are adapted from the internal
+Pak Arif V5 reference package (built on Rigo ca0063b).
+
+Demo-only asset (not in the npm package): `examples/handling/pak-arif/assets/dialog.wav` is a synthetic Piper voice
+(id_ID-news_tts-medium, pitch lowered). Its training data, INDspeech_NEWS_TTS (ATR Japan, Sakti et al.), is licensed
+CC BY-NC-SA 4.0: **non-commercial**. Do not ship that voice, the Piper model or the Pak Arif demo in a commercial
+product; use a recorded or licensed voice instead.
 
 Rigo ships no fonts, images, models or audio. Built-in characters, parts, props and sets are procedural code in this
 repository. The canvas text in sets uses the browser's default `sans-serif` font at render time.

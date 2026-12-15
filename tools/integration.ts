@@ -131,7 +131,22 @@ for (const k of ['mount', 'boot', 'defineAdapter', 'collectAdapters']) if (typeo
 console.log(JSON.stringify(out))
 `)
 fs.writeFileSync(path.join(consumer, 'tsconfig.json'), JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', strict: true, noEmit: true, allowImportingTsExtensions: true, lib: ['ES2022', 'DOM'], types: [] }, include: ['src'] }, null, 2))
+// Opt-in handling path through the public entries (@usemosio/rigo + @usemosio/rigo/locomotion).
+fs.writeFileSync(path.join(consumer, 'src', 'handling.ts'), `
+import { character, evaluateShot, shot, performance, shopCamera, type HandledObject, type Support } from '@usemosio/rigo'
+import { handlingPerformance } from '@usemosio/rigo/locomotion'
+const actor = character({ id: 'tester', hands: 'articulated', proportions: { height: 1.6 } })
+const rig = evaluateShot(shot({ fps: 24, frames: 120, size: [320, 240], seed: 1, cast: { lead: actor }, camera: shopCamera(), performance: performance('lead', [], { frames: 120 }) })).plans.lead.rig
+const table: Support = { id: 'table', center: [0.1, 0.735, 1.6], size: [0.8, 0.046, 0.32] }
+const objects: HandledObject[] = [{ id: 'cup', shape: { kind: 'cylinder', radius: 0.035, height: 0.1 }, rest: { p: [0.25, 0.808, 1.56], q: [0, 0, 0, 1] } }]
+const perf = handlingPerformance(rig, { fps: 24, frames: 120, start: [0, 0], objects, actions: [{ object: 'cup', hand: 'L', start: 40, end: 118 }], supports: [table] })
+let held = 0, moved = 0
+for (let n = 0; n < 120; n++) { const m = perf.sample(n).metrics; if (m.lift > 0) held++; if (m.lift === 0 && m.offset > 1e-9 && m.gripMin < 1) moved++ }
+if (perf.diagnostics.length || held < 10 || moved) throw new Error(JSON.stringify({ diagnostics: perf.diagnostics, held, moved }))
+console.log('handling ok', held, 'held frames')
+`)
 step('consumer typecheck (public API only)', npx, ['tsc', '-p', '.'], consumer)
+step('consumer opt-in handling path (public entries, built package)', process.execPath, ['src/handling.ts'], consumer)
 step('consumer package exports', process.execPath, ['exports.mjs'], consumer)
 step('rigo doctor', npx, ['rigo', 'doctor'], consumer)
 step('rigo verify core (custom actor + custom verb)', npx, ['rigo', 'verify', 'core', 'src/scene.ts'], consumer)

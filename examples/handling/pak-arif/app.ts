@@ -22,7 +22,7 @@ const setProps = furnish(scene, table, objects)
 const rigPlan = evaluateShot(shot({ fps: FPS, frames: FRAMES, size: [960, 650], seed: 23, cast: { lead: arif }, camera: shopCamera(), performance: performance('lead', [], { frames: FRAMES }) })).plans.lead
 const rig = rigPlan.rig
 const t0 = Date.now()
-const perf = handlingPerformance(rig, { fps: FPS, frames: FRAMES, start: [0, 0], objects, actions, supports: [table] })
+const perf = handlingPerformance(rig, { fps: FPS, frames: FRAMES, start: [0, 0], objects, actions, supports: [table], stand: variant?.stand })
 const bakeMs = Date.now() - t0
 const actors = { articulated: createFigure(arif, rig), default: createFigure(arifDefault, rig) }
 scene.add(actors.articulated.object); scene.add(actors.default.object)
@@ -65,7 +65,9 @@ $('look').onclick = () => { look = look === 'articulated' ? 'default' : 'articul
 // Hooks for the export, audit and comparison tools.
 Object.assign(window, {
   VIEWS, perf, scene, objects, table, bakeMs,
-  renderFrame: (n: number, v = 0, which?: keyof typeof actors) => { voice.pause(); play = false; if (which) look = which; return show(n, v).metrics },
+  renderFrame: (n: number, v = 0, which?: keyof typeof actors) => { voice.pause(); play = false; if (which) look = which; const s = show(n, v); return { metrics: s.metrics, props: s.props, wrist: { L: s.world['wrist.L'], R: s.world['wrist.R'] }, owners: s.owners } },
+  diagnostics: perf.diagnostics, stand: perf.stand, arrival: perf.track.arrival, plan: perf.plan.actions.map(a => ({ object: a.object, yaw: a.grasp.yaw, lean: a.lean, yawBody: a.yawBody, arcUp: a.arcUp, arcBack: a.arcBack, reachable: a.reachable, miss: a.predictedMiss })),
   sdfWorld,
   setRenderer: (which: keyof typeof actors) => { look = which },
+  setOrbit: (y: number, z = 1) => { yaw = y; zoom = z },
 })

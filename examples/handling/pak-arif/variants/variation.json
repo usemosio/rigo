@@ -1,0 +1,14 @@
+{
+  "note": "Same character, same table and timing; the three objects resized and moved (all still within reach). No engine edits.",
+  "table": { "id": "table", "center": [0.153, 0.735, 1.904], "size": [0.89, 0.046, 0.318] },
+  "objects": [
+    { "id": "botol", "shape": { "kind": "cylinder", "radius": 0.031, "height": 0.15 }, "rest": { "p": [0.33, 0.833, 1.86], "q": [0, 0, 0, 1] } },
+    { "id": "jeruk", "shape": { "kind": "sphere", "radius": 0.044 }, "rest": { "p": [0.19, 0.802, 1.8], "q": [0, 0, 0, 1] } },
+    { "id": "kotak", "shape": { "kind": "box", "size": [0.07, 0.1, 0.09] }, "rest": { "p": [-0.01, 0.808, 1.95], "q": [0, -0.2474, 0, 0.9689] } }
+  ],
+  "actions": [
+    { "object": "botol", "hand": "L", "start": 44.4, "end": 152.4 },
+    { "object": "jeruk", "hand": "L", "start": 152.4, "end": 260.4 },
+    { "object": "kotak", "hand": "L", "start": 260.4, "end": 368.4 }
+  ]
+}

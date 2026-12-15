@@ -1,0 +1,286 @@
+{
+  "frames": 384,
+  "pageErrors": [],
+  "diagnostics": [],
+  "stand": {
+    "position": [
+      -0.0008928956117099929,
+      1.44355582584
+    ],
+    "heading": 0
+  },
+  "arrival": {
+    "frame": 54.8,
+    "position": [
+      -0.0008917575692380716,
+      0.4882961116808793,
+      1.4417159379305364
+    ],
+    "error": 0.0018398882614254618
+  },
+  "plan": [
+    {
+      "object": "botol",
+      "yaw": 0.06745546707331163,
+      "lean": 0.129,
+      "yawBody": 0.0825753170829254,
+      "arcUp": 0.07999552162849873,
+      "arcBack": -0.040997704834605596,
+      "reachable": true,
+      "miss": 5.551115123125783e-17
+    },
+    {
+      "object": "jeruk",
+      "yaw": -0.42313896269882495,
+      "lean": 0.129,
+      "yawBody": -0.16272190204445716,
+      "arcUp": 0.07999552162849873,
+      "arcBack": -0.040997704834605596,
+      "reachable": true,
+      "miss": 0
+    },
+    {
+      "object": "kotak",
+      "yaw": -0.8799988715658298,
+      "lean": 0.129,
+      "yawBody": -0.34770606056569153,
+      "arcUp": 0.12399305852417303,
+      "arcBack": 0.04299759287531806,
+      "reachable": true,
+      "miss": 6.938893903907228e-18
+    }
+  ],
+  "bakeMs": 715,
+  "objects": {
+    "botol": {
+      "reachable": true,
+      "frames": [
+        45,
+        152
+      ],
+      "heldFrames": 55,
+      "rest_offset_before_grip_mm": 0,
+      "lift_before_fingers_closed_frames": [],
+      "slide_while_held_mm": 0,
+      "offset_when_release_starts_mm": 0,
+      "return_offset_mm": 0,
+      "max_ik_error_held_mm": 0,
+      "max_nearest_hand_point_held_mm": 0.2748,
+      "min_hand_to_object_mm": 0.1981,
+      "min_hand_to_other_objects_mm": 138.585,
+      "min_hand_to_table_mm": 21.998,
+      "peak_wrist_deg": 21.56,
+      "worst_wrist_frames": [
+        {
+          "frame": 52,
+          "value": 21.563
+        },
+        {
+          "frame": 60,
+          "value": 21.401
+        },
+        {
+          "frame": 59,
+          "value": 21.212
+        }
+      ],
+      "worst_gap_frames": [
+        {
+          "frame": 100,
+          "value": 0.275
+        },
+        {
+          "frame": 84,
+          "value": 0.275
+        },
+        {
+          "frame": 89,
+          "value": 0.275
+        }
+      ],
+      "closest_table_frames": [
+        {
+          "frame": 67,
+          "value": 21.998
+        },
+        {
+          "frame": 68,
+          "value": 21.998
+        },
+        {
+          "frame": 69,
+          "value": 21.998
+        }
+      ],
+      "closest_other_frames": [
+        {
+          "frame": 124,
+          "value": 138.585
+        },
+        {
+          "frame": 85,
+          "value": 138.723
+        },
+        {
+          "frame": 84,
+          "value": 140.092
+        }
+      ],
+      "pass": true
+    },
+    "jeruk": {
+      "reachable": true,
+      "frames": [
+        153,
+        260
+      ],
+      "heldFrames": 55,
+      "rest_offset_before_grip_mm": 0,
+      "lift_before_fingers_closed_frames": [],
+      "slide_while_held_mm": 0,
+      "offset_when_release_starts_mm": 0,
+      "return_offset_mm": 0,
+      "max_ik_error_held_mm": 0,
+      "max_nearest_hand_point_held_mm": 0.1734,
+      "min_hand_to_object_mm": 0.1549,
+      "min_hand_to_other_objects_mm": 52.882,
+      "min_hand_to_table_mm": 12.998,
+      "peak_wrist_deg": 25.12,
+      "worst_wrist_frames": [
+        {
+          "frame": 167,
+          "value": 25.124
+        },
+        {
+          "frame": 168,
+          "value": 24.985
+        },
+        {
+          "frame": 252,
+          "value": 24.399
+        }
+      ],
+      "worst_gap_frames": [
+        {
+          "frame": 228,
+          "value": 0.173
+        },
+        {
+          "frame": 229,
+          "value": 0.173
+        },
+        {
+          "frame": 207,
+          "value": 0.173
+        }
+      ],
+      "closest_table_frames": [
+        {
+          "frame": 175,
+          "value": 12.998
+        },
+        {
+          "frame": 176,
+          "value": 12.998
+        },
+        {
+          "frame": 177,
+          "value": 12.998
+        }
+      ],
+      "closest_other_frames": [
+        {
+          "frame": 166,
+          "value": 52.882
+        },
+        {
+          "frame": 165,
+          "value": 58.278
+        },
+        {
+          "frame": 253,
+          "value": 59.151
+        }
+      ],
+      "pass": true
+    },
+    "kotak": {
+      "reachable": true,
+      "frames": [
+        261,
+        383
+      ],
+      "heldFrames": 55,
+      "rest_offset_before_grip_mm": 0,
+      "lift_before_fingers_closed_frames": [],
+      "slide_while_held_mm": 0,
+      "offset_when_release_starts_mm": 0,
+      "return_offset_mm": 0,
+      "max_ik_error_held_mm": 0,
+      "max_nearest_hand_point_held_mm": 0.1444,
+      "min_hand_to_object_mm": 0.143,
+      "min_hand_to_other_objects_mm": 40.105,
+      "min_hand_to_table_mm": 8.961,
+      "peak_wrist_deg": 31.02,
+      "worst_wrist_frames": [
+        {
+          "frame": 276,
+          "value": 31.019
+        },
+        {
+          "frame": 275,
+          "value": 29.851
+        },
+        {
+          "frame": 360,
+          "value": 29.81
+        }
+      ],
+      "worst_gap_frames": [
+        {
+          "frame": 294,
+          "value": 0.144
+        },
+        {
+          "frame": 344,
+          "value": 0.144
+        },
+        {
+          "frame": 296,
+          "value": 0.144
+        }
+      ],
+      "closest_table_frames": [
+        {
+          "frame": 365,
+          "value": 8.961
+        },
+        {
+          "frame": 283,
+          "value": 18.998
+        },
+        {
+          "frame": 284,
+          "value": 18.998
+        }
+      ],
+      "closest_other_frames": [
+        {
+          "frame": 361,
+          "value": 40.105
+        },
+        {
+          "frame": 364,
+          "value": 41.3
+        },
+        {
+          "frame": 275,
+          "value": 43.719
+        }
+      ],
+      "pass": true
+    }
+  },
+  "frames_with_rigo_and_handling_on_same_joint": 0,
+  "pass": true
+}

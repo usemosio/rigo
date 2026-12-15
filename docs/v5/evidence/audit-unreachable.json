@@ -1,0 +1,285 @@
+{
+  "frames": 384,
+  "pageErrors": [],
+  "diagnostics": [
+    {
+      "code": "UNREACHABLE_TARGET",
+      "actor": "arif",
+      "frame": 260.4,
+      "target": "kotak",
+      "observed": 25.6,
+      "limit": 0.5,
+      "unit": "mm",
+      "severity": "warning",
+      "suggestion": "\"kotak\" is 26 mm beyond the L hand even with a 0.36 rad lean. The hand reaches towards it and stays open; the object is not moved. Move the actor or the object closer."
+    }
+  ],
+  "stand": {
+    "position": [
+      -0.0009,
+      1.4436
+    ],
+    "heading": -0.0006234413157358512
+  },
+  "arrival": {
+    "frame": 54.8,
+    "position": [
+      -0.0008988253949759908,
+      0.4882961116808794,
+      1.4417159335414893
+    ],
+    "error": 0.0018840668246593538
+  },
+  "plan": [
+    {
+      "object": "botol",
+      "yaw": 0.06747049197009702,
+      "lean": 0.129,
+      "yawBody": 0.08258528071659085,
+      "arcUp": 0.07999552162849873,
+      "arcBack": -0.040997704834605596,
+      "reachable": true,
+      "miss": 0
+    },
+    {
+      "object": "jeruk",
+      "yaw": -0.423120910765335,
+      "lean": 0.129,
+      "yawBody": -0.1627104248924395,
+      "arcUp": 0.07999552162849873,
+      "arcBack": -0.040997704834605596,
+      "reachable": true,
+      "miss": 0
+    },
+    {
+      "object": "kotak",
+      "yaw": -0.8798874137786159,
+      "lean": 0.36,
+      "yawBody": -0.442547804041009,
+      "arcUp": 0.07999552162849873,
+      "arcBack": -0.040997704834605596,
+      "reachable": false,
+      "miss": 0.02557396082240172
+    }
+  ],
+  "bakeMs": 747,
+  "objects": {
+    "botol": {
+      "reachable": true,
+      "frames": [
+        45,
+        152
+      ],
+      "heldFrames": 55,
+      "rest_offset_before_grip_mm": 0,
+      "lift_before_fingers_closed_frames": [],
+      "slide_while_held_mm": 0,
+      "offset_when_release_starts_mm": 0,
+      "return_offset_mm": 0,
+      "max_ik_error_held_mm": 0,
+      "max_nearest_hand_point_held_mm": 0.2748,
+      "min_hand_to_object_mm": 0.1981,
+      "min_hand_to_other_objects_mm": 138.884,
+      "min_hand_to_table_mm": 21.998,
+      "peak_wrist_deg": 22.28,
+      "worst_wrist_frames": [
+        {
+          "frame": 103,
+          "value": 22.284
+        },
+        {
+          "frame": 102,
+          "value": 22.276
+        },
+        {
+          "frame": 104,
+          "value": 22.261
+        }
+      ],
+      "worst_gap_frames": [
+        {
+          "frame": 116,
+          "value": 0.275
+        },
+        {
+          "frame": 86,
+          "value": 0.275
+        },
+        {
+          "frame": 89,
+          "value": 0.275
+        }
+      ],
+      "closest_table_frames": [
+        {
+          "frame": 67,
+          "value": 21.998
+        },
+        {
+          "frame": 68,
+          "value": 21.998
+        },
+        {
+          "frame": 69,
+          "value": 21.998
+        }
+      ],
+      "closest_other_frames": [
+        {
+          "frame": 124,
+          "value": 138.884
+        },
+        {
+          "frame": 85,
+          "value": 138.908
+        },
+        {
+          "frame": 123,
+          "value": 139.277
+        }
+      ],
+      "pass": true
+    },
+    "jeruk": {
+      "reachable": true,
+      "frames": [
+        153,
+        260
+      ],
+      "heldFrames": 55,
+      "rest_offset_before_grip_mm": 0,
+      "lift_before_fingers_closed_frames": [],
+      "slide_while_held_mm": 0,
+      "offset_when_release_starts_mm": 0,
+      "return_offset_mm": 0,
+      "max_ik_error_held_mm": 0,
+      "max_nearest_hand_point_held_mm": 0.1734,
+      "min_hand_to_object_mm": 0.1549,
+      "min_hand_to_other_objects_mm": 52.882,
+      "min_hand_to_table_mm": 12.998,
+      "peak_wrist_deg": 25.12,
+      "worst_wrist_frames": [
+        {
+          "frame": 167,
+          "value": 25.124
+        },
+        {
+          "frame": 168,
+          "value": 24.985
+        },
+        {
+          "frame": 252,
+          "value": 24.399
+        }
+      ],
+      "worst_gap_frames": [
+        {
+          "frame": 218,
+          "value": 0.173
+        },
+        {
+          "frame": 221,
+          "value": 0.173
+        },
+        {
+          "frame": 216,
+          "value": 0.173
+        }
+      ],
+      "closest_table_frames": [
+        {
+          "frame": 175,
+          "value": 12.998
+        },
+        {
+          "frame": 176,
+          "value": 12.998
+        },
+        {
+          "frame": 177,
+          "value": 12.998
+        }
+      ],
+      "closest_other_frames": [
+        {
+          "frame": 166,
+          "value": 52.882
+        },
+        {
+          "frame": 165,
+          "value": 58.278
+        },
+        {
+          "frame": 253,
+          "value": 59.15
+        }
+      ],
+      "pass": true
+    },
+    "kotak": {
+      "reachable": false,
+      "frames": [
+        261,
+        383
+      ],
+      "heldFrames": 0,
+      "rest_offset_before_grip_mm": 0,
+      "lift_before_fingers_closed_frames": [],
+      "slide_while_held_mm": 0,
+      "offset_when_release_starts_mm": null,
+      "return_offset_mm": 0,
+      "max_ik_error_held_mm": null,
+      "max_nearest_hand_point_held_mm": null,
+      "min_hand_to_object_mm": 12.3934,
+      "min_hand_to_other_objects_mm": 39.114,
+      "min_hand_to_table_mm": 32.187,
+      "peak_wrist_deg": 58.86,
+      "worst_wrist_frames": [
+        {
+          "frame": 276,
+          "value": 58.862
+        },
+        {
+          "frame": 275,
+          "value": 56.178
+        },
+        {
+          "frame": 277,
+          "value": 55.937
+        }
+      ],
+      "worst_gap_frames": [],
+      "closest_table_frames": [
+        {
+          "frame": 365,
+          "value": 32.187
+        },
+        {
+          "frame": 347,
+          "value": 46.996
+        },
+        {
+          "frame": 348,
+          "value": 47.034
+        }
+      ],
+      "closest_other_frames": [
+        {
+          "frame": 364,
+          "value": 39.114
+        },
+        {
+          "frame": 361,
+          "value": 39.292
+        },
+        {
+          "frame": 274,
+          "value": 43.784
+        }
+      ],
+      "pass": true
+    }
+  },
+  "frames_with_rigo_and_handling_on_same_joint": 0,
+  "pass": true
+}

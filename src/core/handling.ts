@@ -45,6 +45,8 @@ type ActionPlan = HandleAction & {
   readonly yawBody: number
   readonly arcUp: number
   readonly arcBack: number
+  /** Unreachable fallback: how far short of the grasp the hand stops (metres, towards the shoulder). */
+  readonly shortfall: number
   readonly reachable: boolean
   readonly predictedMiss: number
 }
@@ -144,7 +146,7 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
     const grasp = graspFrame(obj.shape, objYaw, approach, hands[hand])
     const rel = wrap(approach - h)
     const yawBody = clamp(0.5 * rel - s * 0.1, -0.5, 0.5)
-    const draft: ActionPlan = { ...a, hand, t0, t1, k, obj, grasp, lean: LEAN_BASE, yawBody, arcUp: 0.08 * sizeScale, arcBack: -0.041 * sizeScale, reachable: true, predictedMiss: 0 }
+    const draft: ActionPlan = { ...a, hand, t0, t1, k, obj, grasp, lean: LEAN_BASE, yawBody, arcUp: 0.08 * sizeScale, arcBack: -0.041 * sizeScale, shortfall: 0, reachable: true, predictedMiss: 0 }
     // Lean only as much as the reach needs (never less than the attentive base lean).
     const missAt = (lean: number) => {
       const p = { ...draft, lean }
@@ -164,6 +166,20 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
     const reachable = miss <= 0.0005
     if (!reachable) diags.push({ code: 'UNREACHABLE_TARGET', actor: rig.id, frame: a.start, target: a.object, observed: +(miss * 1000).toFixed(1), limit: 0.5, unit: 'mm', severity: 'warning', suggestion: `"${a.object}" is ${(miss * 1000).toFixed(0)} mm beyond the ${hand} hand even with a ${LEAN_MAX.toFixed(2)} rad lean. The hand reaches towards it and stays open; the object is not moved. Move the actor or the object closer.` })
     let plan: ActionPlan = { ...draft, lean, reachable, predictedMiss: miss }
+    if (!reachable) {
+      // Measured fallback: the open hand reaches towards the object and stops 10 mm short of it.
+      for (let sf = 0; sf <= 0.3; sf += 0.005) {
+        const p = { ...plan, shortfall: sf * sizeScale }
+        let clear = Infinity
+        for (const u of [0.6, 0.8, 0.93, 1.5, 2.5, 3.5, 4.0, 4.1]) {
+          const fr = a.start + u * k * fps
+          const r = poseHandlingWith({ rig, fps, objects: input.objects, supports: input.supports ?? [], actions: [...actions, p], hands, handlingHands: [hand], diagnostics: [], sizeScale }, base(Math.round(fr)), fr)
+          for (const q of handPoints(hands[hand], r.world[`wrist.${hand}`], r.hands[hand])) clear = Math.min(clear, sdfWorld(obj.shape, obj.rest, q))
+        }
+        plan = p
+        if (clear >= 0.01) break
+      }
+    }
     // Approach arc: the lowest of a few candidate arcs (from behind, then from the front) along which the
     // open hand clears the neighbouring objects by 8 mm and does not enter the target before touching it.
     const candidates: [number, number][] = []
@@ -171,14 +187,15 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
     let chosen: ActionPlan | undefined, bestScore = -Infinity, bestPlan = plan
     for (const [up, back] of candidates) {
       const p = { ...plan, arcUp: up, arcBack: back }
-      let other = Infinity, self = Infinity
-      for (const u of [0.15, 0.3, 0.45, 0.6, 0.7, 0.78, 0.84, 0.88, 0.91, 4.02, 4.08, 4.15, 4.25, 4.35]) {
+      let other = Infinity, self = Infinity, surface = Infinity
+      for (const u of [...Array.from({ length: 18 }, (_, i) => 0.05 + i * 0.047), ...Array.from({ length: 12 }, (_, i) => 4.0 + i * 0.04)]) {
         const fr = a.start + u * k * fps
         const r = poseHandlingWith({ rig, fps, objects: input.objects, supports: input.supports ?? [], actions: [...actions, p], hands, handlingHands: [hand], diagnostics: [], sizeScale }, base(Math.round(fr)), fr)
         const pts = handPoints(hands[hand], r.world[`wrist.${hand}`], r.hands[hand])
         for (const o of input.objects) for (const q of pts) { const v = sdfWorld(o.shape, r.props[o.id], q); if (o.id === a.object) self = Math.min(self, v); else other = Math.min(other, v) }
+        for (const sp of input.supports ?? []) for (const q of pts) surface = Math.min(surface, supportDistance(sp, q))
       }
-      const score = Math.min(other - 0.008, self - 0.0003)
+      const score = Math.min(other - 0.008, self, surface - 0.005)
       if (score >= 0) { chosen = p; break }
       if (score > bestScore) { bestScore = score; bestPlan = p }
     }
@@ -187,6 +204,11 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
     actions.push(plan)
   }
   return { rig, fps, objects: input.objects, supports: input.supports ?? [], actions, hands, handlingHands: [...new Set(actions.map(a => a.hand))], diagnostics: diags, sizeScale }
+}
+
+/** Signed distance from a world point to a support slab. */
+export function supportDistance(sp: Support, p: V3): number {
+  return sdfWorld({ kind: 'box', size: sp.size, round: 0.0001 }, { p: sp.center, q: qY(sp.yaw ?? 0) }, p)
 }
 
 /** World-space surface samples of a posed hand. */
@@ -268,7 +290,8 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number): Handl
       objP = add(objP, [0, (0.027 * Math.sin(lf * Math.PI) + 0.014 * roll) * hs, 0])
       objQ = qNorm(qMul(qShow, obj.rest.q))
     }
-    const grab = wristTarget(act.grasp, frameQ, objP)
+    let grab = wristTarget(act.grasp, frameQ, objP)
+    if (act.shortfall > 0) grab = addScaled(grab, norm(sub(A, grab)), act.shortfall)
     const homeTarget = add(base.pelvis.p, inHeading(h, [sd * (d.shoulderWidth + 0.35 * (d.upperArm + d.forearm)), (base[`shoulder.${side}`].p[1] - base.pelvis.p[1]) - 0.35 * (d.upperArm + d.forearm), 0.29 * (d.upperArm + d.forearm)]))
     const home = lerp3(B0.p, homeTarget, ready)
     const arc = inHeading(h, [sd * 0.061 * hs, act.arcUp, act.arcBack])

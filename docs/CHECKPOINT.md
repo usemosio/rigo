@@ -36,19 +36,19 @@ diagnostics, MP4 export + supplied verify.mjs, 4th actor via extension.
   adapter (`rigo.figure@1`) renders it; custom parts/adapters/verbs via extensions.
 
 ## Active milestone
-M6 (authoring SDK). Order: M5 → M6 → M7 → M8 → M9.
-
-## Remaining work
-See task list in this file's "Status" section (updated as milestones progress).
+M9 (agent experience). M5–M8 done locally. Order: M5 → M6 → M7 → M8 → M9.
 
 ## Status
 | Milestone | Status | Evidence |
 |---|---|---|
-| M5 | COMPLETE (local) | registration tests (src, minified), verify negative tests (13), `npm run test:integration` PASS 17/17 (clean copy → npm ci → build → pack → fresh consumer w/ custom actor+verb → still/render/verify full/preview), `npm run verify` PASS (portrait+landscape), CI workflow added (not run on GitHub: no push authorization) |
-| M6 | not started | — |
-| M7 | not started | — |
-| M8 | not started | — |
-| M9 | not started | — |
+| M5 | COMPLETE (local) | registration tests (src, minified); verify negative tests (15); `npm run test:integration` PASS 20/20 (clean copy → npm ci → build → pack → fresh consumer: custom actor + verb, character() + custom part, built-in; still/render/verify full/preview; docs+skills shipped); `npm run verify` PASS; CI workflow written (never run on GitHub: no push authorization) |
+| M6 | COMPLETE (local) | `character()` + `@usemosio/rigo/model` + `definePart`/`figureAdapterWith`/`defineAnatomy`; 3 unseen characters (nenek, pakBudi, bolt) 13 lines each, no core branches; docs/M6-AUTHORING.md; test/character.test.ts |
+| M7 | COMPLETE (local) | sit/stand, take/carry/place (two-hand, handover), run, enter/exit, turnTo, nod/shake/glance/lean/listen/speak/shrug/present/pointAt/think/pose, personality, masks/priorities, saccades, PROP_IN_BODY; test/acting.test.ts (9) |
+| M8 | COMPLETE (local) | 4 benchmarks, 6 MP4s all `verify full` PASS, contact sheets + stills in docs/benchmarks, numbers + limitations in docs/M8-BENCHMARKS.md; verifier now pixel-space |
+| M9 | IN PROGRESS | CLI (`rigo preview/still/render/verify/doctor`), README, docs/SDK.md, docs/ARCHITECTURE.md, skills/rigo (7 files); freeze commit dd9ee35; independent authoring self-test running |
 
 ## Exact next steps
-1. M6: `src/author/character.ts` (character(), anatomy), `src/model/` (L2 helpers), `src/figure/three.ts` (generic figure adapter, parts registry), examples/characters/{nenek,vendor,robot}.ts, add `@usemosio/rigo/figure` export.
+1. Collect the authoring self-test result (fresh agent, packed package from dd9ee35, brief in the scratchpad `ax/BRIEF.md`),
+   record it in docs/EVIDENCE.md (AX section), fix doc gaps it found, re-run tests/integration.
+2. Update docs/EVIDENCE.md header for M5–M9, final report (Indonesian) with status per milestone.
+3. Do NOT push/publish without explicit authorization.

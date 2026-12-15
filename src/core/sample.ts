@@ -5,7 +5,7 @@ import {
   type Anchor, type Q, type V3, QI, add, addScaled, clamp, compose, dist, lerp, lerp3, norm, qAimDown, qConj, qMul, qNorm,
   qRotate, qSlerp, qX, qY, qZ, ramp, scale, smoother, sub, transformPoint, inverseTransformPoint, PI, TAU,
 } from './math.ts'
-import { EXPRESSIONS, NEUTRAL, blinkAt, clampFace, type Face } from './face.ts'
+import { EXPRESSIONS, NEUTRAL, blinkAt, clampFace, resolveExpression, type Face } from './face.ts'
 import { footAt, rootAt, travelAt, type FootState } from './locomotion.ts'
 import { solveTwoBone } from './ik.ts'
 import type { ArmGoal, BodyDelta, GestureCtx } from './registry.ts'
@@ -49,6 +49,8 @@ function outOfTorso(p: V3, d: Rig['dims']): V3 {
 }
 
 export function sample(plan: Plan, frame: number): Sample {
+  // Stop-motion style: hold each pose for `steps` frames (deterministic: depends only on the frame number).
+  if (plan.motion && plan.motion.steps > 1) frame = Math.floor(frame / plan.motion.steps) * plan.motion.steps
   return sampleAt(plan, seconds(frame, plan))
 }
 
@@ -143,7 +145,7 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
     acts.push({ tr, w, local: lt, u: clamp(lt / dur) })
   }
   acts.sort((a, b) => a.tr.priority - b.tr.priority || (a.tr.id < b.tr.id ? -1 : 1))
-  let mf = factorCache.get(plan); if (!mf) { mf = motionFactors(plan.personality); factorCache.set(plan, mf) }
+  let mf = factorCache.get(plan); if (!mf) { const m0 = motionFactors(plan.personality); mf = { ...m0, overshoot: m0.overshoot * (1 - (plan.motion?.snap ?? 0)) }; factorCache.set(plan, mf) }
   const seatS = seatState(plan, t)
 
   // 3. Gait: feet from the world-space plan.
@@ -179,6 +181,7 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
   const ctxFor = (a: Act, toChest: (p: V3) => V3): GestureCtx => ({
     t, local: a.local, start: a.tr.t0, dur: a.tr.t1 - a.tr.t0, u: a.u, weight: a.w, opts: a.tr.opts, side: a.tr.side, rig, actor: plan.actor, seed: plan.seed,
     shoulder: sh, reach, rest, toChest, target: id => plan.world[id], personality: plan.personality,
+    expression: name => { const k = resolveExpression(name, plan.expressions); return k ? plan.expressions[k] ?? EXPRESSIONS[k] : undefined },
   })
 
   // 5. Body layers.
@@ -440,7 +443,7 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
   const face: Face = { ...NEUTRAL }
   let replace = 0
   for (const a of acts) if (a.tr.def.replacesBaseline && a.tr.def.face) replace += a.w
-  const baseline = EXPRESSIONS[plan.baseline] ?? {}
+  const baseline = plan.expressions[plan.baseline] ?? EXPRESSIONS[plan.baseline] ?? {}
   for (const [ch, v] of Object.entries(baseline)) face[ch] = (face[ch] ?? 0) + v * (1 - clamp(replace))
   for (const a of acts) {
     if (!allowed(a, 'face')) continue

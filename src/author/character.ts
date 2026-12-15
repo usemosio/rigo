@@ -2,7 +2,7 @@
 // Everything has defaults; every default can be overridden; unknown part kinds are passed to custom part builders.
 import type { Capability, Proportions, Recipe } from '../core/types.ts'
 import { type Personality, type PersonalityName, motionFactors, resolvePersonality } from '../core/personality.ts'
-import type { Color, FaceSpec, FigureSpec, MaterialSpec, PartSpec, Pattern } from './figure.ts'
+import type { Color, FaceSpec, FigureSpec, LimbStyle, MaterialSpec, PartSpec, Pattern, Shading } from './figure.ts'
 
 export type Garment = { readonly kind?: string; readonly color?: Color; readonly pattern?: Pattern | Pattern['kind']; readonly colors?: readonly Color[]; readonly sleeves?: 'long' | 'short' | 'none' }
 export type CharacterSpec = {
@@ -22,8 +22,12 @@ export type CharacterSpec = {
     readonly armRatio?: number // arm length / height (default from body length)
     readonly shoulders?: number // 0 narrow … 1 broad
     readonly headShape?: 'sphere' | 'box' | 'bean' | 'none'
-    readonly torsoShape?: 'pear' | 'barrel' | 'column' | 'box' | 'bean' | 'none'
+    readonly torsoShape?: 'pear' | 'barrel' | 'column' | 'box' | 'bean' | 'stroke' | 'none'
     readonly headWidth?: number // horizontal head scale (1 = round)
+    /** Custom torso silhouette: [u, k] pairs from hips (u=0) to shoulders (u=1), k = radius multiplier. */
+    readonly torsoProfile?: readonly (readonly [number, number])[]
+    /** Front-to-back depth of the torso as a fraction of its width (default 0.88; ~0.6 for realistic adults). */
+    readonly torsoDepth?: number
   }
   readonly skin?: Color
   readonly face?: { readonly eyes?: Partial<FaceSpec['eyes']> & { style?: FaceSpec['eyes']['style'] }; readonly brows?: Partial<FaceSpec['brows']>; readonly nose?: Partial<FaceSpec['nose']>; readonly mouth?: Partial<FaceSpec['mouth']>; readonly cheeks?: Partial<FaceSpec['cheeks']>; readonly ears?: boolean }
@@ -31,7 +35,8 @@ export type CharacterSpec = {
   readonly facialHair?: { readonly moustache?: Color; readonly beard?: Color }
   readonly top?: Garment & { readonly kind?: 'shirt' | 'tunic' | 'kebaya' | 'tshirt' | 'coat' | 'shell' }
   readonly bottom?: Garment & { readonly kind?: 'pants' | 'shorts' | 'sarong' | 'skirt' | 'long-skirt' | 'robot' }
-  readonly shoes?: Color
+  /** Shoe colour, or null for no shoes (bare feet, stick legs). */
+  readonly shoes?: Color | null
   readonly hands?: 'cartoon' | 'mitten' | 'claw' | 'none'
   readonly headwear?: {
     readonly kind: 'hijab' | 'cap' | 'beret' | 'kopiah' | 'helmet' | 'bandana' | (string & {}); readonly color?: Color; readonly pattern?: Pattern | Pattern['kind']; readonly colors?: readonly Color[]
@@ -48,6 +53,12 @@ export type CharacterSpec = {
   /** Escape hatch: override any derived rig measurement. */
   readonly rig?: Partial<Proportions>
   readonly outline?: { readonly color?: Color; readonly width?: number } | false
+  /** Rendering technique for every material (and parts), geometry detail, and stroke ink for line-art limbs. */
+  readonly look?: { readonly shading?: Shading; readonly detail?: number; readonly stroke?: { readonly color?: Color; readonly width?: number } }
+  /** Limb drawing: 'tube' (default), 'stroke' (ink lines), 'segments' (rigid parts), 'none' (draw them in a part). */
+  readonly limbs?: { readonly arms?: LimbStyle; readonly legs?: LimbStyle; readonly armRadius?: number; readonly legRadius?: number }
+  /** Motion style: steps = hold each pose N frames (stop-motion "on twos"); snap 0..1 = sharper, mechanical transitions. */
+  readonly motion?: { readonly steps?: number; readonly snap?: number }
 }
 
 export type Anatomy = {
@@ -136,9 +147,11 @@ export function character(spec: CharacterSpec): Recipe {
     version: 1,
     head: { radius: r, scale: [P.headWidth ?? 1.04, 1, 0.98], shape: P.headShape ?? 'sphere' },
     skin: { color: skin, roughness: 0.75 },
-    torso: { shape: P.torsoShape ?? (P.belly !== undefined && P.belly > 0.5 ? 'pear' : spec.top?.kind === 'shell' ? 'box' : 'bean'), radius: proportions.torsoDepth ?? 0.15, depth: 0.88, material: 'top' },
-    arms: { radius: Math.max(0.025, 0.24 * (proportions.torsoDepth ?? 0.15)), sleeve: spec.top?.sleeves ?? (spec.top?.kind === 'tshirt' ? 'short' : 'long'), material: 'top', hand: spec.hands ?? 'cartoon', handSize: Math.max(0.045, r * 0.3) },
-    legs: { radius: Math.max(0.03, 0.3 * (proportions.torsoDepth ?? 0.15)), style: bottomKind, material: 'bottom', shoe: { color: spec.shoes ?? '#2a201c', roughness: 0.6 } },
+    torso: { shape: P.torsoShape ?? (P.belly !== undefined && P.belly > 0.5 ? 'pear' : spec.top?.kind === 'shell' ? 'box' : 'bean'), radius: proportions.torsoDepth ?? 0.15, depth: P.torsoDepth ?? 0.88, material: 'top', profile: P.torsoProfile },
+    arms: { radius: spec.limbs?.armRadius ?? Math.max(0.025, 0.24 * (proportions.torsoDepth ?? 0.15)), sleeve: spec.top?.sleeves ?? (spec.top?.kind === 'tshirt' ? 'short' : 'long'), material: 'top', hand: spec.hands ?? 'cartoon', handSize: Math.max(0.045, r * 0.3), style: spec.limbs?.arms },
+    legs: { radius: spec.limbs?.legRadius ?? Math.max(0.03, 0.3 * (proportions.torsoDepth ?? 0.15)), style: bottomKind, material: 'bottom', shoe: spec.shoes === null ? null : { color: spec.shoes ?? '#2a201c', roughness: 0.6 }, limb: spec.limbs?.legs },
+    shading: spec.look?.shading, detail: spec.look?.detail,
+    stroke: spec.look?.stroke ? { color: spec.look.stroke.color ?? '#1b1b1f', width: spec.look.stroke.width ?? 0.012 } : undefined,
     face,
     materials: { top: mat(spec.top, '#3d7ea6'), bottom: mat(spec.bottom, '#33384a') },
     parts,
@@ -147,6 +160,6 @@ export function character(spec: CharacterSpec): Recipe {
   return {
     id: spec.renderer ?? FIGURE_RENDERER, actor: spec.id, proportions, capabilities: [...caps],
     style: { name: spec.name ?? spec.id, anatomy: anatomy.id, figure },
-    personality, timingOffset: f.onsetLag,
+    personality, timingOffset: f.onsetLag, ...(spec.motion ? { motion: spec.motion } : {}),
   }
 }

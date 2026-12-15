@@ -107,7 +107,7 @@ registerVerb({
     const e = resolveExpression(c.opts.emotion) ?? 'surprise'
     const k = typeof c.opts.weight === 'number' ? c.opts.weight : 1
     const lead = smoother(c.local / 0.08), mid = smoother((c.local - 0.04) / 0.12), late = smoother((c.local - 0.1) / 0.2)
-    const src = EXPRESSIONS[e]
+    const src = c.expression(c.opts.emotion) ?? EXPRESSIONS[e]
     const out: Record<string, number> = {}
     for (const [ch, v] of Object.entries(src)) {
       const stage = ch === 'pupil' || ch.startsWith('eye') || ch.startsWith('lid') ? lead : ch.startsWith('brow') ? mid : late
@@ -149,7 +149,7 @@ registerVerb({
 // Express: sustained facial expression without body acting.
 registerVerb({
   id: 'mosio.express@1', verb: 'express', envelope: { in: 0.2, out: 0.25 }, replacesBaseline: true,
-  face: c => EXPRESSIONS[resolveExpression(c.opts.emotion) ?? 'neutral'] ?? {},
+  face: c => c.expression(c.opts.emotion) ?? EXPRESSIONS.neutral,
 })
 
 // Core verbs: the compiler/sampler implements them directly.

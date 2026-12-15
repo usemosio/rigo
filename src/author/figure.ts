@@ -4,9 +4,13 @@
 export type Color = string
 export type PatternKind = 'plain' | 'plaid' | 'check' | 'stripes' | 'dots' | 'batik' | 'floral' | 'knit'
 export type Pattern = { readonly kind: PatternKind; readonly colors?: readonly Color[]; readonly scale?: number }
-export type MaterialSpec = { readonly color: Color; readonly pattern?: Pattern; readonly roughness?: number; readonly metalness?: number; readonly emissive?: Color }
+/** Rendering technique for materials: lit PBR, cel/toon bands, unlit flat colour, matte clay with fingerprints, faceted low-poly. */
+export type Shading = 'standard' | 'toon' | 'flat' | 'clay' | 'lowpoly'
+export type MaterialSpec = { readonly color: Color; readonly pattern?: Pattern; readonly roughness?: number; readonly metalness?: number; readonly emissive?: Color; readonly shading?: Shading }
+/** How limbs are drawn: soft tubes, constant-width ink strokes, rigid segments, or nothing (draw them in a part). */
+export type LimbStyle = 'tube' | 'stroke' | 'segments' | 'none'
 
-export type EyeStyle = 'cartoon' | 'dot' | 'sleepy' | 'none'
+export type EyeStyle = 'cartoon' | 'dot' | 'sleepy' | 'almond' | 'none'
 export type FaceSpec = {
   readonly eyes: { readonly style: EyeStyle; readonly size: number; readonly spacing: number; readonly height: number; readonly iris: Color; readonly lashes: boolean }
   readonly brows: { readonly style: 'thick' | 'thin' | 'none'; readonly color: Color }
@@ -23,9 +27,19 @@ export type FigureSpec = {
   readonly version: 1
   readonly head: { readonly radius: number; readonly scale: readonly [number, number, number]; readonly shape: 'sphere' | 'box' | 'bean' | 'none' }
   readonly skin: MaterialSpec
-  readonly torso: { readonly shape: 'pear' | 'barrel' | 'column' | 'box' | 'bean' | 'none'; readonly radius: number; readonly depth: number; readonly material: string }
-  readonly arms: { readonly radius: number; readonly sleeve: 'long' | 'short' | 'none'; readonly material: string; readonly hand: 'cartoon' | 'mitten' | 'claw' | 'none'; readonly handSize: number }
-  readonly legs: { readonly radius: number; readonly style: 'pants' | 'shorts' | 'sarong' | 'skirt' | 'long-skirt' | 'robot' | 'none'; readonly material: string; readonly shoe: MaterialSpec }
+  readonly torso: {
+    readonly shape: 'pear' | 'barrel' | 'column' | 'box' | 'bean' | 'stroke' | 'none'; readonly radius: number; readonly depth: number; readonly material: string
+    /** Custom silhouette: [u, k] pairs, u = 0 (hips) … 1 (shoulders), k = radius multiplier. Overrides `shape`. */
+    readonly profile?: readonly (readonly [number, number])[]
+  }
+  readonly arms: { readonly radius: number; readonly sleeve: 'long' | 'short' | 'none'; readonly material: string; readonly hand: 'cartoon' | 'mitten' | 'claw' | 'none'; readonly handSize: number; readonly style?: LimbStyle }
+  readonly legs: { readonly radius: number; readonly style: 'pants' | 'shorts' | 'sarong' | 'skirt' | 'long-skirt' | 'robot' | 'none'; readonly material: string; readonly shoe: MaterialSpec | null; readonly limb?: LimbStyle }
+  /** Default shading for every material of the figure (and of parts that call ctx.material). */
+  readonly shading?: Shading
+  /** Geometry detail multiplier (1 = default; 0.2–0.4 gives faceted low-poly shapes). */
+  readonly detail?: number
+  /** Ink used by stroke limbs/torso. */
+  readonly stroke?: { readonly color: Color; readonly width: number }
   readonly face: FaceSpec
   readonly materials: Readonly<Record<string, MaterialSpec>>
   readonly parts: readonly PartSpec[]

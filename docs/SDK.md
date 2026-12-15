@@ -77,15 +77,15 @@ Pure data (JSON-serializable). Every field is optional except `id`.
 |---|---|
 | `id` | simple identifier; seeds blinks and variation |
 | `anatomy` | `'humanoid'` (default), `'roller'`, or an `Anatomy` object (§2.3) |
-| `proportions` | `height` (m, default 1.6), `headRatio` (0.13 realistic … 0.5 chibi), `build`, `belly`, `shoulders` (0–1), `legRatio`, `armRatio`, `headWidth`, `headShape: 'sphere'\|'box'\|'bean'\|'none'`, `torsoShape: 'pear'\|'barrel'\|'column'\|'box'\|'bean'\|'none'` |
+| `proportions` | `height` (m, default 1.6), `headRatio` (0.13 realistic … 0.5 chibi), `build`, `belly`, `shoulders` (0–1), `legRatio`, `armRatio`, `headWidth`, `headShape: 'sphere'\|'box'\|'bean'\|'none'`, `torsoShape: 'pear'\|'barrel'\|'column'\|'box'\|'bean'\|'stroke'\|'none'`, `torsoProfile: [[u, k], …]` (custom silhouette, u hips→shoulders, k radius factor), `torsoDepth` (front/back depth ratio, 0.88 default, ~0.6 realistic) |
 | `skin` | color |
-| `face` | `eyes {style: 'cartoon'\|'dot'\|'sleepy'\|'none', size, spacing, height, iris, lashes}`, `brows {style: 'thick'\|'thin'\|'none', color}`, `nose {style: 'button'\|'long'\|'none'}`, `mouth {style: 'cartoon'\|'line'\|'none', lip}`, `cheeks {blush: boolean, color}`, `ears: boolean` |
+| `face` | `eyes {style: 'cartoon'\|'dot'\|'sleepy'\|'almond'\|'none', size, spacing, height, iris, lashes}`, `brows {style: 'thick'\|'thin'\|'none', color}`, `nose {style: 'button'\|'long'\|'none'}`, `mouth {style: 'cartoon'\|'line'\|'none', lip}`, `cheeks {blush: boolean, color}`, `ears: boolean` |
 | `hair` | `{ style: 'none'\|'short'\|'bun'\|'bob'\|'spiky'\|'long', color }` |
 | `facialHair` | `{ moustache?: color, beard?: color }` |
 | `top` | `{ kind: 'shirt'\|'tunic'\|'kebaya'\|'tshirt'\|'coat'\|'shell', color, pattern, colors, sleeves: 'long'\|'short'\|'none' }` |
 | `bottom` | `{ kind: 'pants'\|'shorts'\|'sarong'\|'skirt'\|'long-skirt'\|'robot', color, pattern, colors }` |
 | `pattern` | `'plaid'\|'check'\|'stripes'\|'dots'\|'batik'\|'floral'\|'knit'` (with `colors: [...]`) |
-| `shoes` | color |
+| `shoes` | color, or `null` for none |
 | `hands` | `'cartoon'\|'mitten'\|'claw'\|'none'` (`none` removes grip capabilities) |
 | `headwear` | `{ kind, color, pattern, colors, side?, drape? }`. Kinds and their look: `hijab` (head shell with a face opening; hides ears and all hair; `drape: 'short'` default collar to the shoulders, `'cape'` over shoulders and chest, `'none'`; a `hair.style: 'bun'` becomes a covered bump), `kopiah` (black cap/peci), `cap` (baseball cap with brim), `beret` (tilts to `side`), `helmet`, `bandana` (thin band around the forehead, **not** a headscarf), or a custom part name |
 | `accessories` | `{ kind: 'glasses', shape: 'round'\|'square' }`, `{ kind: 'apron', color }`, or any part spec |
@@ -94,6 +94,9 @@ Pure data (JSON-serializable). Every field is optional except `id`.
 | `capabilities` | `{ add?: [...], remove?: [...] }` |
 | `rig` | escape hatch: override any derived `Proportions` field |
 | `outline` | `{ color, width }` or `false` |
+| `look` | `{ shading: 'standard'\|'toon'\|'flat'\|'clay'\|'lowpoly', detail?: number, stroke?: { color, width } }`: the rendering technique for every material (parts that call `c.material` follow it); `detail` scales geometry segments (0.2–0.4 = faceted) |
+| `limbs` | `{ arms?, legs?: 'tube'\|'stroke'\|'segments'\|'none', armRadius?, legRadius? }`: soft tubes, ink strokes (line art; with `torsoShape: 'stroke'` they meet at neck and hips like a stick figure), rigid segments with ball joints, or nothing (draw limbs in a part) |
+| `motion` | `{ steps?: number, snap?: 0..1 }`: `steps: 2` holds every pose for 2 frames (stop-motion "on twos"); `snap` shortens transitions and removes overshoot (mechanical) |
 
 Personality presets: `neutral, confident, nervous, elderly, energetic, lazy, angry, exhausted, playful`.
 They change tempo, amplitude, stride, bob, arm swing, stoop, fidget, overshoot and gesture onset — not the score.
@@ -147,7 +150,9 @@ ratio). Anchor frames: +Y up, +Z forward, +X the character's left; `chest` sits 
 Other fields: `params`, `head {rx, ry, rz, shape}`,
 `surf(u, v, d)` / `surfQuat(u, v)` (points on the face surface, u,v ∈ [−1, 1]), `material(spec | color)`,
 `outline(mesh)`, `anchors` (`root, pelvis, spine, chest, neck, head, head.top, face, wrist.L/R, hand.L/R, ankle.L/R`).
-Return `{ update?, hidesFace?, hidesEars?, hidesHairTop? }`. `update(pose, ctx)` gets the sampled pose: `pose.face`
+Also `shading` and `detail` (match the character's look) and anchors for every limb joint (`shoulder.L/R`,
+`elbow.L/R`, `hip.L/R`, `knee.L/R`) so a part can draw its own limbs, pads or tentacles; `update`'s `ctx.world` has every joint's
+world transform. Return `{ update?, hidesFace?, hidesEars?, hidesHairTop? }`. `update(pose, ctx)` gets the sampled pose: `pose.face`
 channels (`smile`, `mouth.open`, `mouth.round`, `lid.L`, `brow.L`, `eye.x`, custom channels from your verbs…).
 
 Model helpers (`@usemosio/rigo/model`): `ellipsoid`, `roundedBox`, `lathe(profile)`, `loft(sections)`, `TaperedTube`,
@@ -194,6 +199,9 @@ Common options on every track: `in`/`out` (envelope seconds), `priority`, `mask`
 | `idle`, `hold` | — | `hold` = intentional stillness: suppresses idle weight shifts and quiets breathing |
 
 Emotions: `happy, surprise, sad, angry, laugh, joy, neutral` (aliases `shock, mad, senang, kaget, sedih, kesal, tertawa`).
+Add your own with `defineExtension({ id, expressions: { smug: { smile: 0.4, 'brow.L': 0.5, 'mouth.side': 0.8 } } })`:
+any channel name works (custom ones reach parts through `pose.face`). Unknown names give `UNKNOWN_EXPRESSION`.
+Helpers in `@usemosio/rigo/model`: `styledMaterial(spec, repeat, shading)`, `toonGradient()`, `clayBumpTexture()`, `limbPath`.
 
 ### Custom verbs
 

@@ -1,6 +1,7 @@
 // Score + rig + world → immutable plan. All planning (root path, footsteps, contact windows,
 // grip bindings, blink events) happens here once; sampling a frame is a pure function of (plan, time).
-import { type Anchor, type Q, type V3, QI, add, addScaled, anchor, compose, dist, norm, qRotate, qX, qY, scale, sub, transformPoint, len } from './math.ts'
+import { EXPRESSIONS, resolveExpression } from './face.ts'
+import { type Anchor, type Q, type V3, QI, add, addScaled, anchor, compose, dist, norm, qRotate, qX, qY, scale, sub, transformPoint, len, clamp } from './math.ts'
 import { blinkEvents, type BlinkEvent } from './face.ts'
 import { type FootPlan, type Placement, type RootPath, type RootSeg, type Step, footPlacement, planSteps, rootAt, travelYaw } from './locomotion.ts'
 import { getVerb, type VerbDef } from './registry.ts'
@@ -38,6 +39,10 @@ export type Plan = {
   readonly durationFrames: number
   readonly timingOffset: number
   readonly baseline: string
+  /** Expressions added by extensions (merged over the built-in ones). */
+  readonly expressions: Readonly<Record<string, Readonly<Record<string, number>>>>
+  /** Motion style from the recipe: pose held for `steps` frames; `snap` sharpens transitions. */
+  readonly motion: { readonly steps: number; readonly snap: number }
   readonly world: WorldTargets
   readonly tracks: readonly CompiledTrack[]
   readonly root: RootPath
@@ -62,7 +67,9 @@ export type CompileInput = {
   readonly world: WorldTargets
   readonly seed: number
   readonly actor?: string
-  readonly recipe?: Pick<Recipe, 'timingOffset' | 'actor' | 'personality'> & { baseline?: string }
+  readonly recipe?: Pick<Recipe, 'timingOffset' | 'actor' | 'personality' | 'motion'> & { baseline?: string }
+  /** Named expressions from extensions. */
+  readonly expressions?: Readonly<Record<string, Readonly<Record<string, number>>>>
   readonly props?: readonly PropDef[]
   /** Verbs passed explicitly (extensions). Looked up before global and built-in verbs. */
   readonly verbs?: readonly VerbDef[]
@@ -160,8 +167,13 @@ export function compile(input: CompileInput): Plan {
     for (const v of def.validate?.(tr.opts, rig) ?? []) diags.push({ ...v, actor, frame: tr.start })
     const t0 = seconds(tr.start, clock), t1 = seconds(tr.end, clock)
     const num = (x: unknown, d: number) => (typeof x === 'number' && Number.isFinite(x) ? x : d)
-    tracks.push({ ...tr, verb: def.verb, t0, t1, def, side: parseSide(tr.opts.hand), envIn: num(tr.opts.in, def.envelope?.in ?? 0.2), envOut: num(tr.opts.out, def.envelope?.out ?? 0.3), priority: num(tr.opts.priority, def.priority ?? 0), mask: Array.isArray(tr.opts.mask) ? (tr.opts.mask as string[]) : typeof tr.opts.mask === 'string' ? [tr.opts.mask] : undefined })
+    const snapK = 1 - 0.65 * clamp(input.recipe?.motion?.snap ?? 0)
+    tracks.push({ ...tr, verb: def.verb, t0, t1, def, side: parseSide(tr.opts.hand), envIn: num(tr.opts.in, (def.envelope?.in ?? 0.2) * snapK), envOut: num(tr.opts.out, (def.envelope?.out ?? 0.3) * snapK), priority: num(tr.opts.priority, def.priority ?? 0), mask: Array.isArray(tr.opts.mask) ? (tr.opts.mask as string[]) : typeof tr.opts.mask === 'string' ? [tr.opts.mask] : undefined })
   }
+
+  // Emotion names must resolve to a built-in or extension expression.
+  for (const tr of tracks) if (tr.opts.emotion !== undefined && !resolveExpression(tr.opts.emotion, input.expressions ?? {}))
+    diags.push({ code: 'UNKNOWN_EXPRESSION', actor, frame: tr.start, severity: 'warning', target: String(tr.opts.emotion), suggestion: `Unknown expression "${String(tr.opts.emotion)}". Built-in: ${Object.keys(EXPRESSIONS).join(', ')}${Object.keys(input.expressions ?? {}).length ? `; extensions: ${Object.keys(input.expressions!).join(', ')}` : ''}. Add one with defineExtension({ expressions: { name: { smile: 0.5, ... } } }).` })
 
   // 2. Root path: locomotion tracks and reach approaches in time order.
   let start: Placement = input.start ?? { p: world.start ?? [0, 0, 0], yaw: 0 }
@@ -335,6 +347,7 @@ export function compile(input: CompileInput): Plan {
     world: targets, tracks, root, feet, blinks: blinkEvents(seed, actor, seconds(score.durationFrames, clock)),
     reaches, grips: [], lifts, releases, props, diagnostics: diags, maxLean: MAX_LEAN, personality: input.recipe?.personality ?? NEUTRAL_PERSONALITY,
     seats, carry: carry.timelines, holds: carry.holds,
+    expressions: input.expressions ?? {}, motion: { steps: Math.max(1, Math.round(input.recipe?.motion?.steps ?? 1)), snap: clamp(input.recipe?.motion?.snap ?? 0) },
   }
 
   // 5. Grip bindings: probe the pose (props off) at grip start; bind once; never slide the prop.

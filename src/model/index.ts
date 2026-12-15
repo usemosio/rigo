@@ -1,6 +1,6 @@
 // Level 2 · procedural modeling helpers (Three.js). Used by the figure renderer and available to custom parts/adapters.
 import * as THREE from 'three'
-import type { MaterialSpec, Pattern } from '../author/figure.ts'
+import type { MaterialSpec, Pattern, Shading } from '../author/figure.ts'
 
 export type V2 = readonly [number, number]
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
@@ -134,6 +134,43 @@ export function patternTexture(base: string, p: Pattern): THREE.CanvasTexture | 
 
 const materials = new Map<string, THREE.MeshStandardMaterial>()
 /** Material from a serializable spec, cached by value. `repeat` controls pattern density per UV unit. */
+let toonRamp: THREE.DataTexture | null = null, clayBump: THREE.CanvasTexture | null = null
+/** Three-band ramp for cel shading. */
+export function toonGradient(): THREE.DataTexture {
+  if (toonRamp) return toonRamp
+  const t = new THREE.DataTexture(new Uint8Array([90, 90, 90, 255, 180, 180, 180, 255, 255, 255, 255, 255]), 3, 1, THREE.RGBAFormat)
+  t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true
+  return (toonRamp = t)
+}
+/** Soft procedural bumps (thumbprints, lumps) for clay. Deterministic. */
+export function clayBumpTexture(): THREE.CanvasTexture {
+  if (clayBump) return clayBump
+  const c = document.createElement('canvas'); c.width = c.height = 256
+  const g = c.getContext('2d')!; g.fillStyle = '#808080'; g.fillRect(0, 0, 256, 256)
+  let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647)
+  for (let i = 0; i < 220; i++) { const x = rnd() * 256, y = rnd() * 256, r = 4 + rnd() * 16, v = 110 + Math.floor(rnd() * 40); const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(${v},${v},${v},0.55)`); gr.addColorStop(1, 'rgba(128,128,128,0)'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill() }
+  for (let i = 0; i < 40; i++) { const x = rnd() * 256, y = rnd() * 256; g.strokeStyle = 'rgba(100,100,100,0.35)'; g.lineWidth = 1; for (let k = 0; k < 4; k++) { g.beginPath(); g.arc(x, y, 3 + k * 2.2, 0.3, 2.6); g.stroke() } }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3)
+  return (clayBump = t)
+}
+/** A material in one of the rendering techniques (cached like materialFrom). */
+export function styledMaterial(spec: MaterialSpec, repeat: [number, number] = [2, 2], shading: Shading = 'standard'): THREE.Material {
+  const tech = spec.shading ?? shading
+  if (tech === 'standard') return materialFrom(spec, repeat)
+  const key = JSON.stringify([spec, repeat, tech])
+  const hit = styled.get(key); if (hit) return hit
+  const base = materialFrom({ ...spec, shading: undefined }, repeat)
+  const color = base.map ? '#ffffff' : spec.color, map = base.map
+  let m: THREE.Material
+  if (tech === 'toon') m = new THREE.MeshToonMaterial({ color, map, gradientMap: toonGradient(), emissive: spec.emissive ? new THREE.Color(spec.emissive) : undefined })
+  else if (tech === 'flat') m = new THREE.MeshBasicMaterial({ color, map })
+  else if (tech === 'clay') m = new THREE.MeshStandardMaterial({ color, map, roughness: 0.97, metalness: 0, bumpMap: clayBumpTexture(), bumpScale: 0.9 })
+  else m = new THREE.MeshStandardMaterial({ color, map, roughness: spec.roughness ?? 0.7, metalness: spec.metalness ?? 0.05, flatShading: true })
+  m.userData.rigoCached = true
+  styled.set(key, m); return m
+}
+const styled = new Map<string, THREE.Material>()
+
 export function materialFrom(spec: MaterialSpec, repeat: [number, number] = [2, 2]): THREE.MeshStandardMaterial {
   const key = JSON.stringify([spec, repeat])
   const hit = materials.get(key); if (hit) return hit

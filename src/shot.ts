@@ -45,7 +45,7 @@ export function evaluateShot(s: Shot): { rigs: Record<string, Rig>; plans: Recor
     const b = s.performance.build(role, rig, recipe)
     if (b.score.fpsNum / b.score.fpsDen !== s.fps / s.fpsDen) throw new Error(`shot: performance clock ${b.score.fpsNum}/${b.score.fpsDen} differs from shot fps ${s.fps}/${s.fpsDen}`)
     rigs[role] = rig; builds[role] = b
-    plans[role] = compile({ rig, score: b.score, world: b.world, props: b.props, seed: s.seed, recipe, start: b.start, verbs: (s.extensions ?? []).flatMap(e => e.verbs ?? []) })
+    plans[role] = compile({ rig, score: b.score, world: b.world, props: b.props, seed: s.seed, recipe, start: b.start, verbs: (s.extensions ?? []).flatMap(e => e.verbs ?? []), fallbacks: Object.assign({}, ...(s.extensions ?? []).map(e => e.fallbacks ?? {})) })
   }
   return { rigs, plans, builds }
 }

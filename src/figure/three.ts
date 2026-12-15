@@ -241,8 +241,10 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
   anchors['head.top'].position.y = head.ry
   const surf = (u: number, v: number, dd = 0) => head.shape === 'box' ? v3(u * head.rx * 0.92, v * head.ry * 0.92, head.rz + dd) : onEllipsoid(head.rx, head.ry, head.rz, u, v, dd)
   const surfQuat = (u: number, v: number) => head.shape === 'box' ? new THREE.Quaternion() : normalQuat(head.rx, head.ry, head.rz, u, v)
-  const headMesh = new THREE.Mesh(head.shape === 'box' ? roundedBox(head.rx * 2, head.ry * 2, head.rz * 2, r * 0.3) : ellipsoid(head.rx, head.ry, head.rz, 56), head.shape === 'box' ? matOf('top') : skin)
-  anchors.head.add(headMesh); outline(headMesh)
+  if (head.shape !== 'none') {
+    const headMesh = new THREE.Mesh(head.shape === 'box' ? roundedBox(head.rx * 2, head.ry * 2, head.rz * 2, r * 0.3) : ellipsoid(head.rx, head.ry, head.rz, 56), head.shape === 'box' ? matOf('top') : skin)
+    anchors.head.add(headMesh); outline(headMesh)
+  }
 
   // Parts first (they may hide the default face or ears).
   const ctxBase = { three: THREE, figure: fig, rig, head, surf, surfQuat, material: matOf, outline, anchors }
@@ -304,11 +306,11 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
       for (const o of [lips, teeth, tongue]) { mouth.add(o); mouthParts.push([o, o.geometry.attributes.position as THREE.BufferAttribute, (o.geometry.attributes.position.array as Float32Array).slice()]) }
     }
   }
-  if (F.ears && !hidesEars && head.shape !== 'box') for (const s of [-1, 1]) { const e = new THREE.Mesh(ellipsoid(r * 0.11, r * 0.17, r * 0.09), skin); e.position.set(s * head.rx * 0.97, -head.ry * 0.05, 0); anchors.head.add(e); outline(e) }
+  if (F.ears && !hidesEars && head.shape !== 'box' && head.shape !== 'none') for (const s of [-1, 1]) { const e = new THREE.Mesh(ellipsoid(r * 0.11, r * 0.17, r * 0.09), skin); e.position.set(s * head.rx * 0.97, -head.ry * 0.05, 0); anchors.head.add(e); outline(e) }
 
-  // Neck.
+  // Neck (skipped for headless/bodiless custom builds).
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(fig.torso.radius * 0.32, fig.torso.radius * 0.38, d.neck + d.headPivot + d.headCenter * 0.4, 20), skin)
-  neck.position.y = (d.neck + d.headPivot + d.headCenter * 0.4) / 2; anchors.chest.add(neck)
+  neck.position.y = (d.neck + d.headPivot + d.headCenter * 0.4) / 2; if (fig.head.shape !== 'none' && fig.torso.shape !== 'none') anchors.chest.add(neck)
 
   // Torso (lathe or rounded box), attached to the spine.
   const tr = fig.torso.radius
@@ -317,7 +319,7 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
   const torso = new THREE.Mesh(fig.torso.shape === 'box' ? roundedBox(tr * 2, th, tr * 2 * fig.torso.depth, tr * 0.35) : lathe(torsoProfile(fig.torso.shape, th, tr), 64, fig.torso.depth), matOf(fig.torso.material, [3, 2]))
   if (fig.torso.shape === 'box') torso.position.y = th / 2
   torso.position.y += bottomY - (d.pelvisHeight + d.spine)
-  anchors.spine.add(torso); outline(torso)
+  if (fig.torso.shape !== 'none') { anchors.spine.add(torso); outline(torso) }
 
   // Arms: sleeves/skin tubes through the elbow, shoulder caps, hands.
   type Arm = { side: 'L' | 'R'; s: number; tubes: { tube: TaperedTube; mesh: THREE.Mesh; from: number; to: number }[]; cap: THREE.Mesh; fingers: { g: THREE.Group; tip: THREE.Group; j: number }[]; thumb?: THREE.Group }

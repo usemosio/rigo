@@ -10,7 +10,7 @@ export type CharacterSpec = {
   readonly id: string
   readonly name?: string
   /** Anatomy family: selects rig layout, capabilities and locomotion. Built-in: humanoid, roller. */
-  readonly anatomy?: string
+  readonly anatomy?: string | Anatomy
   /** Renderer id (adapter). Default: the generic procedural figure renderer. */
   readonly renderer?: string
   readonly proportions?: {
@@ -21,7 +21,8 @@ export type CharacterSpec = {
     readonly legRatio?: number // share of the body below the head used by legs (default 0.5)
     readonly armRatio?: number // arm length / height (default from body length)
     readonly shoulders?: number // 0 narrow … 1 broad
-    readonly headShape?: 'sphere' | 'box' | 'bean'
+    readonly headShape?: 'sphere' | 'box' | 'bean' | 'none'
+    readonly torsoShape?: 'pear' | 'barrel' | 'column' | 'box' | 'bean' | 'none'
     readonly headWidth?: number // horizontal head scale (1 = round)
   }
   readonly skin?: Color
@@ -96,7 +97,7 @@ export const FIGURE_RENDERER = 'rigo.figure@1'
 /** Build a character recipe. Pure data: works in Node, serializes to JSON, renders with the figure adapter. */
 export function character(spec: CharacterSpec): Recipe {
   if (!spec.id || !/^[A-Za-z][\w.-]*$/.test(spec.id)) throw new Error(`character: id must be a simple identifier (got "${spec.id}")`)
-  const anatomy = getAnatomy(spec.anatomy ?? 'humanoid')
+  const anatomy = typeof spec.anatomy === 'object' ? spec.anatomy : getAnatomy(spec.anatomy ?? 'humanoid')
   const proportions: Proportions = { ...anatomy.proportions(spec), ...(spec.rig ?? {}) }
   const personality = resolvePersonality(spec.personality)
   const f = motionFactors(personality)
@@ -127,7 +128,7 @@ export function character(spec: CharacterSpec): Recipe {
     version: 1,
     head: { radius: r, scale: [P.headWidth ?? 1.04, 1, 0.98], shape: P.headShape ?? 'sphere' },
     skin: { color: skin, roughness: 0.75 },
-    torso: { shape: P.belly !== undefined && P.belly > 0.5 ? 'pear' : spec.top?.kind === 'shell' ? 'box' : 'bean', radius: proportions.torsoDepth ?? 0.15, depth: 0.88, material: 'top' },
+    torso: { shape: P.torsoShape ?? (P.belly !== undefined && P.belly > 0.5 ? 'pear' : spec.top?.kind === 'shell' ? 'box' : 'bean'), radius: proportions.torsoDepth ?? 0.15, depth: 0.88, material: 'top' },
     arms: { radius: Math.max(0.025, 0.24 * (proportions.torsoDepth ?? 0.15)), sleeve: spec.top?.sleeves ?? (spec.top?.kind === 'tshirt' ? 'short' : 'long'), material: 'top', hand: spec.hands ?? 'cartoon', handSize: Math.max(0.045, r * 0.3) },
     legs: { radius: Math.max(0.03, 0.3 * (proportions.torsoDepth ?? 0.15)), style: bottomKind, material: 'bottom', shoe: { color: spec.shoes ?? '#2a201c', roughness: 0.6 } },
     face,

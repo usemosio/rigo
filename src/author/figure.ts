@@ -21,9 +21,9 @@ export type PartSpec = { readonly kind: string; readonly attach?: string; readon
 
 export type FigureSpec = {
   readonly version: 1
-  readonly head: { readonly radius: number; readonly scale: readonly [number, number, number]; readonly shape: 'sphere' | 'box' | 'bean' }
+  readonly head: { readonly radius: number; readonly scale: readonly [number, number, number]; readonly shape: 'sphere' | 'box' | 'bean' | 'none' }
   readonly skin: MaterialSpec
-  readonly torso: { readonly shape: 'pear' | 'barrel' | 'column' | 'box' | 'bean'; readonly radius: number; readonly depth: number; readonly material: string }
+  readonly torso: { readonly shape: 'pear' | 'barrel' | 'column' | 'box' | 'bean' | 'none'; readonly radius: number; readonly depth: number; readonly material: string }
   readonly arms: { readonly radius: number; readonly sleeve: 'long' | 'short' | 'none'; readonly material: string; readonly hand: 'cartoon' | 'mitten' | 'claw' | 'none'; readonly handSize: number }
   readonly legs: { readonly radius: number; readonly style: 'pants' | 'shorts' | 'sarong' | 'skirt' | 'long-skirt' | 'robot' | 'none'; readonly material: string; readonly shoe: MaterialSpec }
   readonly face: FaceSpec

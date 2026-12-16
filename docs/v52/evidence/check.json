@@ -1,0 +1,93 @@
+{
+  "seeking": {
+    "times": [
+      0,
+      2.2,
+      4.9,
+      6.8,
+      9.7,
+      12.9
+    ],
+    "orders": [
+      "direct",
+      "sequential",
+      "reverse",
+      "random",
+      "after reload"
+    ],
+    "mismatches": [],
+    "hashes": {
+      "0": {
+        "canvas": "f003e3883b7f1813",
+        "page": "90213caf1205e6be"
+      },
+      "2.2": {
+        "canvas": "9009d56f0b77e1de",
+        "page": "e2164f053b4ecb76"
+      },
+      "4.9": {
+        "canvas": "4519c4299b70cba1",
+        "page": "a2784ba3034f3dce"
+      },
+      "6.8": {
+        "canvas": "538cdc5abd70242f",
+        "page": "6daa457fc3e90e0d"
+      },
+      "9.7": {
+        "canvas": "cccc73d356b04394",
+        "page": "5b6bc3ba324639b7"
+      },
+      "12.9": {
+        "canvas": "cdb8059c8337f92c",
+        "page": "7aa9cf55929df0d4"
+      }
+    }
+  },
+  "transparency": {
+    "canvasTopLeftRGBA": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "sampledPixels": {
+      "clear": 10799,
+      "opaque": 10549,
+      "edge": 30
+    },
+    "pageTopLeftRGB": [
+      250,
+      226,
+      188
+    ]
+  },
+  "instances": {
+    "independentSame": true,
+    "backgroundsDiffer": true,
+    "geometriesPerCycle": [
+      87
+    ],
+    "useAfterDispose": "threw",
+    "consoleErrors": []
+  },
+  "exportMatchesPreview": [
+    {
+      "frame": 0,
+      "psnr": 55.817486
+    },
+    {
+      "frame": 147,
+      "psnr": 51.265954
+    },
+    {
+      "frame": 291,
+      "psnr": 49.886239
+    },
+    {
+      "frame": 389,
+      "psnr": 51.191377
+    }
+  ],
+  "pass": true,
+  "failures": []
+}

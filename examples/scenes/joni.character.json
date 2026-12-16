@@ -1,0 +1,12 @@
+{
+  "id": "joni",
+  "skin": "#f2c29b",
+  "hair": { "style": "spiky", "color": "#3b2a6b" },
+  "face": { "eyes": { "size": 0.26, "height": 0.1, "spacing": 0.42 }, "brows": { "color": "#2a1d4a" }, "mouth": { "drop": 0.46 } },
+  "proportions": { "height": 1.62, "headRatio": 0.3, "shoulders": 0.45, "belly": 0.15, "build": 0.3, "legRatio": 0.47, "headDrop": 0.1 },
+  "top": { "kind": "shirt", "sleeves": "long", "color": "#f4b63c", "collar": "#d9952a", "buttons": 0 },
+  "bottom": { "kind": "pants", "color": "#3f6e8c" },
+  "shoes": "#2b2b33",
+  "look": { "shading": "flat" },
+  "outline": { "color": "#141018", "width": 0.02 }
+}

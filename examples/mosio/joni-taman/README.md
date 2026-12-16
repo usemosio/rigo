@@ -1,0 +1,47 @@
+# Joni di Taman: 3D background, 2D-styled character (Mosio + Rigo)
+
+A Mosio project (9 s, 1280×720) rendered by the Mosio engine with three layers:
+- **3D world:** three.js through Mosio's `mosio-three` adapter. Low-poly hills, swaying trees, a turning windmill,
+  drifting clouds and a slow camera push. Toon shading.
+- **Character:** Rigo draws Joni into a transparent canvas, using `mountMosio` from `@usemosio/rigo/player`.
+  - Joni is an original character, made to look 2D: flat shading, an ink outline (on the body, the sleeves and the
+    hands) and a locked-off orthographic camera.
+  - He walks to the table, waves, says "Hai! Aku Joni!", picks up his soda, says "Segar!" and puts it back.
+- **Text:** title, episode tag and speech bubbles as HTML on a paused GSAP timeline.
+
+Rigo joins Mosio's frame-ready barrier (`__mosio.delayFrame`) and draws from `__mosio.onSeek`, so stills and renders
+seek straight to any frame (`"seek": "direct"`).
+
+## Build and render
+
+1. Install Rigo from its tarball:
+
+   ```bash
+   npm install /path/to/usemosio-rigo-0.1.0.tgz three@0.172.0 esbuild@0.24
+   ```
+
+2. Bundle the Rigo layer into `shared/rigo-joni.js`:
+
+   ```bash
+   node build.mjs
+   ```
+
+3. Check the project:
+
+   ```bash
+   mosio check .
+   ```
+
+4. Take stills:
+
+   ```bash
+   mosio stills . --at 0.5s,4.6s,7.7s -o out/stills
+   ```
+
+5. Render:
+
+   ```bash
+   mosio render . -o out/joni-di-taman.mp4
+   ```
+
+The Rigo bundle carries its own three.js (0.172), separate from the 3D layer's pinned three 0.187.

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><title>Joni di taman</title>
+<script type="importmap">{"imports":{"three":"/_lib/three@0.187.0/build/three.module.js","three/addons/":"/_lib/three@0.187.0/examples/jsm/"}}</script>
+<style>
+  html, body { margin: 0; width: 1280px; height: 720px; overflow: hidden; background: #9fd4ee; font-family: system-ui, sans-serif; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #title { position: absolute; left: 70px; top: 52px; margin: 0; font: 900 64px/1 system-ui, sans-serif; color: #fff; -webkit-text-stroke: 3px #141018; paint-order: stroke fill; letter-spacing: 1px; }
+  #say { position: absolute; left: 60%; bottom: 70px; transform: translateX(-50%); padding: 12px 26px; border: 4px solid #141018; border-radius: 18px; background: #fffdf4; font: 800 38px/1 system-ui, sans-serif; color: #141018; white-space: nowrap; }
+  #say2 { position: absolute; left: 60%; bottom: 70px; transform: translateX(-50%); padding: 12px 26px; border: 4px solid #141018; border-radius: 18px; background: #fffdf4; font: 800 38px/1 system-ui, sans-serif; color: #141018; white-space: nowrap; }
+  #tag { position: absolute; right: 70px; top: 60px; padding: 8px 18px; border: 3px solid #141018; border-radius: 999px; background: #f4b63c; font: 800 26px/1 system-ui, sans-serif; color: #141018; }
+</style>
+<script src="/_lib/gsap@3.15.1/gsap.min.js"></script>
+</head>
+<body>
+<canvas id="world" width="1280" height="720" data-mosio-id="taman/world"></canvas>
+<canvas id="rigo" width="1280" height="720" data-mosio-id="taman/joni"></canvas>
+<h1 id="title" data-mosio-id="taman/title">Joni di Taman</h1>
+<div id="tag" data-mosio-id="taman/tag">EPISODE 1</div>
+<div id="say" data-mosio-id="taman/say">Hai! Aku Joni!</div>
+<div id="say2" data-mosio-id="taman/say2">Segar!</div>
+<script>
+  const tl = gsap.timeline({ paused: true });
+  tl.fromTo('#title', { y: -120, opacity: 0 }, { y: 0, opacity: 1, duration: 0.6, ease: 'power3.out' }, 0.2);
+  tl.fromTo('#tag', { scale: 0.4, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.45, ease: 'back.out(1.8)' }, 0.5);
+  tl.to('#title', { y: -120, opacity: 0, duration: 0.4, ease: 'power2.in' }, 2.6);
+  tl.fromTo('#say', { scale: 0.6, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.25, ease: 'back.out(2)' }, 4.15);
+  tl.to('#say', { opacity: 0, duration: 0.15 }, 5.4);
+  tl.fromTo('#say2', { scale: 0.6, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.25, ease: 'back.out(2)' }, 7.35);
+  tl.to('#say2', { opacity: 0, duration: 0.15 }, 8.5);
+  __mosio.timeline(tl);
+</script>
+<script type="module">
+// The 3D park: low-poly hills, trees that sway, a turning windmill, drifting clouds, a slow camera push.
+import * as THREE from "three";
+import { createStage } from "/_lib/mosio-three@0.1.0/mosio-three.js";
+const toon = (c) => new THREE.MeshToonMaterial({ color: c });
+await createStage({
+  THREE, canvas: document.getElementById("world"), backend: "webgl", shadows: true, background: "#9fd4ee", fov: 32, width: 1280, height: 720,
+  async setup(ctx) {
+    const S = ctx.scene, R = ctx.rng("park"), rng = R.next;
+    S.fog = new THREE.Fog("#cfe9f5", 18, 60);
+    S.add(new THREE.HemisphereLight("#fff6e0", "#5c8a4a", 1.6));
+    const sun = new THREE.DirectionalLight("#fff2d0", 2.2); sun.position.set(-6, 10, 6); sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14 }); S.add(sun);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), toon("#7cc35b")); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; S.add(ground);
+    const path = new THREE.Mesh(new THREE.PlaneGeometry(60, 2.2), toon("#e8d3a1")); path.rotation.x = -Math.PI / 2; path.position.set(0, 0.01, 1.2); path.receiveShadow = true; S.add(path);
+    for (const [x, z, r, c] of [[-14, -22, 9, "#6fae55"], [6, -26, 12, "#5f9e4c"], [22, -18, 8, "#78b85e"], [-30, -14, 10, "#6aa852"]]) {
+      const h = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 8), toon(c)); h.scale.y = 0.35; h.position.set(x, 0, z); S.add(h);
+    }
+    const trees = [];
+    for (let i = 0; i < 14; i++) {
+      const g = new THREE.Group(), x = -16 + i * 2.5 + (rng() - 0.5) * 1.2, z = -3.5 - rng() * 7;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 1.4, 7), toon("#8a5a3b")); trunk.position.y = 0.7; trunk.castShadow = true; g.add(trunk);
+      const crown = new THREE.Group(); crown.position.y = 1.3; g.add(crown);
+      for (let k = 0; k < 3; k++) { const cone = new THREE.Mesh(new THREE.ConeGeometry(1.0 - k * 0.22, 1.1, 8), toon(["#3f8f4e", "#4fa35a", "#62b665"][k])); cone.position.y = 0.4 + k * 0.55; cone.castShadow = true; crown.add(cone); }
+      g.position.set(x, 0, z); g.scale.setScalar(0.9 + rng() * 0.6); S.add(g); trees.push({ crown, phase: rng() * 6.28, amp: 0.03 + rng() * 0.03 });
+    }
+    const mill = new THREE.Group(); mill.position.set(9, 0, -12); S.add(mill);
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.9, 5, 8), toon("#f3ece0")); tower.position.y = 2.5; tower.castShadow = true; mill.add(tower);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.1, 8), toon("#c8553d")); roof.position.y = 5.5; mill.add(roof);
+    const blades = new THREE.Group(); blades.position.set(0, 4.8, 0.75); mill.add(blades);
+    for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.35, 2.6, 0.06), toon("#fff8ea")); b.position.y = 1.3; const arm = new THREE.Group(); arm.rotation.z = k * Math.PI / 2; arm.add(b); blades.add(arm); }
+    const clouds = [];
+    for (let i = 0; i < 6; i++) {
+      const c = new THREE.Group();
+      for (let k = 0; k < 4; k++) { const p = new THREE.Mesh(new THREE.SphereGeometry(0.9 + rng() * 0.6, 10, 8), new THREE.MeshToonMaterial({ color: "#ffffff" })); p.position.set(k * 1.1 - 1.6, rng() * 0.4, rng() * 0.5); c.add(p); }
+      const x0 = -30 + i * 11, y = 8 + rng() * 3, z = -30 - rng() * 8; c.position.set(x0, y, z); S.add(c); clouds.push({ c, x0, speed: 0.4 + rng() * 0.4 });
+    }
+    const bench = new THREE.Group(); bench.position.set(3.6, 0, -1.2); bench.rotation.y = -0.3; S.add(bench);
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.1, 0.5), toon("#b5683f")); seat.position.y = 0.48; seat.castShadow = true; bench.add(seat);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.45, 0.08), toon("#b5683f")); back.position.set(0, 0.78, -0.22); bench.add(back);
+    for (const x of [-0.75, 0.75]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.48, 0.42), toon("#3b3b44")); leg.position.set(x, 0.24, 0); bench.add(leg); }
+    ctx.parts = { trees, blades, clouds };
+  },
+  update(t, frame, ctx) {
+    for (const tr of ctx.parts.trees) tr.crown.rotation.z = tr.amp * Math.sin(1.6 * t + tr.phase);
+    ctx.parts.blades.rotation.z = -0.9 * t;
+    for (const cl of ctx.parts.clouds) cl.c.position.x = cl.x0 + cl.speed * t;
+    const u = t / 9, e = u * u * (3 - 2 * u);
+    ctx.camera.position.set(-0.6 + 1.2 * e, 1.7 - 0.15 * e, 9.5 - 1.3 * e);
+    ctx.camera.lookAt(0.2 * e, 1.15, 0);
+  },
+});
+</script>
+<script src="/shared/rigo-joni.js"></script>
+</body></html>

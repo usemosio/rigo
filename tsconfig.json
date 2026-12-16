@@ -29,6 +29,7 @@
   ],
   "exclude": [
     "examples/handling/consumer-authoring",
-    "examples/consumers"
+    "examples/consumers",
+    "examples/mosio"
   ]
 }

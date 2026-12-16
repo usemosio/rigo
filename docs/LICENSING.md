@@ -35,7 +35,7 @@ Pak Arif V5 reference package (built on Rigo ca0063b).
 
 Demo-only assets (not in the npm package): `examples/handling/pak-arif/assets/dialog.wav`, `examples/handling/pak-arif/assets/speech.wav`
 (copied from the V5.1 reference package) and `examples/handling/pak-arif-benchmark/assets/benchmark.wav` (clips of
-`speech.wav` placed on the benchmark timeline) are a synthetic Piper voice
+`speech.wav` placed on the benchmark timeline) are a synthetic Piper voice. They are **not in this public repository** (ignored by `.gitignore`): the demo pages and export tools expect them locally, and only the voice is missing without them. They
 (id_ID-news_tts-medium, pitch lowered). Its training data, INDspeech_NEWS_TTS (ATR Japan, Sakti et al.), is licensed
 CC BY-NC-SA 4.0: **non-commercial**. Do not ship that voice, the Piper model or the Pak Arif demo in a commercial
 product; use a recorded or licensed voice instead.

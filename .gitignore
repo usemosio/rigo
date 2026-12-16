@@ -4,3 +4,6 @@ dist/
 *.log
 *.tgz
 out-cmp/
+# Demo voice (CC BY-NC-SA 4.0, non-commercial): kept out of the repository; see docs/LICENSING.md
+examples/handling/pak-arif/assets/*.wav
+examples/handling/pak-arif-benchmark/assets/*.wav

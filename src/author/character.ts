@@ -7,6 +7,12 @@ import type { Color, FaceSpec, FigureSpec, LimbStyle, MaterialSpec, PartSpec, Pa
 
 export type Garment = { readonly kind?: string; readonly color?: Color; readonly pattern?: Pattern | Pattern['kind']; readonly colors?: readonly Color[]; readonly sleeves?: 'long' | 'short' | 'none' }
 export type CharacterSpec = {
+  /** Definition format ('rigo.character/1'). Optional: definitions without it are read as version 1. */
+  readonly schema?: 'rigo.character/1'
+  /** Style foundation it was made from (informational): stylized, cartoon, stickman, blocky. */
+  readonly foundation?: 'stylized' | 'cartoon' | 'stickman' | 'blocky'
+  /** Set by generateCharacter(): generator version and seed, so the definition can be traced and regenerated. */
+  readonly generator?: { readonly name: string; readonly version: number; readonly seed: string; readonly foundation: string }
   /** Stable actor id (seeds blinks and variation). */
   readonly id: string
   readonly name?: string
@@ -58,7 +64,7 @@ export type CharacterSpec = {
   readonly rig?: Partial<Proportions>
   readonly outline?: { readonly color?: Color; readonly width?: number } | false
   /** Rendering technique for every material (and parts), geometry detail, and stroke ink for line-art limbs. */
-  readonly look?: { readonly shading?: Shading; readonly detail?: number; readonly stroke?: { readonly color?: Color; readonly width?: number } }
+  readonly look?: { readonly shading?: Shading; readonly detail?: number; /** Head material: 'skin' or 'top' (default: top for a box head, skin otherwise). */ readonly headMaterial?: 'skin' | 'top'; readonly stroke?: { readonly color?: Color; readonly width?: number } }
   /** Limb drawing: 'tube' (default), 'stroke' (ink lines), 'segments' (rigid parts), 'none' (draw them in a part). */
   readonly limbs?: { readonly arms?: LimbStyle; readonly legs?: LimbStyle; readonly armRadius?: number; readonly legRadius?: number }
   /** Motion style: steps = hold each pose N frames (stop-motion "on twos"); snap 0..1 = sharper, mechanical transitions. */
@@ -150,7 +156,7 @@ export function character(spec: CharacterSpec): Recipe {
   const bottomKind = spec.bottom?.kind ?? (anatomy.id === 'roller' ? 'none' : 'pants')
   const figure: FigureSpec = {
     version: 1,
-    head: { radius: r, scale: [P.headWidth ?? 1.04, 1, 0.98], shape: P.headShape ?? 'sphere' },
+    head: { radius: r, scale: [P.headWidth ?? 1.04, 1, 0.98], shape: P.headShape ?? 'sphere', ...(spec.look?.headMaterial ? { material: spec.look.headMaterial } : {}) },
     skin: { color: skin, roughness: 0.75 },
     torso: { shape: P.torsoShape ?? (P.belly !== undefined && P.belly > 0.5 ? 'pear' : spec.top?.kind === 'shell' ? 'box' : 'bean'), radius: proportions.torsoDepth ?? 0.15, depth: P.torsoDepth ?? 0.88, material: 'top', profile: P.torsoProfile, collar: spec.top?.collar, buttons: spec.top?.buttons === undefined ? undefined : typeof spec.top.buttons === 'number' ? { count: spec.top.buttons, color: '#f5c077' } : { count: spec.top.buttons.count, color: spec.top.buttons.color ?? '#f5c077' } },
     arms: { radius: spec.limbs?.armRadius ?? Math.max(0.025, 0.24 * (proportions.torsoDepth ?? 0.15)), sleeve: spec.top?.sleeves ?? (spec.top?.kind === 'tshirt' ? 'short' : 'long'), material: 'top', hand: spec.hands ?? 'cartoon', handSize: spec.hands === 'articulated' ? handLength({ ...proportions, legLength: 0, thigh: 0, shin: 0, armLength: 0 }) : Math.max(0.045, r * 0.3), style: spec.limbs?.arms },

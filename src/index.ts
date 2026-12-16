@@ -8,3 +8,4 @@ export { cupScene as cupSceneFromFixtures, CUP_HANDLE_LOCAL, type Fixtures, type
 export { character, defineAnatomy, getAnatomy, humanoidProportions, HUMANOID, ROLLER, FIGURE_RENDERER, type CharacterSpec, type Anatomy, type Garment } from './author/character.ts'
 export type { FigureSpec, FaceSpec, PartSpec, MaterialSpec, Pattern, PatternKind, Color } from './author/figure.ts'
 export { framing, overShoulder, establishing, sequence, dollyIn, subject, type ShotSize } from './cinema.ts'
+export * from './characters/index.ts'

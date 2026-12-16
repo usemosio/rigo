@@ -35,7 +35,7 @@ export type PartContext = {
   readonly rig: Rig
   readonly params: Readonly<Record<string, unknown>>
   /** Head ellipsoid radii (meters) in the head-centre frame. */
-  readonly head: { rx: number; ry: number; rz: number; shape: FigureSpec['head']['shape'] }
+  readonly head: { rx: number; ry: number; rz: number; shape: FigureSpec['head']['shape']; material?: 'skin' | 'top' }
   /** Point on the face surface: u,v in [-1,1], d = offset along the normal (head-centre frame). */
   surf(u: number, v: number, d?: number): THREE.Vector3
   surfQuat(u: number, v: number): THREE.Quaternion
@@ -268,12 +268,12 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
 
   // Head + face surface helpers.
   const r = fig.head.radius, [hsx, hsy, hsz] = fig.head.scale
-  const head = { rx: r * hsx, ry: r * hsy, rz: r * hsz, shape: fig.head.shape }
+  const head = { rx: r * hsx, ry: r * hsy, rz: r * hsz, shape: fig.head.shape, material: fig.head.material }
   anchors['head.top'].position.y = head.ry
   const surf = (u: number, v: number, dd = 0) => head.shape === 'box' ? v3(u * head.rx * 0.92, v * head.ry * 0.92, head.rz + dd) : onEllipsoid(head.rx, head.ry, head.rz, u, v, dd)
   const surfQuat = (u: number, v: number) => head.shape === 'box' ? new THREE.Quaternion() : normalQuat(head.rx, head.ry, head.rz, u, v)
   if (head.shape !== 'none') {
-    const headMesh = new THREE.Mesh(head.shape === 'box' ? roundedBox(head.rx * 2, head.ry * 2, head.rz * 2, r * 0.3) : ell(head.rx, head.ry, head.rz, 56), head.shape === 'box' ? matOf('top') : skin)
+    const headMesh = new THREE.Mesh(head.shape === 'box' ? roundedBox(head.rx * 2, head.ry * 2, head.rz * 2, r * 0.3) : ell(head.rx, head.ry, head.rz, 56), (head.material ?? (head.shape === 'box' ? 'top' : 'skin')) === 'top' ? matOf('top') : skin)
     anchors.head.add(headMesh); outline(headMesh)
   }
 

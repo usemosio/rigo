@@ -25,7 +25,7 @@ export type PartSpec = { readonly kind: string; readonly attach?: string; readon
 
 export type FigureSpec = {
   readonly version: 1
-  readonly head: { readonly radius: number; readonly scale: readonly [number, number, number]; readonly shape: 'sphere' | 'box' | 'bean' | 'none' }
+  readonly head: { readonly radius: number; readonly scale: readonly [number, number, number]; readonly shape: 'sphere' | 'box' | 'bean' | 'none' ; /** Material of the head: 'skin' (default for round heads) or 'top' (default for box heads, e.g. a robot shell). */ readonly material?: 'skin' | 'top' }
   readonly skin: MaterialSpec
   readonly torso: {
     readonly shape: 'pear' | 'barrel' | 'column' | 'box' | 'bean' | 'stroke' | 'none'; readonly radius: number; readonly depth: number; readonly material: string

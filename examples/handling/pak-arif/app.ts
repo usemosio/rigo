@@ -33,9 +33,17 @@ scene.add(actors.articulated.object); scene.add(actors.default.object)
 let look: keyof typeof actors = params.get('renderer') === 'default' ? 'default' : 'articulated'
 let yaw = 0, zoom = 1, mode = 0
 
+// Fault injection for the audit's negative tests only (?fault=release|penetrate): disturbs the carried object.
+const fault = params.get('fault')
 function show(n: number, view = mode) {
   const t = n / FPS
-  const s = perf.sample(n, w => { w.head = directHead(t, w.head) })
+  let s = perf.sample(n, w => { w.head = directHead(t, w.head) })
+  if (fault && s.metrics.object && s.metrics.lift > 0.2) {
+    const id = s.metrics.object, a = s.props[id], w = s.world['wrist.L']
+    const toWrist = [w.p[0] - a.p[0], w.p[1] - a.p[1], w.p[2] - a.p[2]], L = Math.hypot(...toWrist)
+    const d = fault === 'release' ? [0, -0.006, 0] : toWrist.map(x => (x / L) * 0.003)
+    s = { ...s, props: { ...s.props, [id]: { p: [a.p[0] + d[0], a.p[1] + d[1], a.p[2] + d[2]] as [number, number, number], q: a.q } } }
+  }
   const m = s.metrics
   const face = directFace(t, s.pose.face, m.lift, m.lean)
   setProps(s.props)
@@ -69,7 +77,8 @@ $('look').onclick = () => { look = look === 'articulated' ? 'default' : 'articul
 // Hooks for the export, audit and comparison tools.
 Object.assign(window, {
   VIEWS, perf, scene, objects, table, bakeMs,
-  renderFrame: (n: number, v = 0, which?: keyof typeof actors) => { voice.pause(); play = false; if (which) look = which; const s = show(n, v); return { metrics: s.metrics, props: s.props, wrist: { L: s.world['wrist.L'], R: s.world['wrist.R'] }, owners: s.owners } },
+  renderFrame: (n: number, v = 0, which?: keyof typeof actors) => { voice.pause(); play = false; if (which) look = which; const s = show(n, v); return { metrics: s.metrics, props: s.props, wrist: { L: s.world['wrist.L'], R: s.world['wrist.R'] }, joints: Object.fromEntries(['shoulder.L', 'elbow.L', 'wrist.L', 'shoulder.R', 'elbow.R', 'wrist.R', 'head', 'pelvis', 'ankle.L', 'ankle.R'].map(k => [k, s.world[k]])), owners: s.owners } },
+  steps: perf.steps,
   diagnostics: perf.diagnostics, stand: perf.stand, arrival: perf.track.arrival, plan: perf.plan.actions.map(a => ({ object: a.object, yaw: a.grasp.yaw, lean: a.lean, yawBody: a.yawBody, arcUp: a.arcUp, arcBack: a.arcBack, reachable: a.reachable, miss: a.predictedMiss })),
   sdfWorld,
   setRenderer: (which: keyof typeof actors) => { look = which },

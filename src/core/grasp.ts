@@ -18,13 +18,28 @@ export function sdf(shape: Shape, p: V3): number {
     const dr = Math.hypot(x, z) - shape.radius, dy = Math.abs(y) - shape.height / 2
     return Math.min(Math.max(dr, dy), 0) + Math.hypot(Math.max(dr, 0), Math.max(dy, 0))
   }
-  const r = shape.round ?? Math.min(0.007, 0.25 * Math.min(...shape.size))
+  const r = shape.round ?? Math.min(0.007, 0.25 * Math.min(shape.size[0], shape.size[1], shape.size[2]))
   const a = Math.abs(x) - shape.size[0] / 2 + r, b = Math.abs(y) - shape.size[1] / 2 + r, c = Math.abs(z) - shape.size[2] / 2 + r
   return Math.min(0, Math.max(a, b, c)) + Math.hypot(Math.max(a, 0), Math.max(b, 0), Math.max(c, 0)) - r
 }
 
 /** Signed distance from a world point to an object at `pose`. */
 export const sdfWorld = (shape: Shape, pose: Anchor, p: V3): number => sdf(shape, inverseTransformPoint(pose, p))
+
+/** A fast signed-distance function for many queries against one posed object (transform precomputed). */
+export function sdfFn(shape: Shape, pose: Anchor): (p: V3) => number {
+  const [x, y, z, w] = pose.q, [px, py, pz] = pose.p
+  // Rows of the inverse rotation (transpose of the rotation matrix).
+  const r00 = 1 - 2 * (y * y + z * z), r01 = 2 * (x * y + z * w), r02 = 2 * (x * z - y * w)
+  const r10 = 2 * (x * y - z * w), r11 = 1 - 2 * (x * x + z * z), r12 = 2 * (y * z + x * w)
+  const r20 = 2 * (x * z + y * w), r21 = 2 * (y * z - x * w), r22 = 1 - 2 * (x * x + y * y)
+  const loc = (p: V3): [number, number, number] => { const a = p[0] - px, b = p[1] - py, c = p[2] - pz; return [r00 * a + r01 * b + r02 * c, r10 * a + r11 * b + r12 * c, r20 * a + r21 * b + r22 * c] }
+  if (shape.kind === 'sphere') { const R = shape.radius; return p => { const [a, b, c] = loc(p); return Math.hypot(a, b, c) - R } }
+  if (shape.kind === 'cylinder') { const R = shape.radius, hh = shape.height / 2; return p => { const [a, b, c] = loc(p); const dr = Math.hypot(a, c) - R, dy = Math.abs(b) - hh; return Math.min(Math.max(dr, dy), 0) + Math.hypot(Math.max(dr, 0), Math.max(dy, 0)) } }
+  const r = shape.round ?? Math.min(0.007, 0.25 * Math.min(shape.size[0], shape.size[1], shape.size[2]))
+  const hx = shape.size[0] / 2 - r, hy = shape.size[1] / 2 - r, hz = shape.size[2] / 2 - r
+  return p => { const [a0, b0, c0] = loc(p); const a = Math.abs(a0) - hx, b = Math.abs(b0) - hy, c = Math.abs(c0) - hz; return Math.min(0, Math.max(a, b, c)) + Math.hypot(Math.max(a, 0), Math.max(b, 0), Math.max(c, 0)) - r }
+}
 
 /** Height of the object's centre above its resting base. */
 export const halfHeight = (s: Shape): number => (s.kind === 'sphere' ? s.radius : s.kind === 'cylinder' ? s.height / 2 : s.size[1] / 2)
@@ -97,9 +112,10 @@ export type FingerTiming = { readonly grip: number; readonly gripAt: (finger: nu
  * (sequential closing and release come from the caller's timing). When an object is given, every phalanx is
  * closed only until the remaining finger, held straight, would come within `clearance` of the surface.
  */
-export function solveHand(m: HandModel, wrist: Anchor, open: number, gripAt: (finger: number) => number, object?: { shape: Shape; pose: Anchor }, clearance = 0.001 * m.length, oppose = 1, relaxed?: HandPose): HandPose {
+export function solveHand(m: HandModel, wrist: Anchor, open: number, gripAt: (finger: number) => number, object?: { shape: Shape; pose: Anchor }, clearance = 0.001 * m.length, oppose = 1, relaxed?: HandPose, coarse = false): HandPose {
   const s = m.s, gripMean = (gripAt(0) + gripAt(1) + gripAt(2) + gripAt(3)) / 4
-  const toObj = (pLocal: V3) => object ? sdfWorld(object.shape, object.pose, transformPoint(wrist, pLocal)) : Infinity
+  const objF = object ? sdfFn(object.shape, object.pose) : undefined
+  const toObj = (pLocal: V3) => objF ? objF(transformPoint(wrist, pLocal)) : Infinity
   const curls: [number, number, number][] = []
   const spread = 0.38 - (object ? closeSpread(object.shape) : 0.26) * gripMean
   for (const f of m.fingers) {
@@ -113,8 +129,9 @@ export function solveHand(m: HandModel, wrist: Anchor, open: number, gripAt: (fi
           c[j] = a
           const chain = fingerChain(m, f, spread, c), seg = chain[j]
           const rest = f.sections.slice(j + 1).reduce((acc, x) => acc + x.length, 0), total = seg.length + rest
-          for (let k = 1; k <= 30; k++) {
-            const u = (k / 30) * total, p = add(seg.start, qRotate(seg.q, [0, -u, 0]))
+          const N = coarse ? 12 : 30
+          for (let k = 1; k <= N; k++) {
+            const u = (k / N) * total, p = add(seg.start, qRotate(seg.q, [0, -u, 0]))
             if (toObj(p) - seg.radius < clearance) return false
           }
           return true
@@ -134,7 +151,7 @@ export function solveHand(m: HandModel, wrist: Anchor, open: number, gripAt: (fi
   const pose = (w: number) => ({ x: lerp(rest.x, -2.84, k), z: lerp(rest.z, -s * w * (0.19 + 0.52 * close), k), tip: lerp(rest.tip, -s * w * 0.64 * close, k) })
   let w = 1
   if (object && close > 0 && k > 0) {
-    const proxPts = ellipsoidPoints(m.thumb.proximal), distPts = ellipsoidPoints(m.thumb.distal)
+    const proxPts = coarse ? ellipsoidPoints(m.thumb.proximal, 10, 7) : ellipsoidPoints(m.thumb.proximal), distPts = coarse ? ellipsoidPoints(m.thumb.distal, 10, 7) : ellipsoidPoints(m.thumb.distal)
     const ok = (ww: number) => {
       const th = thumbFrames(m, pose(ww))
       for (const [fr, pts] of [[th.proximal, proxPts], [th.distal, distPts]] as const) for (const v of pts) if (toObj(add(fr.origin, qRotate(fr.q, v))) < clearance) return false

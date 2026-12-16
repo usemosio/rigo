@@ -48,14 +48,21 @@ export class TaperedTube {
     for (let i = 0; i <= samples; i++) for (let j = 0; j <= radial; j++) { uv.push(j / radial, i / samples); const n = i * (radial + 1) + j; if (i < samples && j < radial) idx.push(n, n + 1, n + radial + 1, n + 1, n + radial + 2, n + radial + 1) }
     this.geometry.setAttribute('position', this.pos); this.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); this.geometry.setIndex(idx)
   }
-  /** points: centre line (Catmull-Rom through them); ref: a direction used to start the frame (avoids twisting). */
-  update(points: readonly THREE.Vector3[], ref = v3(0, 0, 1)) {
+  /** Cross-section frame at the end of the last update (tangent and the transported x axis). */
+  readonly endFrame = { t: v3(0, 1, 0), x: v3(1, 0, 0) }
+  /**
+   * points: centre line (Catmull-Rom through them); ref: a direction used to start the frame (avoids twisting).
+   * twist (optional): extra rotation of the cross-section about the tangent along u (e.g. forearm roll).
+   */
+  update(points: readonly THREE.Vector3[], ref = v3(0, 0, 1), twist?: (u: number) => number) {
     const curve = new THREE.CatmullRomCurve3(points as THREE.Vector3[], false, 'centripetal')
     let prev = ref.clone()
     for (let i = 0; i <= this.samples; i++) {
       const u = i / this.samples, p = curve.getPointAt(u), t = curve.getTangentAt(u).normalize()
       let x = prev.clone().cross(t); if (x.lengthSq() < 1e-8) x = v3(1, 0, 0).cross(t); x.normalize()
-      const z = t.clone().cross(x).normalize(); prev = z
+      let z = t.clone().cross(x).normalize(); prev = z.clone()
+      if (i === this.samples) { this.endFrame.t.copy(t); this.endFrame.x.copy(x) }
+      if (twist) { const w = twist(u); if (w) { const c = Math.cos(w), s = Math.sin(w), x2 = x.clone().multiplyScalar(c).addScaledVector(z, s); z = z.clone().multiplyScalar(c).addScaledVector(x, -s); x = x2 } }
       const r = this.radius(u)
       for (let j = 0; j <= this.radial; j++) { const a = (j / this.radial) * Math.PI * 2; this.pos.setXYZ(i * (this.radial + 1) + j, p.x + (x.x * Math.cos(a) + z.x * Math.sin(a)) * r, p.y + (x.y * Math.cos(a) + z.y * Math.sin(a)) * r, p.z + (x.z * Math.cos(a) + z.z * Math.sin(a)) * r) }
     }

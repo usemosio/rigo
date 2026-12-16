@@ -52,19 +52,20 @@ export function clothedArm(o: ClothedArmOptions) {
     mesh.scale.set(radii[0], radii[1], radii[2]); mesh.position.set(c[0], c[1], c[2]); parent.add(mesh); return mesh
   }
   const tube = new TaperedTube(seg(58), seg(24, 6), sr.at)
-  const sleeve = new THREE.Mesh(tube.geometry, cloth); sleeve.frustumCulled = false; sleeve.name = `sleeve.${side}`; o.root.add(sleeve)
-  const cuff = ball(o.root, cloth, [0, 0, 0], [sr.wrist * 1.04, r * 0.3, sr.wrist * 1.04])
+  const sleeve = new THREE.Mesh(tube.geometry, cloth); sleeve.frustumCulled = false; sleeve.name = `sleeve.${side}`; sleeve.userData = { samples: tube.samples, radial: tube.radial }; o.root.add(sleeve)
+  const cuff = ball(o.root, cloth, [0, 0, 0], [sr.wrist * 1.04, r * 0.3, sr.wrist * 1.04]); cuff.name = `cuff.${side}`
 
   // Hand: palm, phalanges, thumb, from the shared model.
   const m: HandModel = handModel(d, side, o.handLength)
   const hand = new THREE.Group(); hand.name = `hand-mesh.${side}`; o.wrist.add(hand)
-  for (const e of m.palm) ball(hand, skin, e.center, e.radii)
+  m.palm.forEach((e, k) => { ball(hand, skin, e.center, e.radii).name = `palm.${side}.${k}` })
   const fingers = m.fingers.map(f => {
     const group = new THREE.Group(); group.position.set(f.base[0], f.base[1], f.base[2]); hand.add(group)
     let parent: THREE.Object3D = group
     const joints = f.sections.map(sec => {
       const joint = new THREE.Group(); parent.add(joint)
       const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(sec.radius, sec.length, seg(6, 2), seg(14, 6)), skin)
+      mesh.name = `finger.${side}.${f.index}`
       mesh.position.y = -sec.length / 2; joint.add(mesh)
       const end = new THREE.Group(); end.position.y = -sec.length; joint.add(end); parent = end
       return joint
@@ -72,11 +73,15 @@ export function clothedArm(o: ClothedArmOptions) {
     return { f, group, joints }
   })
   const thumb = new THREE.Group(); thumb.position.set(m.thumb.base[0], m.thumb.base[1], m.thumb.base[2]); hand.add(thumb)
-  ball(thumb, skin, m.thumb.proximal.center, m.thumb.proximal.radii)
+  ball(thumb, skin, m.thumb.proximal.center, m.thumb.proximal.radii).name = `thumb.${side}`
   const thumbTip = new THREE.Group(); thumbTip.position.set(m.thumb.tipJoint[0], m.thumb.tipJoint[1], m.thumb.tipJoint[2]); thumb.add(thumbTip)
-  ball(thumbTip, skin, m.thumb.distal.center, m.thumb.distal.radii)
+  ball(thumbTip, skin, m.thumb.distal.center, m.thumb.distal.radii).name = `thumb.${side}`
 
   const up = v3(0, 1, 0)
+  // Rest position of the shoulder joint in the chest frame (to show the girdle's elevation on the sleeve).
+  const shoulderJoint = rig.joints.find(j => j.id === `shoulder.${side}`)
+  const restShoulder = shoulderJoint ? W(shoulderJoint.rest.p) : v3()
+  const parentIsChest = shoulderJoint?.parent === 'chest'
   function update(world: World, face: Readonly<Record<string, number>>, t: number) {
     const A = W(world[`shoulder.${side}`].p), E = W(world[`elbow.${side}`].p), B = W(world[`wrist.${side}`].p)
     const spine = W(world.spine.p), q = new THREE.Quaternion(...(world.spine.q as [number, number, number, number]))
@@ -85,7 +90,13 @@ export function clothedArm(o: ClothedArmOptions) {
     const seat = v3(s * 0.47 * seatR, bottom + seatY, 0).applyQuaternion(q).add(spine)
     // The visible shoulder rides on the torso's shoulder line and rises a little as the arm lifts.
     const lift = THREE.MathUtils.smoothstep(E.clone().sub(A).normalize().dot(axis), -0.9, 0.8)
-    A.addScaledVector(axis, bottom + h - r * (1.46 - 0.84 * lift) - A.clone().sub(spine).dot(axis))
+    // Shoulder girdle elevation (clavicle) carried by the rig: raise the visible shoulder by the same amount.
+    let elevate = 0
+    if (parentIsChest && world.chest) {
+      const cq = new THREE.Quaternion(...(world.chest.q as [number, number, number, number])), local = A.clone().sub(W(world.chest.p)).applyQuaternion(cq.clone().invert())
+      elevate = THREE.MathUtils.clamp(local.y - restShoulder.y, -0.01, 0.06)
+    }
+    A.addScaledVector(axis, bottom + h - r * (1.46 - 0.84 * lift) - A.clone().sub(spine).dot(axis) + 0.8 * elevate)
     A.lerp(seat, 0.06)
     A.addScaledVector(forward, 0.024 * Math.max(0, E.clone().sub(A).normalize().dot(forward)))
     const inset = seat.clone().addScaledVector(A.clone().sub(seat), 0.52)
@@ -95,7 +106,22 @@ export function clothedArm(o: ClothedArmOptions) {
     const cut = Math.min(0.37 * Math.min(A.distanceTo(E), E.distanceTo(B)), r * (0.65 + 0.48 * bend))
     const arc = new THREE.QuadraticBezierCurve3(E.clone().addScaledVector(u, -cut), E, E.clone().addScaledVector(v, cut))
     const cap = new THREE.QuadraticBezierCurve3(inset, A, A.clone().addScaledVector(u, Math.min(r * 1.25, A.distanceTo(E) * 0.34)))
-    tube.update([seat, ...cap.getPoints(7), ...arc.getPoints(8), B], forward)
+    const pts = [seat, ...cap.getPoints(7), ...arc.getPoints(8), B]
+    tube.update(pts, forward)
+    // Forearm roll: the sleeve's cross-section turns with the wrist, spread along the forearm (radius and
+    // ulna roll over each other), none at the elbow. Measured against the transported frame at the wrist.
+    const wq = new THREE.Quaternion(...(world[`wrist.${side}`].q as [number, number, number, number]))
+    const palmAxis = v3(1, 0, 0).applyQuaternion(wq), tE = tube.endFrame.t, xE = tube.endFrame.x
+    const pa = palmAxis.clone().addScaledVector(tE, -palmAxis.dot(tE))
+    if (pa.lengthSq() > 1e-8) {
+      pa.normalize()
+      // Stateless (random access): the roll is measured in (−π, π] and limited to the forearm's range.
+      const roll = Math.atan2(xE.clone().cross(pa).dot(tE), xE.dot(pa))
+      let len = 0, elbowAt = 0
+      for (let i = 1; i < pts.length; i++) { len += pts[i].distanceTo(pts[i - 1]); if (i === 1 + 8 + 4) elbowAt = len }
+      const uE = elbowAt / Math.max(len, 1e-6), amount = THREE.MathUtils.clamp(roll, -1.6, 1.6) * 0.85
+      tube.update(pts, forward, u => amount * THREE.MathUtils.smoothstep(u, uE, 1))
+    }
     cuff.position.copy(B).addScaledVector(v, -0.1 * r)
     cuff.quaternion.setFromUnitVectors(up, v)
     // Fingers: the solved articulation when present, otherwise a relaxed hand.

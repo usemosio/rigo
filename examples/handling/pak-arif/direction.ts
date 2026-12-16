@@ -13,9 +13,9 @@ const gate = (t: number, a: number, b: number, c: number, d: number) => up(t, a,
 
 // ------------------------------------------------------------------ lip-sync (jaw opening, lip rounding, corner pull)
 const SHAPES: Record<string, [number, number, number]> = { ɛ: [0.42, 0.06, 0.57], ɡ: [0.23, 0.05, 0.25], a: [0.85, 0.03, 0.12], o: [0.61, 0.97, 0], u: [0.29, 1, 0], i: [0.25, 0, 0.86], ə: [0.43, 0.15, 0.2], e: [0.37, 0.02, 0.53], w: [0.22, 0.9, 0], s: [0.09, 0, 0.44], h: [0.44, 0.55, 0.04], l: [0.31, 0.2, 0.1], k: [0.28, 0.06, 0.12], n: [0.18, 0, 0.38], d: [0.18, 0, 0.25], t: [0.13, 0, 0.36], m: [0, 0, 0], b: [0, 0, 0], p: [0, 0, 0] }
-export function speak(f: Record<string, number>, t: number) {
+export function speak(f: Record<string, number>, t: number, list: readonly (readonly [number, number, string])[] = phones as [number, number, string][]) {
   let sum = 0, jaw = 0, round = 0, wide = 0, seal = 0
-  const P = phones as [number, number, string][]
+  const P = list
   for (let i = 0; i < P.length; i++) {
     const [a, b, p] = P[i]
     const ph = p === 'ˈ' ? P[i + 1]?.[2] : p
@@ -80,13 +80,19 @@ const mat = (col: number) => new T.MeshStandardMaterial({ color: col, roughness:
 function add(parent: T.Object3D, geo: T.BufferGeometry, col: number, x = 0, y = 0, z = 0) { const m = new T.Mesh(geo, mat(col)); m.position.set(x, y, z); parent.add(m); return m }
 
 /** Table and object models. Object models are drawn around the solid the engine grips (same centre). */
-export function furnish(scene: T.Scene, table: Support, objects: readonly HandledObject[]) {
+export function furnish(scene: T.Scene, table: Support, objects: readonly (HandledObject & { model?: string })[]) {
   const top = add(scene, new RoundedBoxGeometry(table.size[0], table.size[1], table.size[2], 5, 0.016), 0xc48047, ...table.center)
   for (const x of [-0.36, 0.36]) for (const dz of [-0.1, 0.1]) add(top, new T.CylinderGeometry(0.032, 0.022, 0.74, 20), 0x70422c, x, -0.393, dz)
   const models = objects.map(o => {
     const g = new T.Group(); g.name = 'prop:' + o.id; scene.add(g)
     const s = o.shape
-    if (s.kind === 'cylinder') { // a bottle: body, label, stripe, cap
+    if (s.kind === 'cylinder' && o.model === 'cup') { // a cup: open cylinder with a rim, tea inside
+      const r = s.radius, h = s.height / 2
+      const pts = [[0, -h], [r * 0.9, -h], [r, -h + 0.004], [r, h], [r * 0.92, h], [r * 0.9, -h + 0.008], [0, -h + 0.008]]
+      add(g, new T.LatheGeometry(pts.map(p => new T.Vector2(p[0], p[1])), 48), 0xf3efe6).material.side = T.DoubleSide
+      add(g, new T.CylinderGeometry(r * 0.89, r * 0.89, 0.002, 40), 0x9a5a22, 0, h - 0.012)
+      add(g, new T.TorusGeometry(r * 1.0, 0.0025, 8, 48), 0x2e7d6b, 0, h - 0.004).rotation.x = Math.PI / 2
+    } else if (s.kind === 'cylinder') { // a bottle: body, label, stripe, cap
       const r = s.radius, h = s.height / 2
       const pts = [[0, -h], [r * 0.85, -h], [r, -h + 0.005], [r, 0.026], [r * 0.96, 0.033], [r * 0.58, 0.046], [r * 0.58, h - 0.003], [0, h - 0.003]]
       add(g, new T.LatheGeometry(pts.map(p => new T.Vector2(p[0], p[1])), 48), 0x087d71)
@@ -103,7 +109,7 @@ export function furnish(scene: T.Scene, table: Support, objects: readonly Handle
       add(g, new RoundedBoxGeometry(0.017, y + 0.0003, z + 0.0004, 4, 0.003), 0xffc957)
     }
     const shadow = add(scene, new T.CylinderGeometry(0.059, 0.059, 0.001, 44), 0x8b5233, o.rest.p[0], table.center[1] + table.size[1] / 2 + 0.0004, o.rest.p[2])
-    const k = s.kind === 'cylinder' ? 0.58 : 1; shadow.scale.setScalar(k)
+    const k = s.kind === 'cylinder' ? (o.model === 'cup' ? 0.75 : 0.58) : 1; shadow.scale.setScalar(k)
     return { o, g, shadow, k }
   })
   return (props: Readonly<Record<string, Anchor>>) => {
@@ -134,4 +140,27 @@ export function frameCamera(camera: T.OrthographicCamera, view: number, t: numbe
   size = Math.max(size, (view === 4 ? 0.45 : view === 2 ? 0.78 : 1.37 - 0.4 * (view === 0 ? detail + smile : 0)) / aspect) / zoom
   camera.left = -size * aspect / 2; camera.right = -camera.left; camera.top = size / 2; camera.bottom = -size / 2; camera.updateProjectionMatrix()
   camera.position.copy(aim).add(V(5 * Math.sin(angle + yaw), 0.8 - 0.37 * lift, 5 * Math.cos(angle + yaw))); camera.lookAt(aim)
+}
+
+// ------------------------------------------------------------------ keyframe camera (benchmark)
+export type CamKey = { readonly t: number; readonly aim: 'pelvis' | 'chest' | 'head' | 'hand' | 'table'; readonly size: number; readonly angle: number; readonly lift?: number }
+/** Smoothly interpolated camera keys (scene data); aims follow the actor's final pose. */
+export function keyCamera(camera: T.OrthographicCamera, keys: readonly CamKey[], t: number, aspect: number, world: Readonly<Record<string, Anchor>>, focus: readonly number[] | undefined, table: Support, yaw = 0, zoom = 1, override?: Partial<CamKey>) {
+  let i = 0; while (i < keys.length - 1 && keys[i + 1].t <= t) i++
+  const a = keys[i], b = keys[Math.min(keys.length - 1, i + 1)]
+  const u = b === a ? 0 : T.MathUtils.smootherstep(t, a.t, b.t)
+  const pick = (k: CamKey): T.Vector3 => {
+    const aim = override?.aim ?? k.aim
+    const P = (id: string) => new T.Vector3(...(world[id].p as [number, number, number]))
+    if (aim === 'pelvis') return P('pelvis').add(new T.Vector3(0, 0.25, 0))
+    if (aim === 'chest') return P('chest').add(new T.Vector3(0, 0.05, 0))
+    if (aim === 'head') return P('head').add(new T.Vector3(0, 0.12, 0))
+    if (aim === 'hand') return focus ? new T.Vector3(...(focus as [number, number, number])) : P('wrist.L')
+    return new T.Vector3(table.center[0], table.center[1] + 0.12, table.center[2])
+  }
+  const aim = pick(a).lerp(pick(b), u)
+  const size = (override?.size ?? T.MathUtils.lerp(a.size, b.size, u)) / zoom, angle = (override?.angle ?? T.MathUtils.lerp(a.angle, b.angle, u)) + yaw
+  const s = Math.max(size, size / aspect)
+  camera.left = -s * aspect / 2; camera.right = -camera.left; camera.top = s / 2; camera.bottom = -s / 2; camera.updateProjectionMatrix()
+  camera.position.copy(aim).add(new T.Vector3(5 * Math.sin(angle), 0.8 + T.MathUtils.lerp(a.lift ?? 0, b.lift ?? 0, u), 5 * Math.cos(angle))); camera.lookAt(aim)
 }

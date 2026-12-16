@@ -17,11 +17,22 @@ seek straight to any frame (`"seek": "direct"`).
 
 ## Build and render
 
-1. Install Rigo from its tarball:
+1. Install the dependencies. In the Rigo repository, `@usemosio/rigo` links to the repository root, so build the
+   library there first:
 
    ```bash
-   npm install /path/to/usemosio-rigo-0.1.0.tgz three@0.172.0 esbuild@0.24
+   (cd ../../.. && npm run build:lib)
+   npm install
    ```
+
+   Outside the repository, copy this folder and install the packed library instead:
+
+   ```bash
+   npm install ./usemosio-rigo-0.1.0.tgz
+   ```
+
+   `node tools/joni-clean.ts` in the repository does exactly this in a clean temporary folder (and, with `MOSIO_BIN`
+   set to a Mosio CLI, runs check, frames, stills and render).
 
 2. Bundle the Rigo layer into `shared/rigo-joni.js`:
 

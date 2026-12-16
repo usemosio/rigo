@@ -11,12 +11,38 @@ skill [skills/rigo/SKILL.md](skills/rigo/SKILL.md).
 
 ```ts
 import { scene } from '@usemosio/rigo/scene'
-import { createPlayer, connectMosio } from '@usemosio/rigo/player'
+import { mountMosio } from '@usemosio/rigo/player'
 const tea = scene({ duration: 12, character: arif, walks: [{ to: 'table', at: 0.5 }], table, objects,
   actions: [{ gesture: 'wave', hand: 'R', start: 3.4, end: 5.6 }, { object: 'cup', hand: 'L', use: 'drink', start: 6.2, end: 11.2 }] })
-const player = await createPlayer(canvas, tea, { background: 'transparent' })
-connectMosio(player)            // or player.seek(seconds) from any host timeline
+// Inside a Mosio scene: waits for Mosio's frame barrier, then draws from __mosio.onSeek (pure seek, any order).
+await mountMosio(canvas, tea, { background: 'transparent' })
+// Elsewhere: const p = await createPlayer(canvas, tea); p.seek(seconds)
 ```
+
+Pass `camera: (t) => ({ position, target, fov })` (Experimental) to draw with the host's perspective camera: give the
+same function to a `mosio-three` layer and the character stands in that 3D world. Working example:
+`examples/mosio/joni-taman` (Mosio project; 3D park + Joni).
+
+**Characters (V5.3).** A character is versioned, plain JSON. Start from one of four foundations, generate variations
+from a seed, override anything, and ask what it can do before directing it:
+
+```ts
+import { generateCharacter, saveCharacter, loadCharacter, capabilities, validateCharacter } from '@usemosio/rigo'
+const { spec } = generateCharacter({ foundation: 'cartoon', seed: 'ujang', overrides: { hair: { style: 'bun' } } })
+const json = saveCharacter(spec)                       // stable JSON text; loadCharacter(json).spec round-trips
+capabilities(spec).actions.drink.support               // 'full' | 'simplified' | 'unsupported'
+validateCharacter({ id: 'x', hair: { style: 'spikey' } }).diagnostics[0].fix   // 'did you mean "spiky"?'
+```
+
+| Foundation | Look | Motion path | Objects |
+|---|---|---|---|
+| `stylized` | Soft-shaded 3D, articulated hands (Pak Arif) | handling (V5.1) | yes |
+| `cartoon` | Flat colour, ink outline, big eyes (Joni) | handling (V5.1) | yes |
+| `stickman` | Ink strokes, dot face, no hands | basic (Experimental) | no: refused with a diagnostic |
+| `blocky` | Box head and torso, segmented limbs, mittens | basic (Experimental) | no: refused with a diagnostic |
+
+Parameters, ranges and rules: [docs/CHARACTER-SCHEMA.md](docs/CHARACTER-SCHEMA.md). Comparison benchmark and
+capability matrix: `examples/foundations/`.
 
 The rest of this page covers the shot API: several actors, other characters and styles.
 

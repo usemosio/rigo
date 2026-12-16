@@ -1,14 +1,14 @@
 ---
 name: rigo
-description: Create original animated character videos in code with Rigo (@usemosio/rigo), the character animation engine of the Mosio ecosystem. Describe a scene (a character walks, looks, gestures, takes/shows/drinks from objects, speaks with lip-sync, changes expression) in seconds, preview it, embed it in a Mosio composition with HTML/CSS layers, render MP4 and verify. Also covers the multi-actor shot API (stickman, grandpa, bean card, custom anatomies).
+description: Create original animated character videos in code with Rigo (@usemosio/rigo), the character animation engine of the Mosio ecosystem. Generate or customize a character as versioned JSON from four foundations (stylized, cartoon, stickman, blocky), discover what it can do, describe a scene (a character walks, looks, gestures, takes/shows/drinks from objects, speaks with lip-sync, changes expression) in seconds, preview it, embed it in a Mosio composition with HTML/CSS layers, render MP4 and verify. Also covers the multi-actor shot API (stickman, grandpa, bean card, custom anatomies).
 ---
 
-# Rigo v0.1 — character scenes for agents
+# Rigo — character scenes for agents
 
 You describe **what the character does and when** (seconds, metres). Rigo does the walking, balance, reaching,
 grasping, fingers, gaze, blinking and lip-sync. Never set bones, IK, finger angles or renderer internals.
 
-**Loop (always):** write `scene.ts` → `npx rigo verify core scene.ts` → `npx rigo still scene.ts --frames …` →
+**Loop (always):** pick or generate a character → check `capabilities()` → write `scene.ts` → `npx rigo verify core scene.ts` → `npx rigo still scene.ts --frames …` →
 **look at the PNGs** → fix → render → `npx rigo verify full`. Passing numbers are not proof: look at the frames.
 
 ## 1. Install
@@ -19,7 +19,26 @@ npx playwright install chromium   # the Chromium that matches this Playwright; s
 npx rigo doctor
 ```
 
-## 2. A scene (verified example)
+## 2. A character (JSON, `rigo.character/1`)
+
+```ts
+import { FOUNDATIONS, generateCharacter, saveCharacter, loadCharacter, validateCharacter, capabilities } from '@usemosio/rigo'
+Object.keys(FOUNDATIONS)                                  // stylized, cartoon, stickman, blocky
+const { spec, diagnostics } = generateCharacter({ foundation: 'cartoon', seed: 'ujang',   // same seed → same JSON
+  overrides: { skin: '#c98a5e', hair: { style: 'bun', color: '#1d1410' } } })           // overrides always win
+writeFileSync('ujang.character.json', saveCharacter(spec))                              // reload: loadCharacter(text).spec
+validateCharacter(json)          // { ok, diagnostics: [{ code, severity, path, message, fix? }] }
+capabilities(spec).actions       // per action: 'full' | 'simplified' | 'unsupported' (+ note)
+```
+
+- Only direct actions that `capabilities()` does not mark `unsupported`. `scene()` refuses the others with a message
+  naming the action and the reason; it never substitutes a different motion.
+- `stylized` and `cartoon` (articulated hands) can walk, gesture and handle objects. `stickman` and `blocky` walk,
+  wave, point, look, react and speak, but cannot take objects or make fists.
+- Parameters, ranges and rules: `characterSchema()` or `node_modules/@usemosio/rigo/docs/CHARACTER-SCHEMA.md`.
+  Workflow and examples: [characters.md](characters.md).
+
+## 3. A scene (verified example)
 
 ```ts
 // scene.ts
@@ -57,23 +76,26 @@ npx rigo verify full scene.ts out/video/tea-1080x1920.mp4
 
 Field reference, positioning recipes and quality rules: [scenes.md](scenes.md).
 
-## 3. Mosio embedding (character as one layer of a composition)
+## 4. Mosio embedding (character as one layer of a composition)
 
 ```ts
-import { createPlayer, connectMosio } from '@usemosio/rigo/player'
+import { mountMosio } from '@usemosio/rigo/player'
 import tea from './scene.ts'
 const canvas = document.getElementById('rigo') as HTMLCanvasElement   // a <canvas> in your scene HTML
-createPlayer(canvas, tea, { width: 1080, height: 1920, background: 'transparent' })
-  .then(player => connectMosio(player))            // follows window.__mosio.onSeek(t)
+mountMosio(canvas, tea, { width: canvas.width, height: canvas.height, background: 'transparent' })
+// waits on __mosio.delayFrame, draws from __mosio.onSeek(t); a setup error becomes __mosio.fail('E_RIGO_SETUP')
 ```
 
-Bundle it (esbuild), put the canvas between your HTML/CSS layers, keep text on GSAP. Details, host contract,
-local preview/render without Mosio: [mosio.md](mosio.md).
+Bundle it (esbuild) into the project's `shared/` folder, put the canvas between your HTML/CSS layers, keep text on
+GSAP. With a 3D background, pass the same `camera: (t) => ({ position, target, fov })` to `mountMosio` and to the 3D
+layer so the character stands in that world. Seeking is pure, so `"seek": "direct"` works. Details: [mosio.md](mosio.md).
 
-## 4. Troubleshooting
+## 5. Troubleshooting
 
 | Symptom | Fix |
 |---|---|
+| `… is not supported by character …` | The character cannot do that action (see `capabilities(spec)`): pick another action, or a foundation with articulated hands |
+| `generateCharacter: the result is invalid` | An override broke a rule; the message names the field and the fix |
 | `scene: …` error | The message names the field; fix that field (times must be inside `duration`, object ids must exist) |
 | `UNREACHABLE_TARGET` | Object too far from where the character stands: move it closer to the table's front edge, or let it walk to `'table'` |
 | `BLOCKED_APPROACH` | No path for the hand without touching a neighbour: space the objects ≥ 0.15 m apart |
@@ -84,13 +106,13 @@ local preview/render without Mosio: [mosio.md](mosio.md).
 | Hand at the face during a wave | Character still turning when the wave starts: start gestures ≥ 0.5 s after a walk ends |
 | Black or empty frames | WebGL missing: headless Chromium needs `--use-angle=swiftshader --enable-unsafe-swiftshader` (the CLI does this) |
 
-## 5. Limitations (v0.1)
+## 6. Limitations
 
-One character per scene; humanoids with articulated hands only (the scene path); one table; box/cylinder/sphere
-objects, one hand at a time; lip-sync from `text` is approximate (pass `phones` from your TTS for exact sync);
-no audio inside Rigo; orthographic camera only; first evaluation takes 0.5–10 s (more objects → longer).
-Other characters (stickman, grandpa, bean card, custom anatomies), several actors, perspective cameras and sets →
-the shot API below.
+One character per scene; one table; box/cylinder/sphere objects, one hand at a time. Object handling needs articulated
+hands (stylized, cartoon). Stickman and blocky use the basic motion path (Experimental): simpler walk, no objects,
+no fists. Lip-sync from `text` is approximate (pass `phones` from your TTS); no audio inside Rigo. The scene camera
+is orthographic; a perspective camera comes from the host (`camera` option, Experimental). First evaluation takes
+0.5–10 s. Several actors, sets and custom anatomies → the shot API below.
 
 # Shot API (multi-actor, other characters and styles)
 
@@ -123,7 +145,8 @@ Read only the guide you need:
 
 | Task | Guide |
 |---|---|
-| Design a character (body, face, clothes, personality) | [character.md](character.md) |
+| Foundations, generation, JSON, capabilities | [characters.md](characters.md) |
+| Design a character by hand (body, face, clothes, personality) | [character.md](character.md) |
 | Unusual bodies, custom geometry/accessories, new anatomy | [modeling.md](modeling.md) |
 | Acting: walk, sit, gestures, faces, speech, timing | [acting.md](acting.md) |
 | Props: take, carry, place, hand over, multi-actor | [objects.md](objects.md) |

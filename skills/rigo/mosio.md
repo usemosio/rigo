@@ -23,13 +23,36 @@ The integration follows the scene-file contract from Mosio's composition guide:
 ```
 
 ```ts
-// main.ts → esbuild main.ts --bundle --format=iife --outfile=rigo-scene.js
-import { createPlayer, connectMosio } from '@usemosio/rigo/player'
+// main.ts → esbuild main.ts --bundle --format=iife --outfile=shared/rigo-scene.js
+import { mountMosio } from '@usemosio/rigo/player'
 import tea from './scene.ts'
 const canvas = document.getElementById('rigo') as HTMLCanvasElement
-createPlayer(canvas, tea, { width: canvas.width, height: canvas.height, background: 'transparent' })
-  .then(p => connectMosio(p))     // { offset: 2 } if the character starts 2 s into the host scene
+mountMosio(canvas, tea, { width: canvas.width, height: canvas.height, background: 'transparent' })
+// { offset: 2 } if the character starts 2 s into the host scene
 ```
+
+- `mountMosio` joins Mosio's frame-ready barrier (`__mosio.delayFrame('rigo:setup')`): no frame is captured before
+  the character is drawn. A setup error becomes `__mosio.fail('E_RIGO_SETUP', message)`, not an empty layer.
+- List the bundle under `"shared"` in `mosio.json`. It carries its own three.js, so it does not clash with the
+  version Mosio pins for `mosio-three`.
+- Seeking is pure, so `"seek": "direct"` is safe (out-of-order frames are pixel-identical to a replay).
+
+## A 3D background with one shared camera
+
+Write the camera once, as a pure function of scene seconds in world metres (y up), and give it to both layers:
+
+```js
+// shared/camera.js
+export function cameraAt(t) { return { position: [-1.3 + 0.2 * t, 1.6, 8.6 - 0.3 * t], target: [-0.7, 1.0, 0], fov: 32 } }
+```
+
+```ts
+mountMosio(canvas, joni, { background: 'transparent', camera: cameraAt })   // Rigo layer (Experimental option)
+// and the 3D layer (mosio-three) sets its PerspectiveCamera from cameraAt(t) in its onSeek
+```
+
+The character then stands in the 3D world's coordinates: place it with `start`/`walks` in those metres. The complete
+working project is `examples/mosio/joni-taman` (3D park + Joni).
 
 - `background: 'transparent'` gives a premultiplied-alpha canvas: HTML behind it shows wherever Rigo draws nothing.
   Keep a `floor` colour (with `floorRadius`) when the character should stand on something.
@@ -45,5 +68,6 @@ createPlayer(canvas, tea, { width: canvas.width, height: canvas.height, backgrou
 - `render.mjs` seeks every frame with Playwright, screenshots the whole page and pipes it to ffmpeg.
 - `check.mjs` verifies seeking, transparency, instances and cleanup.
 
-Status: this host is a local stand-in. A render on Mosio's own servers has not been verified yet, because the
-bundle is not published to a CDN.
+Status: `examples/mosio/joni-taman` was checked, stilled and rendered with the real Mosio CLI from a clean
+install of the packed library (`node tools/joni-clean.ts` with `MOSIO_BIN`). A render on Mosio's hosted renderer
+has not been verified yet.

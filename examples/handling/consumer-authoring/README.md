@@ -54,19 +54,24 @@ These come from `tools/dev/ranges.ts` and its output in `out/v51/ranges.json`. T
 
 The definitive table, with numbers, is in `docs/v51/REPORT.md` §5.
 
-| Parameter | Supported (hand gate passes, all three objects lifted) | Outside |
+| Parameter | Supported (hand gate passes, all three objects lifted) | Outside the range (reported, nothing faked) |
 |---|---|---|
-| `height` | 1.25–1.9 m | ≤ 1.2 m: the bottle is reported out of reach. ≤ 1.1 m: the table is at shoulder height, not supported. 2.0 m: the orange is blocked (not lifted). |
-| `headRatio` | 0.18–0.42 | ≥ 0.45: the box is blocked (the head and torso leave no clean path); not lifted, the hand stays clear |
-| `armRatio` | 0.24–0.40 | 0.22: the box is out of reach even after a step; reported, not lifted |
-| `shoulders`, `belly`, `build` | 0–1, 0–0.8, 0–1 | — |
+| `height` | 1.25–1.9 m | 1.2 m: the bottle is out of reach by 3 mm (not lifted). ≤ 1.1 m: the table top is at shoulder height (`SUPPORT_TOO_HIGH`, no reach). 2.0 m: no clean path to the orange (`BLOCKED_APPROACH`, not lifted). |
+| `headRatio` | 0.18–0.42 | 0.45: no clean path to the box (`BLOCKED_APPROACH`). 0.5: the big head lowers the shoulders to the table top (`SUPPORT_TOO_HIGH`). |
+| `armRatio` | 0.24–0.40 | 0.22: the box is out of reach even after a step (`UNREACHABLE_TARGET`). |
+| `shoulders` | 0–1 | — |
+| `belly` | 0–0.8 | — |
+| `build` | 0–1 | — |
 | `legRatio` | 0.30–0.55 | — |
 
+Across all 37 sweep points, the drawn hand never enters an object or the table (minimum ≥ 0.1 mm), including
+the ones outside the range. The sleeve can touch by a few millimetres; this is reported separately.
+
 When something is outside the range, it is reported, never faked:
-- `UNREACHABLE_TARGET`: out of reach even after a corrective step. The hand reaches towards the object, stops
-  short with a relaxed wrist and withdraws; the object stays where it is.
-- `BLOCKED_APPROACH`: every path puts the hand into a neighbour or the table. The actor reaches only as far as
-  the hand stays clear, then withdraws; nothing is lifted.
+- `UNREACHABLE_TARGET`: out of reach even after a corrective step. The hand reaches towards the object only as
+  far as it stays clear of everything, with a relaxed wrist, then withdraws; the object stays where it is.
+- `BLOCKED_APPROACH`: every path puts the hand into a neighbour or the table. Same fallback; nothing is lifted.
+- `SUPPORT_TOO_HIGH`: the support's top is at shoulder height. No reach; the actor only looks at the object.
 - `APPROACH_CLEARANCE`: the hand is clear, but the sleeve comes closer than the 5 mm preference or touches.
 - `CORRECTIVE_STEP`: an info diagnostic. The actor side-steps or walks before the reach. The objects and the
   timing do not change; the reach waits for the arrival.

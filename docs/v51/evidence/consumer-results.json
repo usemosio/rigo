@@ -1,0 +1,240 @@
+{
+  "tarball": "usemosio-rigo-0.1.0.tgz",
+  "resolved": "consumer/node_modules/@usemosio/rigo/package.json",
+  "characters": {
+    "character": {
+      "validate": {
+        "character": "arif",
+        "proportions": {
+          "height": 1.5,
+          "headRatio": 0.3,
+          "shoulders": 0.745,
+          "belly": 0.42,
+          "build": 0.44,
+          "legRatio": 0.45,
+          "headDrop": 0.142
+        },
+        "planSeconds": 7.874,
+        "stand": {
+          "position": [
+            -0.0008928956117099929,
+            1.44355582584
+          ],
+          "heading": 0,
+          "deficit": -0.01858321400616425
+        },
+        "steps": [
+          {
+            "action": 2,
+            "to": [
+              -0.21489289561171,
+              1.44355582584
+            ]
+          }
+        ],
+        "diagnostics": [
+          {
+            "code": "APPROACH_MARGIN",
+            "target": "jeruk",
+            "observed": 3,
+            "severity": "info"
+          },
+          {
+            "code": "APPROACH_MARGIN",
+            "target": "kotak",
+            "observed": 0.1,
+            "severity": "info"
+          },
+          {
+            "code": "CORRECTIVE_STEP",
+            "target": "kotak",
+            "observed": 0.214,
+            "severity": "info"
+          }
+        ],
+        "objects": {
+          "botol": {
+            "reachable": true,
+            "pass": true,
+            "min_hand_mm": 0.143,
+            "max_held_gap_mm": 0.143,
+            "max_ik_mm": 0,
+            "final_offset_mm": 0,
+            "held_frames": 55
+          },
+          "jeruk": {
+            "reachable": true,
+            "pass": true,
+            "min_hand_mm": 0.143,
+            "max_held_gap_mm": 0.144,
+            "max_ik_mm": 0,
+            "final_offset_mm": 0,
+            "held_frames": 55
+          },
+          "kotak": {
+            "reachable": true,
+            "pass": true,
+            "min_hand_mm": 0.143,
+            "max_held_gap_mm": 0.143,
+            "max_ik_mm": 0,
+            "final_offset_mm": 0,
+            "held_frames": 39
+          }
+        },
+        "pass": true
+      },
+      "validateExit": 0,
+      "renderExit": 0
+    },
+    "character.agent-a": {
+      "validate": {
+        "character": "arif",
+        "proportions": {
+          "height": 1.63,
+          "headRatio": 0.26,
+          "shoulders": 0.5,
+          "belly": 0.62,
+          "build": 0.55,
+          "legRatio": 0.48,
+          "headDrop": 0.142,
+          "armRatio": 0.34
+        },
+        "planSeconds": 5.287,
+        "stand": {
+          "position": [
+            -0.14754341042526678,
+            1.4240082202507187
+          ],
+          "heading": 0,
+          "deficit": -0.004675101808602422
+        },
+        "steps": [],
+        "diagnostics": [
+          {
+            "code": "APPROACH_CLEARANCE",
+            "target": "botol",
+            "observed": -1.6,
+            "severity": "warning"
+          },
+          {
+            "code": "APPROACH_MARGIN",
+            "target": "kotak",
+            "observed": 2.8,
+            "severity": "info"
+          }
+        ],
+        "objects": {
+          "botol": {
+            "reachable": true,
+            "pass": true,
+            "min_hand_mm": 0.155,
+            "max_held_gap_mm": 0.155,
+            "max_ik_mm": 0,
+            "final_offset_mm": 0,
+            "held_frames": 55
+          },
+          "jeruk": {
+            "reachable": true,
+            "pass": true,
+            "min_hand_mm": 0.155,
+            "max_held_gap_mm": 0.156,
+            "max_ik_mm": 0,
+            "final_offset_mm": 0,
+            "held_frames": 55
+          },
+          "kotak": {
+            "reachable": true,
+            "pass": true,
+            "min_hand_mm": 0.155,
+            "max_held_gap_mm": 0.155,
+            "max_ik_mm": 0,
+            "final_offset_mm": 0,
+            "held_frames": 55
+          }
+        },
+        "pass": true
+      },
+      "validateExit": 0,
+      "renderExit": 0
+    },
+    "character.agent-b": {
+      "validate": {
+        "character": "arif",
+        "proportions": {
+          "height": 1.36,
+          "headRatio": 0.34,
+          "shoulders": 0.95,
+          "belly": 0.2,
+          "build": 0.25,
+          "legRatio": 0.42,
+          "headDrop": 0.142,
+          "armRatio": 0.3
+        },
+        "planSeconds": 10.314,
+        "stand": {
+          "position": [
+            0.03370685600231199,
+            1.5223654767936
+          ],
+          "heading": 0,
+          "deficit": -0.015679637530244706
+        },
+        "steps": [
+          {
+            "action": 2,
+            "to": [
+              -0.180293143997688,
+              1.5223654767936
+            ]
+          }
+        ],
+        "diagnostics": [
+          {
+            "code": "APPROACH_MARGIN",
+            "target": "kotak",
+            "observed": 0.1,
+            "severity": "info"
+          },
+          {
+            "code": "CORRECTIVE_STEP",
+            "target": "kotak",
+            "observed": 0.214,
+            "severity": "info"
+          }
+        ],
+        "objects": {
+          "botol": {
+            "reachable": true,
+            "pass": true,
+            "min_hand_mm": 0.129,
+            "max_held_gap_mm": 0.129,
+            "max_ik_mm": 0,
+            "final_offset_mm": 0,
+            "held_frames": 55
+          },
+          "jeruk": {
+            "reachable": true,
+            "pass": true,
+            "min_hand_mm": 0.129,
+            "max_held_gap_mm": 0.13,
+            "max_ik_mm": 0,
+            "final_offset_mm": 0,
+            "held_frames": 55
+          },
+          "kotak": {
+            "reachable": true,
+            "pass": true,
+            "min_hand_mm": 0.123,
+            "max_held_gap_mm": 0.123,
+            "max_ik_mm": 0,
+            "final_offset_mm": 0,
+            "held_frames": 40
+          }
+        },
+        "pass": true
+      },
+      "validateExit": 0,
+      "renderExit": 0
+    }
+  }
+}

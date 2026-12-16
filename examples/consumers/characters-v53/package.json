@@ -1,0 +1,17 @@
+{
+  "name": "rigo-consumer-characters",
+  "private": true,
+  "type": "module",
+  "description": "Independent V5.3 consumer: generate, customize, save/reload, discover capabilities, animate, mount in Mosio, seek, render and verify, through public imports only. In the repository @usemosio/rigo links to the root (run `npm run build:lib` there first); elsewhere install the packed tarball.",
+  "scripts": {
+    "characters": "node characters.ts",
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@usemosio/rigo": "file:../../.."
+  },
+  "devDependencies": {
+    "esbuild": "0.24.2",
+    "three": "0.172.0"
+  }
+}

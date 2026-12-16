@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><title>Bu Sri ngeteh</title>
+<style>
+  html, body { margin: 0; width: 720px; height: 1280px; overflow: hidden; font-family: system-ui, sans-serif; }
+  #wall { position: absolute; inset: 0; background: linear-gradient(#f9e9c8 0 62%, #d9b98c 62% 100%); }
+  #sign { position: absolute; left: 50%; top: 120px; transform: translateX(-50%); padding: 18px 34px; border-radius: 16px; background: #7c2d2d; color: #fff3dc; font: 900 54px/1 system-ui, sans-serif; letter-spacing: 2px; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #say { position: absolute; left: 50%; top: 300px; transform: translateX(-50%); padding: 14px 26px; border: 4px solid #2a201c; border-radius: 18px; background: #fffdf4; font: 800 40px/1 system-ui, sans-serif; color: #2a201c; white-space: nowrap; }
+</style>
+<script src="/_lib/gsap@3.15.1/gsap.min.js"></script>
+</head>
+<body>
+<div id="wall" data-mosio-id="warung/wall"></div>
+<div id="sign" data-mosio-id="warung/sign">WARUNG BU SRI</div>
+<canvas id="rigo" width="720" height="1280" data-mosio-id="warung/busri"></canvas>
+<div id="say" data-mosio-id="warung/say">Mari, ngeteh dulu!</div>
+<script>
+  const tl = gsap.timeline({ paused: true });
+  tl.fromTo('#sign', { y: -80, opacity: 0 }, { y: 0, opacity: 1, duration: 0.6, ease: 'power3.out' }, 0.2);
+  tl.fromTo('#say', { scale: 0.6, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.25, ease: 'back.out(2)' }, 3.4);
+  tl.to('#say', { opacity: 0, duration: 0.2 }, 4.8);
+  __mosio.timeline(tl);
+</script>
+<script src="/shared/rigo-busri.js"></script>
+</body></html>

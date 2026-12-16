@@ -1,0 +1,64 @@
+{
+  "schema": "rigo.character/1",
+  "bottom": {
+    "color": "#fffdf7",
+    "kind": "pants"
+  },
+  "face": {
+    "brows": {
+      "style": "thin"
+    },
+    "cheeks": {
+      "blush": false
+    },
+    "ears": false,
+    "eyes": {
+      "height": 0.08,
+      "size": 0.16,
+      "spacing": 0.4,
+      "style": "dot"
+    },
+    "nose": {
+      "style": "none"
+    }
+  },
+  "foundation": "stickman",
+  "generator": {
+    "foundation": "stickman",
+    "name": "rigo.generate",
+    "seed": "ujang",
+    "version": 1
+  },
+  "hands": "none",
+  "id": "stickman-ujang",
+  "limbs": {
+    "arms": "stroke",
+    "legs": "stroke"
+  },
+  "look": {
+    "shading": "flat",
+    "stroke": {
+      "color": "#1d1f24",
+      "width": 0.016
+    }
+  },
+  "outline": {
+    "color": "#1d1f24",
+    "width": 0.012
+  },
+  "personality": "confident",
+  "proportions": {
+    "headRatio": 0.276,
+    "headShape": "sphere",
+    "height": 1.695,
+    "legRatio": 0.462,
+    "torsoShape": "stroke"
+  },
+  "shoes": null,
+  "skin": "#fffdf7",
+  "top": {
+    "color": "#fffdf7",
+    "kind": "shirt",
+    "sleeves": "none"
+  }
+}

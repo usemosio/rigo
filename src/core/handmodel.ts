@@ -101,6 +101,23 @@ export function relaxedHand(side: Side, t: number, open = 0.55): HandPose {
   }
 }
 
+export type HandShapeName = 'relaxed' | 'open' | 'spread' | 'point' | 'fist'
+/**
+ * Named hand shapes for gestures (independent fingers, thumb included). `relaxed` breathes slowly with t.
+ * Curls are per phalanx; the thumb is signed for the side.
+ */
+export function handShape(side: Side, name: HandShapeName, t = 0): HandPose {
+  const s = sideSign(side)
+  const four = (a: number, b: number, c: number, step = 0): [number, number, number][] => [0, 1, 2, 3].map(i => [a + step * i, b + step * i, c + step * i] as [number, number, number])
+  switch (name) {
+    case 'open': return { spread: 0.22, curls: four(0.06, 0.08, 0.05, 0.02), thumb: { x: -1.0, z: -s * 0.12, tip: -s * 0.08 } }
+    case 'spread': return { spread: 0.75, curls: four(0.03, 0.04, 0.03), thumb: { x: -1.25, z: s * 0.08, tip: -s * 0.02 } }
+    case 'point': return { spread: 0.18, curls: [[0.02, 0.03, 0.02], [1.45, 1.65, 1.1], [1.5, 1.7, 1.1], [1.5, 1.65, 1.05]], thumb: { x: -1.35, z: -s * 0.78, tip: -s * 0.55 } }
+    case 'fist': return { spread: 0.12, curls: four(1.45, 1.7, 1.15, 0.03), thumb: { x: -1.45, z: -s * 0.95, tip: -s * 0.62 } }
+    default: return relaxedHand(side, t)
+  }
+}
+
 // ---------------------------------------------------------------- surface samples (audit)
 /** Points on an ellipsoid surface (latitude × longitude grid, like a UV sphere mesh). */
 export function ellipsoidPoints(e: Ellipsoid, lon = 22, lat = 16): V3[] {
@@ -132,13 +149,28 @@ export function capsulePoints(start: V3, _end: V3, q: Q, r: number, len: number,
   return out
 }
 
-/** Every surface sample of the hand in hand-local space (wrist frame). */
-export function handSurface(m: HandModel, p: HandPose): V3[] {
+/** Every surface sample of the hand in hand-local space (wrist frame). `coarse` for planning searches. */
+export function handSurface(m: HandModel, p: HandPose, coarse = false): V3[] {
   const pts: V3[] = []
-  for (const e of m.palm) pts.push(...ellipsoidPoints(e))
-  m.fingers.forEach((f, i) => { for (const c of fingerChain(m, f, p.spread, p.curls[i])) pts.push(...capsulePoints(c.start, c.end, c.q, c.radius, c.length)) })
+  const E = (e: Ellipsoid) => coarse ? ellipsoidPoints(e, 10, 7) : ellipsoidPoints(e)
+  for (const e of m.palm) pts.push(...E(e))
+  m.fingers.forEach((f, i) => { for (const c of fingerChain(m, f, p.spread, p.curls[i])) pts.push(...(coarse ? capsulePoints(c.start, c.end, c.q, c.radius, c.length, 2, 8) : capsulePoints(c.start, c.end, c.q, c.radius, c.length))) })
   const th = thumbFrames(m, p.thumb)
-  for (const [fr, e] of [[th.proximal, m.thumb.proximal], [th.distal, m.thumb.distal]] as const) for (const v of ellipsoidPoints(e)) pts.push(add(fr.origin, qRotate(fr.q, v)))
+  for (const [fr, e] of [[th.proximal, m.thumb.proximal], [th.distal, m.thumb.distal]] as const) for (const v of E(e)) pts.push(add(fr.origin, qRotate(fr.q, v)))
   return pts
+}
+
+/**
+ * Clothed-arm (sleeve) radius shared by the renderer and the collision checks: base radius from the arm
+ * length, height and torso, and the taper along the sleeve (u = 0 at the seat in the torso, 1 at the wrist).
+ */
+export function sleeveRadius(dims: Rig['dims'], torsoRadius = dims.torsoDepth ?? 0.15): { base: number; wrist: number; at: (u: number) => number } {
+  const L = dims.upperArm + dims.forearm, H = dims.height
+  const base = Math.min(0.134 * L, Math.max(0.034 * H, 0.26 * torsoRadius))
+  // The cuff closes in towards the wrist (a little wider than the wrist itself), so a gripping hand does not
+  // push its sleeve into the object it holds.
+  const wrist = Math.min(base * 0.66, 0.2 * handLength(dims))
+  const s = (x: number) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c) }
+  return { base, wrist, at: (u: number) => { const r = base * (1.22 - 0.56 * u + 0.084 * Math.sin(Math.PI * u * 2) ** 2); return r + (wrist - r) * s((u - 0.74) / 0.26) } }
 }
 

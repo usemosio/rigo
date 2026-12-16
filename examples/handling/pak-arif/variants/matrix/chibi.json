@@ -1,0 +1,9 @@
+{
+  "note": "headRatio 0,38 dan legRatio 0,38. Hanya input karakter yang berubah (matriks V5.1 audit/probe.py); scene, kamera, seed, timing, meja dan benda sama.",
+  "character": {
+    "proportions": {
+      "headRatio": 0.38,
+      "legRatio": 0.38
+    }
+  }
+}

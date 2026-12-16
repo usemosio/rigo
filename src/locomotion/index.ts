@@ -22,11 +22,15 @@ export type LocomotionOptions = {
   readonly start?: { readonly position: readonly [number, number]; readonly heading?: number }
   /** Walk to a floor point, starting at a frame, then stop. */
   readonly walk?: { readonly to: readonly [number, number]; readonly at?: number; readonly speed?: number }
+  /** Several walks (and turns) in time order: walk to `to` from frame `at`, then turn to face `face` (world yaw). A segment without `to` only turns. */
+  readonly walks?: readonly WalkSegment[]
   /** Arrival precision of the walk (metres): the library's arriveRadius / stopTolerance. Default 0.005 / 0.01. */
   readonly arrive?: { readonly radius?: number; readonly tolerance?: number }
   /** Resting abduction of the upper arms the simulation is built with (radians). */
   readonly armRest?: number
 }
+
+export type WalkSegment = { readonly to?: readonly [number, number]; readonly at: number; readonly face?: number }
 
 export type LocomotionTrack = {
   readonly fps: number
@@ -37,6 +41,8 @@ export type LocomotionTrack = {
   readonly data: Float64Array
   readonly ticks: number
   readonly arrival?: { readonly frame: number; readonly position: V3; readonly error: number }
+  /** One entry per walk segment: when it arrived (frame, or -1) and how far from its destination it stopped. */
+  readonly arrivals: readonly { readonly frame: number; readonly position: V3; readonly error: number }[]
   readonly diagnostics: readonly Diagnostic[]
 }
 
@@ -64,13 +70,22 @@ export function bakeLocomotion(rig: Rig, opt: LocomotionOptions): LocomotionTrac
   const ticks = Math.ceil((opt.frames - 1) * hz / fps) + 2
   const data = new Float64Array(ticks * joints.length * 7)
   const warm = Math.round((opt.warmup ?? 0.5) * hz)
-  const walkAt = opt.walk ? Math.round((opt.walk.at ?? 0) * hz / fps) : Infinity
-  let arrivedTick = -1
-  human.on('arrive', () => { if (arrivedTick < 0) arrivedTick = tick })
+  const segs: WalkSegment[] = [...(opt.walk ? [{ to: opt.walk.to, at: opt.walk.at ?? 0 }] : []), ...(opt.walks ?? [])].sort((a, b) => a.at - b.at)
+  const startTick = segs.map(sg => Math.round((sg.at * hz) / fps))
+  const arrivedTicks = segs.map(() => -1)
+  const faceAfter: (number | undefined)[] = segs.map(sg => sg.face)
+  let active = -1
+  const turnTo = (yaw: number) => { human.targetHeading = Math.atan2(Math.sin(yaw - heading), Math.cos(yaw - heading)) }
+  human.on('arrive', () => { if (active >= 0 && arrivedTicks[active] < 0) { arrivedTicks[active] = tick; const f = faceAfter[active]; if (f !== undefined) turnTo(f) } })
   const p = new THREE.Vector3(), q = new THREE.Quaternion()
   let tick = -warm
   for (; tick < ticks; tick++) {
-    if (tick === walkAt && opt.walk) human.moveTo(new THREE.Vector3(opt.walk.to[0], 0, opt.walk.to[1]))
+    segs.forEach((sg, i) => {
+      if (tick !== startTick[i]) return
+      active = i
+      if (sg.to) human.moveTo(new THREE.Vector3(sg.to[0], 0, sg.to[1]))
+      else { arrivedTicks[i] = tick; if (sg.face !== undefined) turnTo(sg.face) }
+    })
     human.update(1 / hz)
     if (tick < 0) continue
     model.updateMatrixWorld(true)
@@ -81,17 +96,25 @@ export function bakeLocomotion(rig: Rig, opt: LocomotionOptions): LocomotionTrac
     }
   }
   const diagnostics: Diagnostic[] = []
-  let arrival: LocomotionTrack['arrival']
-  if (opt.walk) {
-    const pel = joints.indexOf('pelvis'), lastT = ticks - 1, o = (lastT * joints.length + pel) * 7
-    const pos: V3 = [data[o], data[o + 1], data[o + 2]]
-    const err = Math.hypot(pos[0] - opt.walk.to[0], pos[2] - opt.walk.to[1])
-    arrival = { frame: arrivedTick >= 0 ? (arrivedTick * fps) / hz : -1, position: pos, error: err }
-    if (arrivedTick < 0) diagnostics.push({ code: 'WALK_NOT_ARRIVED', actor: rig.id, frame: opt.frames - 1, observed: +err.toFixed(3), unit: 'm', severity: 'warning', suggestion: 'The walk did not reach its destination within the shot; start it earlier or shorten it.' })
-  }
+  const pel = joints.indexOf('pelvis')
+  const at = (tk: number): V3 => { const o = (Math.max(0, Math.min(ticks - 1, tk)) * joints.length + pel) * 7; return [data[o], data[o + 1], data[o + 2]] }
+  const arrivals = segs.map((sg, i) => {
+    const next = i + 1 < segs.length ? startTick[i + 1] - 1 : ticks - 1
+    const pos = at(next)
+    const err = sg.to ? Math.hypot(pos[0] - sg.to[0], pos[2] - sg.to[1]) : 0
+    if (sg.to && arrivedTicks[i] < 0) diagnostics.push({ code: 'WALK_NOT_ARRIVED', actor: rig.id, frame: Math.min(opt.frames - 1, Math.round((next * fps) / hz)), observed: +err.toFixed(3), unit: 'm', severity: 'warning', suggestion: 'A walk did not reach its destination before the next one (or the end of the shot); start it earlier or shorten it.' })
+    return { frame: arrivedTicks[i] >= 0 ? (arrivedTicks[i] * fps) / hz : -1, position: pos, error: err }
+  })
+  const arrival = opt.walk ? arrivals[segs.findIndex(sg => sg.to === opt.walk!.to)] : undefined
   for (const b of Object.values(bones)) b.removeFromParent()
   ground.geometry.dispose()
-  return { fps, hz, frames: opt.frames, joints, data, ticks, arrival, diagnostics }
+  return { fps, hz, frames: opt.frames, joints, data, ticks, arrival, arrivals, diagnostics }
+}
+
+/** Horizontal speed of the pelvis (m/s) around a frame, from the cache. */
+export function locomotionSpeed(track: LocomotionTrack, frame: number): number {
+  const a = locomotionWorld(track, frame - 0.5).pelvis.p, b = locomotionWorld(track, frame + 0.5).pelvis.p
+  return Math.hypot(b[0] - a[0], b[2] - a[2]) * track.fps
 }
 
 /** World joint transforms at a (possibly fractional) frame. Pure lookup into the cache. */
@@ -110,4 +133,4 @@ export function locomotionWorld(track: LocomotionTrack, frame: number): Record<s
   return out
 }
 
-export { handlingPerformance, type HandlingPerformance, type HandlingPerformanceOptions } from './performance.ts'
+export { handlingPerformance, type HandlingPerformance, type HandlingPerformanceOptions, type HandlingSample } from './performance.ts'

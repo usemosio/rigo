@@ -3,7 +3,7 @@ import { character, type CharacterSpec, type HandleAction, type HandledObject, t
 import scene from './scene.json' with { type: 'json' }
 
 export const FPS = scene.fps, FRAMES = scene.frames, SIZE = scene.size as [number, number]
-const spec = scene.character as unknown as CharacterSpec
+export const spec = scene.character as unknown as CharacterSpec
 export const arif = character(spec)
 /** The same character with the default renderer's arms and hands (for before/after comparisons). */
 export const arifDefault = character({ ...spec, hands: 'cartoon' })

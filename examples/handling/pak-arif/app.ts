@@ -1,15 +1,19 @@
 // Pak Arif · three objects: the interactive page. Public package imports only.
 import * as T from 'three'
-import { evaluateShot, shot, performance, shopCamera, sdfWorld, type Anchor } from '@usemosio/rigo'
+import { character, evaluateShot, shot, performance, shopCamera, sdfWorld, type Anchor } from '@usemosio/rigo'
 import { createFigure } from '@usemosio/rigo/figure'
 import { handlingPerformance } from '@usemosio/rigo/locomotion'
-import { FPS, FRAMES, arif, arifDefault, objects as baseObjects, actions as baseActions, table as baseTable } from './fixture.ts'
+import { FPS, FRAMES, arif as baseArif, spec as sceneSpec, objects as baseObjects, actions as baseActions, table as baseTable } from './fixture.ts'
 import { VIEWS, directFace, directHead, dressSet, frameCamera, furnish } from './direction.ts'
 
 // Optional fixture variant (?variant=<json>) for the variation and unreachable checks.
 const params = new URLSearchParams(location.search)
 const variant = params.get('variant') ? JSON.parse(params.get('variant')!) : undefined
 const objects = variant?.objects ?? baseObjects, actions = variant?.actions ?? baseActions, table = variant?.table ?? baseTable
+// Character-input variants (the V5.1 matrix): deep-merge a patch into the scene's character spec.
+const merge = (a: any, b: any): any => (b && typeof b === 'object' && !Array.isArray(b) ? Object.fromEntries([...new Set([...Object.keys(a ?? {}), ...Object.keys(b)])].map(k => [k, k in b ? merge(a?.[k], b[k]) : a[k]])) : b === undefined ? a : b)
+const arif = variant?.character ? character(merge(sceneSpec, variant.character)) : baseArif
+const arifDefault = character({ ...merge(sceneSpec, variant?.character), hands: 'cartoon' })
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement
 const main = document.querySelector('main')!, canvas = document.querySelector('canvas')!

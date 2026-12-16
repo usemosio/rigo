@@ -1,0 +1,8 @@
+{
+  "note": "Tinggi 1,77 m. Hanya input karakter yang berubah (matriks V5.1 audit/probe.py); scene, kamera, seed, timing, meja dan benda sama.",
+  "character": {
+    "proportions": {
+      "height": 1.77
+    }
+  }
+}

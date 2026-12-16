@@ -29,6 +29,8 @@ export type CharacterSpec = {
     readonly torsoProfile?: readonly (readonly [number, number])[]
     /** Front-to-back depth of the torso as a fraction of its width (default 0.88; ~0.6 for realistic adults). */
     readonly torsoDepth?: number
+    /** How far the head sits down into the collar, in head radii (0 = default; ~0.14 tucks the chin onto the collar). */
+    readonly headDrop?: number
   }
   readonly skin?: Color
   readonly face?: { readonly eyes?: Partial<FaceSpec['eyes']> & { style?: FaceSpec['eyes']['style'] }; readonly brows?: Partial<FaceSpec['brows']>; readonly nose?: Partial<FaceSpec['nose']>; readonly mouth?: Partial<FaceSpec['mouth']>; readonly cheeks?: Partial<FaceSpec['cheeks']>; readonly ears?: boolean }
@@ -95,7 +97,7 @@ export function humanoidProportions(spec: CharacterSpec): Proportions {
   const spread = Math.min(0.9, Math.max(0.12, Math.asin(Math.min(0.9, Math.max(0, (torsoR * 1.1 - shoulderWidth) / (upperArm + forearm)))) + 0.14))
   return {
     height: H, pelvisHeight, hipWidth: torsoR * 0.42, hipDrop: 0.025 * H, ankleHeight, thighRatio: 0.5, stanceWidth: torsoR * 0.5, footLength: 0.12 * Math.max(0.9, H),
-    spine, chest, neck, headPivot: 0.02 * H, headCenter: hc - neckBase - 0.02 * H, headRadius: headR,
+    spine, chest, neck, headPivot: 0.02 * H, headCenter: hc - neckBase - 0.02 * H - (P.headDrop ?? 0) * headR, headRadius: headR,
     shoulderWidth, shoulderHeight: shoulderY - chestY, upperArm, forearm, gripDistance, armSpread: spread, torsoDepth: torsoR,
   }
 }

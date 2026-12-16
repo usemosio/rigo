@@ -1,18 +1,18 @@
-// Object handling (opt-in): reach for a solid on a surface, close the fingers, lift it, present it, put it
-// back exactly where it was, release, retract. Works on top of any base body pose (a world joint map), so
-// it can follow Rigo's own sampler or a baked locomotion track.
+// Upper-body performance layer (opt-in): object handling (take, present or drink, put back, release), arm
+// gestures (wave, point, open palm, fist), gaze, posture and weight shift, on top of any base body pose (a
+// world joint map), so it can follow Rigo's own sampler or a baked locomotion track.
 //
-// Everything specific to a scene (which objects, when, how they are presented) comes in as data. The grasp,
-// the reach, the lean, the shoulder shift, the wrist and the fingers are derived from the object's shape,
-// size and transform, the actor's measurements and the approach direction. The sub-phase timing is the
-// Pak Arif V5 reference's, expressed as fractions of each action's duration, with ordering enforced:
-// fingers close before anything lifts, the object is home before the fingers open.
-import { type Anchor, type Q, type V3, add, addScaled, clamp, compose, cross, dist, dot, invert, lerp3, norm, qConj, qMul, qNorm, qRotate, qSlerp, qY, scale, smooth, smoother, sub, transformPoint, wrap, yawOf } from './math.ts'
+// Everything specific to a scene (which objects, when, how they are presented, where to look) comes in as
+// data. The grasp, reach, lean, clavicle, elbow, wrist, fingers and thumb are derived from the object's shape,
+// size and transform, the actor's measurements and the approach direction. The handling sub-phase timing is
+// the Pak Arif V5 reference's, as fractions of each action's duration, with ordering enforced: fingers close
+// before anything lifts; the object is home before the fingers open.
+import { type Anchor, type Q, type V3, add, addScaled, clamp, compose, cross, dist, dot, invert, len, lerp, lerp3, norm, qConj, qMul, qNorm, qRotate, qSlerp, qX, qY, scale, smooth, smoother, sub, transformPoint, wrap, yawOf } from './math.ts'
 import { solveTwoBone } from './ik.ts'
 import { sideSign } from './rig.ts'
 import type { Diagnostic, Rig, Side } from './types.ts'
-import { type HandModel, type HandPose, handModel, handPoseToChannels, handSurface, qEulerXYZ, relaxedHand } from './handmodel.ts'
-import { type GraspFrame, type Shape, graspFrame, graspFrameQ, sdfWorld, solveHand, wristFromFrame, wristTarget } from './grasp.ts'
+import { type HandModel, type HandPose, handModel, handPoseToChannels, handShape, handSurface, qEulerXYZ, relaxedHand, sleeveRadius } from './handmodel.ts'
+import { type GraspFrame, type Shape, graspFrame, graspFrameQ, halfHeight, mixHand, sdfWorld, solveHand, wristFromFrame, wristTarget } from './grasp.ts'
 
 export type World = Readonly<Record<string, Anchor>>
 export type HandledObject = { readonly id: string; readonly shape: Shape; /** Centre of the solid at rest, world space. */ readonly rest: Anchor }
@@ -24,17 +24,38 @@ export type HandleAction = {
   /** First and last frame (exclusive) of the whole take–present–return, on the score clock. */
   readonly start: number
   readonly end: number
+  /** 'show' (default): lift and present. 'drink': bring the rim to the lips, sip, put back. */
+  readonly use?: 'show' | 'drink'
   /** Presentation turn of the object while shown (radians, world Euler YXZ about the object). */
   readonly present?: Presentation
 }
+export type GestureName = 'wave' | 'point' | 'palm' | 'fist'
+export type GestureAction = {
+  readonly gesture: GestureName
+  readonly hand?: Side
+  readonly start: number
+  readonly end: number
+  /** World point the gesture is aimed at (pointing target; the viewer for a wave or an open palm). */
+  readonly target?: V3
+  /** Waves or fist closings in the hold. */
+  readonly cycles?: number
+}
+export type ArmAction = HandleAction | GestureAction
+/** Scene gaze cue: look at a world point (e.g. the camera) for a while; eyes lead, the head follows. */
+export type LookCue = { readonly at: V3; readonly start: number; readonly end: number }
 export type HandlingInput = {
   readonly fps: number
   readonly objects: readonly HandledObject[]
-  readonly actions: readonly HandleAction[]
+  readonly actions: readonly ArmAction[]
   readonly supports?: readonly Support[]
+  readonly looks?: readonly LookCue[]
   /** Actor heading (world yaw) while handling; default: from the base pose's pelvis. */
   readonly heading?: number
+  /** Per handle action (same order as the handle actions): extra seconds before the reach starts (a corrective step). */
+  readonly delays?: readonly number[]
 }
+
+export const isGesture = (a: ArmAction): a is GestureAction => 'gesture' in a
 
 type ActionPlan = HandleAction & {
   readonly hand: Side
@@ -45,17 +66,30 @@ type ActionPlan = HandleAction & {
   readonly yawBody: number
   readonly arcUp: number
   readonly arcBack: number
-  /** Unreachable fallback: how far short of the grasp the hand stops (metres, towards the shoulder). */
+  /** Arc height on the way back (may differ from the reach's). */
+  readonly arcUpOut: number
+  /** Distance the hand comes in along the palm normal at the end of the reach (pre-grasp), metres. */
+  readonly pre: number
+  /** 0: elbow down and out (default); 1: elbow raised and out, the forearm comes down onto the object. */
+  readonly poleUp: number
+  /** Unreachable fallback: how far short of the object the hand stops (metres, towards the shoulder). */
   readonly shortfall: number
   readonly reachable: boolean
   readonly predictedMiss: number
+  /** Index of the run of back-to-back handle actions this action belongs to (shared ready pose). */
+  readonly group: number
 }
+type GesturePlan = GestureAction & { readonly hand: Side; readonly t0: number; readonly t1: number }
 export type HandlingPlan = {
   readonly rig: Rig
   readonly fps: number
   readonly objects: readonly HandledObject[]
   readonly supports: readonly Support[]
+  /** Handle actions, in time order. */
   readonly actions: readonly ActionPlan[]
+  readonly gestures: readonly GesturePlan[]
+  readonly looks: readonly LookCue[]
+  readonly groups: readonly { readonly hand: Side; readonly t0: number; readonly t1: number }[]
   readonly hands: Readonly<Record<Side, HandModel>>
   readonly handlingHands: readonly Side[]
   readonly diagnostics: readonly Diagnostic[]
@@ -85,11 +119,17 @@ export type HandlingMetrics = {
   readonly ikMiss: number
   /** Distance of the handled object's centre from its rest position (metres). */
   readonly offset: number
-  /** Angle between the forearm axis and the palm's long axis (degrees). */
+  /** Angle between the forearm axis and the palm's long axis (degrees), handling hand. */
   readonly wristDeg: number
   readonly reachable: boolean
   /** Attentive lean envelope 0..1 of the active action. */
   readonly lean: number
+  /** Drinking: 0..1 while the rim is at the lips. */
+  readonly sip: number
+  /** Active gestures per hand with their envelope. */
+  readonly gesture: Readonly<Partial<Record<Side, { name: GestureName; weight: number }>>>
+  /** Per hand: largest wrist bend (deg) and the IK miss, for every arm the layer drives. */
+  readonly arms: Readonly<Partial<Record<Side, { wristDeg: number; ikMiss: number; weight: number }>>>
 }
 
 // --------------------------------------------------------------------------- timing
@@ -98,14 +138,20 @@ const SM = (u: number, a: number, b: number) => smooth((u - a) / (b - a))
 /** Reference slot length (seconds) the sub-phase marks below are expressed in. */
 const SLOT = 4.5
 const PHASE = { contact: [0.02, 0.93, 4.0, 4.5], grip: [0.93, 1.26, 3.7, 3.99], lift: [1.32, 2.23, 2.82, 3.65], show: [1.69, 2.26, 2.6, 3.45], roll: [1.96, 2.52, 2.65, 3.17], wrist: [0.056, 0.738, 4.17, 4.5], open: [0.04, 0.82, 4.05, 4.49] } as const
+/** Unreachable: reach out, hold briefly, withdraw early. */
+const ATTEMPT = { contact: [0.02, 0.93, 1.55, 2.45] } as const
 const FINGER_DELAY = { close: 0.021, release: 0.019 }
 
 export function phases(u: number, reachable = true) {
   const g = (p: readonly number[]) => GATE(u, p[0], p[1], p[2], p[3])
   const on = reachable ? 1 : 0
+  const contact = reachable ? g(PHASE.contact) : g(ATTEMPT.contact)
   return {
-    contact: g(PHASE.contact), grip: on * g(PHASE.grip), lift: on * g(PHASE.lift), show: on * g(PHASE.show), roll: on * g(PHASE.roll), wrist: g(PHASE.wrist), open: g(PHASE.open),
-    lean: GATE(u, -0.05, 0.86, 1.32, 2.32) + GATE(u, 2.73, 3.64, 4.02, 4.5),
+    contact, grip: on * g(PHASE.grip), lift: on * g(PHASE.lift), show: on * g(PHASE.show), roll: on * g(PHASE.roll), wrist: reachable ? g(PHASE.wrist) : 0,
+    open: reachable ? g(PHASE.open) : GATE(u, 0.04, 0.82, 1.6, 2.4),
+    // Thumb opposition: swings over as the hand opens on the way in, back alongside the palm on the way out.
+    oppose: reachable ? GATE(u, 0.1, 0.8, 4.05, 4.5) : 0,
+    lean: reachable ? GATE(u, -0.05, 0.86, 1.32, 2.32) + GATE(u, 2.73, 3.64, 4.02, 4.5) : GATE(u, -0.05, 0.86, 1.4, 2.3),
     finger: (i: number) => on * (SM(u - FINGER_DELAY.close * i, 0.93, 1.23) - SM(u - FINGER_DELAY.release * i, 3.7, 3.93)),
   }
 }
@@ -119,8 +165,59 @@ const qFromTo = (a: V3, b: V3): Q => {
 const qEulerYXZ = (x: number, y: number, z: number): Q => qMul(qMul(qY(y), [Math.sin(x / 2), 0, 0, Math.cos(x / 2)]), [0, 0, Math.sin(z / 2), Math.cos(z / 2)])
 const inHeading = (h: number, v: V3): V3 => qRotate(qY(h), v)
 const headingOf = (w: World): number => yawOf(qRotate(w.pelvis.q, [0, 0, 1]))
+/** Wrist orientation from where the fingers point and where the palm faces (hand frame: fingers −Y, palm −s·X). */
+function wristFrom(fingers: V3, palm: V3, s: number): Q {
+  const y = scale(norm(fingers), -1)
+  let x = sub(scale(palm, -s), scale(y, dot(scale(palm, -s), y)))
+  if (len(x) < 1e-6) x = cross(y, [0, 0, 1])
+  const xn = norm(x), z = cross(xn, y)
+  // Rotation matrix with columns x, y, z → quaternion.
+  const m00 = xn[0], m01 = y[0], m02 = z[0], m10 = xn[1], m11 = y[1], m12 = z[1], m20 = xn[2], m21 = y[2], m22 = z[2]
+  const tr = m00 + m11 + m22
+  let q: Q
+  if (tr > 0) { const S = Math.sqrt(tr + 1) * 2; q = [(m21 - m12) / S, (m02 - m20) / S, (m10 - m01) / S, 0.25 * S] }
+  else if (m00 > m11 && m00 > m22) { const S = Math.sqrt(1 + m00 - m11 - m22) * 2; q = [0.25 * S, (m01 + m10) / S, (m02 + m20) / S, (m21 - m12) / S] }
+  else if (m11 > m22) { const S = Math.sqrt(1 + m11 - m00 - m22) * 2; q = [(m01 + m10) / S, 0.25 * S, (m12 + m21) / S, (m02 - m20) / S] }
+  else { const S = Math.sqrt(1 + m22 - m00 - m11) * 2; q = [(m02 + m20) / S, (m12 + m21) / S, 0.25 * S, (m10 - m01) / S] }
+  return qNorm(q)
+}
+const bezier = (p0: V3, p1: V3, p2: V3, p3: V3, t: number): V3 => {
+  const a = (1 - t) ** 3, b = 3 * (1 - t) ** 2 * t, c = 3 * (1 - t) * t * t, d = t ** 3
+  return [a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1], a * p0[2] + b * p1[2] + c * p2[2] + d * p3[2]]
+}
+/** Smallest elbow swivel (about the shoulder→wrist axis, up/out) that keeps the sleeve 3 mm clear of objects and supports. */
+function swivelClear(plan: HandlingPlan, world: Record<string, Anchor>, props: Record<string, Anchor>, side: Side, A: V3, E0: V3, B: V3): V3 {
+  if (!plan.objects.length && !plan.supports.length) return E0
+  const d = plan.rig.dims, margin = 0.003
+  const axis = norm(sub(B, A))
+  const rot = (phi: number): V3 => { const v = sub(E0, A); const c = Math.cos(phi), s = Math.sin(phi); const k = axis; const kv = cross(k, v), kd = dot(k, v); return add(A, add(add(scale(v, c), scale(kv, s)), scale(k, kd * (1 - c)))) }
+  const clearance = (E: V3) => {
+    const w = { ...world, [`shoulder.${side}`]: { p: A, q: world[`shoulder.${side}`].q }, [`elbow.${side}`]: { p: E, q: world[`elbow.${side}`].q }, [`wrist.${side}`]: { p: B, q: world[`wrist.${side}`].q } }
+    let m = Infinity
+    for (const q of armPoints(w, side, d)) {
+      for (const o of plan.objects) m = Math.min(m, sdfWorld(o.shape, props[o.id] ?? o.rest, q))
+      for (const sp of plan.supports) m = Math.min(m, supportDistance(sp, q))
+    }
+    return m
+  }
+  if (clearance(E0) >= margin) return E0
+  // Turn towards whichever side lifts the elbow.
+  const sign = rot(0.1)[1] >= rot(-0.1)[1] ? 1 : -1
+  let lo = 0, hi = 0.9
+  if (clearance(rot(sign * hi)) < margin) return rot(sign * hi)
+  for (let i = 0; i < 12; i++) { const mid = (lo + hi) / 2; if (clearance(rot(sign * mid)) >= margin) hi = mid; else lo = mid }
+  return rot(sign * hi)
+}
+
+/** Lift clear first, then carry: the height leads the horizontal travel (and trails it on the way back). */
+function liftPath(rest: V3, at: V3, lf: number, bump: number): V3 {
+  const up = smoother(lf / 0.6), across = smoother((lf - 0.25) / 0.75)
+  return [lerp(rest[0], at[0], across), lerp(rest[1], at[1], up) + bump * Math.sin(lf * Math.PI), lerp(rest[2], at[2], across)]
+}
 const UPPER = ['spine', 'chest', 'neck', 'head', 'shoulder.L', 'shoulder.R', 'elbow.L', 'elbow.R', 'wrist.L', 'wrist.R'] as const
-const LEAN_BASE = 0.129, LEAN_MAX = 0.36
+const LEAN_BASE = 0.129, LEAN_MAX = 0.3
+export const LEAN_LIMITS = { base: LEAN_BASE, max: LEAN_MAX } as const
+const IK_TOL = 0.00002
 
 // --------------------------------------------------------------------------- plan
 export function planHandling(rig: Rig, input: HandlingInput, base: (frame: number) => World): HandlingPlan {
@@ -129,16 +226,28 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
   const objects = new Map(input.objects.map(o => [o.id, o]))
   const diags: Diagnostic[] = []
   const hands = { L: handModel(d, 'L'), R: handModel(d, 'R') }
+  const gestures: GesturePlan[] = input.actions.filter(isGesture).map(g => ({ ...g, hand: g.hand ?? 'R', t0: g.start / fps, t1: g.end / fps })).sort((a, b) => a.t0 - b.t0)
+  const handleIn = input.actions.filter((a): a is HandleAction => !isGesture(a)).sort((a, b) => a.start - b.start)
+  // Runs of back-to-back handle actions on one hand share one ready pose (V5: one run for the whole film).
+  const groups: { hand: Side; t0: number; t1: number }[] = []
+  const groupOf: number[] = []
+  handleIn.forEach((a, ix) => {
+    const hand = a.hand ?? 'L', t0 = a.start / fps + (input.delays?.[ix] ?? 0), t1 = a.end / fps
+    const g = groups.findIndex(x => x.hand === hand && Math.abs(x.t1 - t0) < 0.3 && !gestures.some(ge => ge.hand === hand && ge.t0 < t0 && ge.t1 > x.t1 - 0.3))
+    if (g >= 0) { groups[g].t1 = t1; groupOf.push(g) } else { groups.push({ hand, t0, t1 }); groupOf.push(groups.length - 1) }
+  })
   const actions: ActionPlan[] = []
-  const sorted = [...input.actions].sort((a, b) => a.start - b.start)
-  for (const a of sorted) {
+  const planOf = (acts: ActionPlan[], hand: Side): HandlingPlan => ({ rig, fps, objects: input.objects, supports: input.supports ?? [], actions: acts, gestures: [], looks: [], groups, hands, handlingHands: [hand], diagnostics: [], sizeScale })
+  handleIn.forEach((a, ix) => {
     const obj = objects.get(a.object)
-    if (!obj) { diags.push({ code: 'UNKNOWN_PROP', actor: rig.id, frame: a.start, target: a.object, severity: 'error', suggestion: `Handle action names object "${a.object}" which is not in the handling objects.` }); continue }
+    if (!obj) { diags.push({ code: 'UNKNOWN_PROP', actor: rig.id, frame: a.start, target: a.object, severity: 'error', suggestion: `Handle action names object "${a.object}" which is not in the handling objects.` }); return }
     const hand: Side = a.hand ?? 'L'
     const prev = actions.filter(x => x.hand === hand).at(-1)
     if (prev && a.start < prev.end) diags.push({ code: 'OVERLAPPING_ACTIONS', actor: rig.id, frame: a.start, target: a.object, severity: 'error', suggestion: `Hand ${hand} is still busy with "${prev.object}" until frame ${prev.end}.` })
-    const t0 = a.start / fps, t1 = a.end / fps, k = (t1 - t0) / SLOT
-    const w = base(Math.round(a.start + 1.0 * k * fps))
+    const delay = input.delays?.[ix] ?? 0
+    const t0 = a.start / fps + delay, t1 = a.end / fps, k = (t1 - t0) / SLOT
+    if (k < 0.55) diags.push({ code: 'ACTION_TOO_SHORT', actor: rig.id, frame: a.start, target: a.object, observed: +(t1 - t0).toFixed(2), unit: 's', severity: 'warning', suggestion: 'Less than 2.5 s for a take, present and return; motion will be hurried.' })
+    const w = base(Math.round((t0 + 1.0 * k) * fps))
     const h = input.heading ?? headingOf(w)
     const sh = w[`shoulder.${hand}`].p, s = sideSign(hand)
     const objYaw = yawOf(qRotate(obj.rest.q, [0, 0, 1]))
@@ -146,64 +255,112 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
     const grasp = graspFrame(obj.shape, objYaw, approach, hands[hand])
     const rel = wrap(approach - h)
     const yawBody = clamp(0.5 * rel - s * 0.1, -0.5, 0.5)
-    const draft: ActionPlan = { ...a, hand, t0, t1, k, obj, grasp, lean: LEAN_BASE, yawBody, arcUp: 0.08 * sizeScale, arcBack: -0.041 * sizeScale, shortfall: 0, reachable: true, predictedMiss: 0 }
+    const draft: ActionPlan = { ...a, hand, t0, t1, k, obj, grasp, lean: LEAN_BASE, yawBody, arcUp: 0.08 * sizeScale, arcBack: -0.041 * sizeScale, arcUpOut: 0.08 * sizeScale, pre: 0.035 * sizeScale, poleUp: 0, shortfall: 0, reachable: true, predictedMiss: 0, group: groupOf[ix] }
     // Lean only as much as the reach needs (never less than the attentive base lean).
     const missAt = (lean: number) => {
       const p = { ...draft, lean }
       let worst = 0
-      for (const u of [1.0, 1.3, 2.4, 3.66]) {
-        const fr = a.start + u * k * fps
-        const r = poseHandlingWith({ rig, fps, objects: input.objects, supports: input.supports ?? [], actions: [...actions, p], hands, handlingHands: [hand], diagnostics: [], sizeScale }, base(Math.round(fr)), fr)
+      // Every few frames of the contact, carry and return (breathing and posture move the shoulder).
+      for (let u = 0.93; u <= 4.0; u += 0.11) {
+        const fr = (t0 + u * k) * fps
+        const r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr)
         worst = Math.max(worst, r.metrics.ikMiss)
       }
       return worst
     }
     let lean = LEAN_BASE, miss = missAt(lean)
-    if (miss > 0.0005) {
+    if (miss > IK_TOL) {
       let lo = LEAN_BASE, hi = LEAN_MAX
-      if (missAt(hi) <= 0.0005) { for (let i = 0; i < 14; i++) { const mid = (lo + hi) / 2; if (missAt(mid) <= 0.0005) hi = mid; else lo = mid } lean = hi; miss = missAt(lean) } else { lean = LEAN_MAX; miss = missAt(lean) }
+      if (missAt(hi) <= IK_TOL) { for (let i = 0; i < 12; i++) { const mid = (lo + hi) / 2; if (missAt(mid) <= IK_TOL) hi = mid; else lo = mid } lean = Math.min(LEAN_MAX, hi + 0.01); miss = missAt(lean) } else { lean = LEAN_BASE + 0.06; miss = missAt(LEAN_MAX) }
     }
-    const reachable = miss <= 0.0005
-    if (!reachable) diags.push({ code: 'UNREACHABLE_TARGET', actor: rig.id, frame: a.start, target: a.object, observed: +(miss * 1000).toFixed(1), limit: 0.5, unit: 'mm', severity: 'warning', suggestion: `"${a.object}" is ${(miss * 1000).toFixed(0)} mm beyond the ${hand} hand even with a ${LEAN_MAX.toFixed(2)} rad lean. The hand reaches towards it and stays open; the object is not moved. Move the actor or the object closer.` })
+    const reachable = miss <= IK_TOL
+    if (!reachable) diags.push({ code: 'UNREACHABLE_TARGET', actor: rig.id, frame: a.start, target: a.object, observed: +(miss * 1000).toFixed(1), limit: 0.02, unit: 'mm', severity: 'warning', suggestion: `"${a.object}" is ${(miss * 1000).toFixed(0)} mm beyond the ${hand} hand even leaning ${LEAN_MAX.toFixed(2)} rad from where the actor stands. The actor reaches towards it, stops short with a relaxed wrist and withdraws; the object is not moved. Move the actor or the object closer (handlingPerformance steps closer on its own when the floor allows).` })
     let plan: ActionPlan = { ...draft, lean, reachable, predictedMiss: miss }
     if (!reachable) {
-      // Measured fallback: the open hand reaches towards the object and stops 10 mm short of it.
+      // Measured fallback: the open hand reaches towards the object and stops 10 mm short of its surface.
       for (let sf = 0; sf <= 0.3; sf += 0.005) {
         const p = { ...plan, shortfall: sf * sizeScale }
         let clear = Infinity
-        for (const u of [0.6, 0.8, 0.93, 1.5, 2.5, 3.5, 4.0, 4.1]) {
-          const fr = a.start + u * k * fps
-          const r = poseHandlingWith({ rig, fps, objects: input.objects, supports: input.supports ?? [], actions: [...actions, p], hands, handlingHands: [hand], diagnostics: [], sizeScale }, base(Math.round(fr)), fr)
-          for (const q of handPoints(hands[hand], r.world[`wrist.${hand}`], r.hands[hand])) clear = Math.min(clear, sdfWorld(obj.shape, obj.rest, q))
+        for (const u of [0.7, 0.85, 0.93, 1.2, 1.5]) {
+          const fr = (t0 + u * k) * fps
+          const r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr)
+          for (const q of handPoints(hands[hand], r.world[`wrist.${hand}`], r.hands[hand], true)) clear = Math.min(clear, sdfWorld(obj.shape, obj.rest, q))
         }
         plan = p
-        if (clear >= 0.01) break
+        if (clear >= 0.012) break
       }
     }
-    // Approach arc: the lowest of a few candidate arcs (from behind, then from the front) along which the
-    // open hand clears the neighbouring objects by 8 mm and does not enter the target before touching it.
-    const candidates: [number, number][] = []
-    for (const up of [0.08, 0.1, 0.124, 0.15, 0.18, 0.22]) for (const back of [-0.041, 0.043]) candidates.push([up * sizeScale, back * sizeScale])
-    let chosen: ActionPlan | undefined, bestScore = -Infinity, bestPlan = plan
-    for (const [up, back] of candidates) {
-      const p = { ...plan, arcUp: up, arcBack: back }
-      let other = Infinity, self = Infinity, surface = Infinity
-      for (const u of [...Array.from({ length: 18 }, (_, i) => 0.05 + i * 0.047), ...Array.from({ length: 12 }, (_, i) => 4.0 + i * 0.04)]) {
-        const fr = a.start + u * k * fps
-        const r = poseHandlingWith({ rig, fps, objects: input.objects, supports: input.supports ?? [], actions: [...actions, p], hands, handlingHands: [hand], diagnostics: [], sizeScale }, base(Math.round(fr)), fr)
-        const pts = handPoints(hands[hand], r.world[`wrist.${hand}`], r.hands[hand])
-        for (const o of input.objects) for (const q of pts) { const v = sdfWorld(o.shape, r.props[o.id], q); if (o.id === a.object) self = Math.min(self, v); else other = Math.min(other, v) }
-        for (const sp of input.supports ?? []) for (const q of pts) surface = Math.min(surface, supportDistance(sp, q))
+    // Approach and carry: the first candidate (in order of preference) along which the open hand and the
+    // sleeve clear the neighbouring objects (8 mm hand, 5 mm sleeve), the hand clears the support by 5 mm, and
+    // nothing enters the target before the palm touches it. Candidates vary the grasp side, the elbow height,
+    // the arc and the final pre-grasp distance.
+    const sides: GraspFrame[] = []
+    for (const bias of [0.31, 0.0, 0.62, -0.3, 0.95]) { const gf = graspFrame(obj.shape, objYaw, approach, hands[hand], bias); if (!sides.some(x => Math.abs(wrap(x.yaw - gf.yaw)) < 0.05)) sides.push(gf) }
+    const arcs: [number, number, number][] = []
+    for (const up of [0.08, 0.1, 0.124, 0.15, 0.18, 0.22]) for (const back of [-0.041, 0.043]) for (const pre of [0.035, 0.05, 0.02]) arcs.push([up * sizeScale, back * sizeScale, pre * sizeScale])
+    const us = reachable
+      ? [...Array.from({ length: 20 }, (_, i) => 0.05 + i * 0.044), ...Array.from({ length: 12 }, (_, i) => 1.3 + i * 0.2), ...Array.from({ length: 14 }, (_, i) => 3.99 + i * 0.037)]
+      : Array.from({ length: 30 }, (_, i) => 0.05 + i * 0.08)
+    const score = (p: ActionPlan) => {
+      let other = Infinity, self = Infinity, surface = Infinity, sleeve = Infinity
+      for (const u of us) {
+        const fr = (t0 + u * k) * fps
+        const r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr)
+        const touching = reachable && u > 0.9 && u < 4.02
+        const pts = handPoints(hands[hand], r.world[`wrist.${hand}`], r.hands[hand], true)
+        const arm = armPoints(r.world, hand, d)
+        for (const o of input.objects) {
+          const pose = r.props[o.id]
+          for (const q of pts) { const v = sdfWorld(o.shape, pose, q); if (o.id === a.object) { if (!touching) self = Math.min(self, v) } else other = Math.min(other, v) }
+          for (const q of arm) sleeve = Math.min(sleeve, sdfWorld(o.shape, pose, q))
+        }
+        for (const sp of input.supports ?? []) { for (const q of pts) surface = Math.min(surface, supportDistance(sp, q)); for (const q of arm) surface = Math.min(surface, supportDistance(sp, q) + 0.003) }
       }
-      const score = Math.min(other - 0.008, self, surface - 0.005)
-      if (score >= 0) { chosen = p; break }
-      if (score > bestScore) { bestScore = score; bestPlan = p }
+      lastRaw = Math.min(other, self - (reachable ? 0 : 0.01), surface, sleeve)
+      return Math.min(other - 0.008, self - (reachable ? 0 : 0.01), surface - 0.005, sleeve - 0.005)
+    }
+    let lastRaw = 0, bestRaw = -Infinity
+    let chosen: ActionPlan | undefined, bestScore = -Infinity, bestPlan = plan
+    const sideOk = (gf: GraspFrame) => {
+      if (Math.abs(wrap(gf.yaw - draft.grasp.yaw)) < 1e-6) return true
+      const p = { ...plan, grasp: gf }
+      for (const u of [1.0, 1.3, 2.4, 3.66]) {
+        const fr = (t0 + u * k) * fps, r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr)
+        if (r.metrics.ikMiss > IK_TOL || r.metrics.wristDeg > 50) return false
+      }
+      return true
+    }
+    search: for (const gf of reachable ? sides.filter(sideOk) : [draft.grasp]) for (const poleUp of [0, 0.6, 1]) for (const [up, back, pre] of arcs) {
+      const p = { ...plan, grasp: gf, poleUp, arcUp: up, arcUpOut: up, arcBack: back, pre }
+      // A different grasp side may need a different lean.
+      const sc = score(p)
+      if (sc >= 0) { chosen = p; break search }
+      if (sc > bestScore) { bestScore = sc; bestPlan = p; bestRaw = lastRaw }
     }
     plan = chosen ?? bestPlan
-    if (!chosen) diags.push({ code: 'APPROACH_CLEARANCE', actor: rig.id, frame: a.start, target: a.object, observed: +(bestScore * 1000).toFixed(1), unit: 'mm', severity: 'warning', suggestion: 'No candidate approach arc keeps the open hand clear of the objects; give the objects more room.' })
+    // The way back gets its own arc: raise it until the hand and sleeve clear everything on the retract.
+    if (reachable) {
+      const retract = Array.from({ length: 16 }, (_, i) => 3.99 + i * 0.033)
+      const clearOut = (p: ActionPlan) => {
+        let m = Infinity
+        for (const u of retract) {
+          const fr = (t0 + u * k) * fps, r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr)
+          const pts = [...handPoints(hands[hand], r.world[`wrist.${hand}`], r.hands[hand], true), ...armPoints(r.world, hand, d)]
+          for (const o of input.objects) for (const q of pts) m = Math.min(m, sdfWorld(o.shape, r.props[o.id], q) - (o.id === a.object ? -0.002 : 0.003))
+          for (const sp of input.supports ?? []) for (const q of pts) m = Math.min(m, supportDistance(sp, q) - 0.003)
+        }
+        return m
+      }
+      let best = { p: plan, m: clearOut(plan) }
+      if (best.m < 0) for (const f of [1.4, 1.8, 2.4, 3.0]) { const p = { ...plan, arcUpOut: plan.arcUp * f + 0.02 * sizeScale * (f - 1) }; const m = clearOut(p); if (m > best.m) best = { p, m }; if (m >= 0) break }
+      plan = best.p
+    }
+    if (!chosen && bestRaw >= 0) diags.push({ code: 'APPROACH_MARGIN', actor: rig.id, frame: a.start, target: a.object, observed: +(bestRaw * 1000).toFixed(1), unit: 'mm', severity: 'info', suggestion: 'Clear of everything, but closer than the preferred margins (hand 8 mm from other objects, 5 mm from the support and for the sleeve).' })
+    else if (!chosen) diags.push({ code: 'APPROACH_CLEARANCE', actor: rig.id, frame: a.start, target: a.object, observed: +(bestRaw * 1000).toFixed(1), unit: 'mm', severity: 'warning', suggestion: 'No candidate keeps the open hand and the sleeve clear of the other objects and the support by the margins (hand 8 mm, sleeve 5 mm); give the objects more room.' })
     actions.push(plan)
-  }
-  return { rig, fps, objects: input.objects, supports: input.supports ?? [], actions, hands, handlingHands: [...new Set(actions.map(a => a.hand))], diagnostics: diags, sizeScale }
+  })
+  for (const g of gestures) if (g.t1 - g.t0 < 0.6) diags.push({ code: 'ACTION_TOO_SHORT', actor: rig.id, frame: g.start, target: g.gesture, observed: +(g.t1 - g.t0).toFixed(2), unit: 's', severity: 'warning', suggestion: 'A gesture needs at least 0.6 s to raise and lower the arm.' })
+  return { rig, fps, objects: input.objects, supports: input.supports ?? [], actions, gestures, looks: input.looks ?? [], groups, hands, handlingHands: [...new Set([...actions.map(a => a.hand), ...gestures.map(g => g.hand)])], diagnostics: diags, sizeScale }
 }
 
 /** Signed distance from a world point to a support slab. */
@@ -212,17 +369,62 @@ export function supportDistance(sp: Support, p: V3): number {
 }
 
 /** World-space surface samples of a posed hand. */
-export function handPoints(m: HandModel, wrist: Anchor, pose: HandPose): V3[] {
-  return handSurface(m, pose).map(p => transformPoint(wrist, p))
+export function handPoints(m: HandModel, wrist: Anchor, pose: HandPose, coarse = false): V3[] {
+  return handSurface(m, pose, coarse).map(p => transformPoint(wrist, p))
+}
+
+/**
+ * Surface samples of the clothed upper arm and forearm (same radius and taper as the drawn sleeve), from
+ * just outside the torso to the wrist. Used by planning and by the full-arm collision audit.
+ */
+export function armPoints(w: World, side: Side, d: Rig['dims'], coarse = false): V3[] {
+  const A = w[`shoulder.${side}`].p, E = w[`elbow.${side}`].p, B = w[`wrist.${side}`].p
+  const rad = sleeveRadius(d)
+  const out: V3[] = []
+  const ring = (c: V3, ax: V3, r: number, n: number) => { const u = norm(cross(ax, Math.abs(ax[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0])), v = cross(ax, u); for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; out.push(add(c, add(scale(u, r * Math.cos(a)), scale(v, r * Math.sin(a))))) } }
+  const n = coarse ? 8 : 16
+  const upper = norm(sub(E, A)), fore = norm(sub(B, E))
+  for (const f of coarse ? [0.45, 0.8] : [0.35, 0.5, 0.65, 0.8, 0.92]) ring(lerp3(A, E, f), upper, rad.at(0.18 + 0.32 * f), n)
+  for (const f of coarse ? [0.25, 0.55, 0.85] : [0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 0.95]) ring(lerp3(E, B, f), fore, rad.at(0.55 + 0.45 * f), n)
+  return out
 }
 
 // --------------------------------------------------------------------------- per frame
-export function poseHandling(plan: HandlingPlan, base: World, frame: number): HandlingFrame {
-  return poseHandlingWith(plan, base, frame)
+export type PoseOptions = { /** Horizontal speed of the base body (m/s): idle motion fades out while walking. */ readonly speed?: number }
+export function poseHandling(plan: HandlingPlan, base: World, frame: number, opt: PoseOptions = {}): HandlingFrame {
+  return poseHandlingWith(plan, base, frame, opt)
 }
 
-function poseHandlingWith(plan: HandlingPlan, base: World, frame: number): HandlingFrame {
-  const { rig, fps } = plan, d = rig.dims, t = frame / fps
+type HandState = {
+  side: Side; s: number
+  act?: ActionPlan; ai: number; u: number; ph: ReturnType<typeof phases>; mine: boolean
+  ready: number
+  gest?: GesturePlan; gw: number
+}
+
+function handState(plan: HandlingPlan, side: Side, t: number): HandState {
+  const s = sideSign(side)
+  const list = plan.actions.map((a, i) => ({ a, i })).filter(x => x.a.hand === side)
+  let cur = list.find(x => t >= x.a.t0 && t < x.a.t1)
+  const mine = !!cur
+  if (!cur) cur = [...list].reverse().find(x => x.a.t0 <= t) ?? list[0]
+  const act = cur?.a, ai = cur ? cur.i : -1
+  const u = act && mine ? (t - act.t0) / act.k : -10
+  const ph = phases(u, act?.reachable ?? true)
+  let ready = 0
+  for (const g of plan.groups) if (g.hand === side) ready = Math.max(ready, smoother((t - (g.t0 - 0.01)) / 0.56) - smoother((t - (g.t1 - 0.54)) / 0.93))
+  let gest: GesturePlan | undefined, gw = 0
+  for (const g of plan.gestures) {
+    if (g.hand !== side) continue
+    const dur = g.t1 - g.t0, rise = Math.min(0.5, 0.3 * dur), fall = Math.min(0.55, 0.3 * dur)
+    const w = smoother((t - g.t0) / rise) - smoother((t - (g.t1 - fall)) / fall)
+    if (w > gw) { gw = w; gest = g }
+  }
+  return { side, s, act, ai, u, ph, mine, ready, gest, gw }
+}
+
+function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: PoseOptions = {}): HandlingFrame {
+  const { rig, fps } = plan, d = rig.dims, t = frame / fps, armLen = d.upperArm + d.forearm, hs = plan.sizeScale
   const world: Record<string, Anchor> = {}
   for (const [k, v] of Object.entries(base)) world[k] = v
   const owners: Record<string, 'base' | 'handling'> = {}
@@ -230,146 +432,299 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number): Handl
   const props: Record<string, Anchor> = {}
   for (const o of plan.objects) props[o.id] = o.rest
   const face: Record<string, number> = {}
-  const acts = plan.actions
   const hands: Record<Side, HandPose> = { L: relaxedHand('L', t), R: relaxedHand('R', t) }
-  const empty: HandlingMetrics = { frame, action: -1, contact: 0, grip: 0, gripMin: 0, lift: 0, ikMiss: 0, offset: 0, wristDeg: 0, reachable: true, lean: 0 }
-  if (!acts.length) { for (const s of ['L', 'R'] as const) handPoseToChannels(s, hands[s], face); return { world, props, face, hands, metrics: empty, owners } }
-
   const h = headingOf(base), qH = qY(h)
-  const first = acts[0], last = acts[acts.length - 1]
-  const ready = smoother((t - (first.t0 - 0.01)) / 0.56) - smoother((t - (last.t1 - 0.54)) / 0.93)
-  // Active action: the one whose span holds t, else the last one that ended (all its gates are then 0).
-  let ai = acts.findIndex(a => t >= a.t0 && t < a.t1)
-  if (ai < 0) { ai = -1; for (let i = 0; i < acts.length; i++) if (acts[i].t0 <= t) ai = i }
-  const a = ai >= 0 ? acts[ai] : first
-  const u = ai >= 0 ? (t - a.t0) / a.k : -10
-  const ph = phases(u, a.reachable)
-  const s = sideSign(a.hand)
-  const hs = plan.sizeScale
+  const fwd = inHeading(h, [0, 0, 1]), leftV = inHeading(h, [1, 0, 0])
+  const st: Record<Side, HandState> = { L: handState(plan, 'L', t), R: handState(plan, 'R', t) }
+  // The hand whose handle action is running drives the body; otherwise the most active gesture.
+  const lead = st.L.mine && (!st.R.mine || st.L.ph.contact >= st.R.ph.contact) ? st.L : st.R.mine ? st.R : undefined
+  const idle = clamp(1 - (opt.speed ?? 0) / 0.25)
 
-  // 1. Body: attentive forward lean while reaching and returning, a turn towards the object, breathing sway.
-  const lean = ai >= 0 ? ph.lean : 0
-  const contact = ai >= 0 ? ph.contact : 0, lift = ai >= 0 ? ph.lift : 0
-  const pitch = a.lean * lean + 0.027 * ready + 0.011 * Math.sin(3.6 * t)
-  const qBodyLocal = qEulerXYZ(pitch, a.yawBody * contact, -s * (0.042 * lean * (a.lean / LEAN_BASE)) + s * 0.029 * lift)
-  const qBody = qMul(qMul(qH, qBodyLocal), qConj(qH))
+  // 1. Posture: attentive lean while reaching and returning, a turn towards the object, breathing, and the
+  //    hips moving back as the trunk leans forward (weight stays over the feet).
+  const lean = lead ? lead.ph.lean : 0
+  const contact = lead ? lead.ph.contact : 0, lift = lead ? lead.ph.lift : 0
+  const la = lead?.act
+  const readyAny = Math.max(st.L.ready, st.R.ready)
+  const breath = 0.011 * Math.sin(3.6 * t)
+  const pitch = (la ? la.lean * lean : 0) + 0.027 * readyAny + breath
+  const ls = lead ? lead.s : 1
+  let yawB = la ? la.yawBody * contact : 0
+  // Gestures turn the chest a little towards their target.
+  for (const side of ['L', 'R'] as const) { const g = st[side]; if (g.gest?.target && g.gw > 0) { const to = sub(g.gest.target, base.pelvis.p); yawB += clamp(0.35 * wrap(yawOf(to) - h), -0.3, 0.3) * g.gw * (1 - contact) } }
+  const roll = la ? -ls * (0.042 * lean * (la.lean / LEAN_BASE)) + ls * 0.029 * lift : 0
+  const qBody = qMul(qMul(qH, qEulerXYZ(pitch, yawB, roll)), qConj(qH))
+  const torsoH = base.chest.p[1] - base.pelvis.p[1]
+  const sway = idle * 0.006 * hs * Math.sin(2 * Math.PI * 0.11 * t + 0.7) * (1 - readyAny)
+  const shift = add(scale(fwd, -0.42 * Math.sin(Math.max(0, pitch - breath)) * torsoH), scale(leftV, sway + (lead ? ls * 0.01 * hs * lean : 0)))
   const pivot = base.pelvis.p
-  for (const id of UPPER) {
+  for (const id of ['pelvis', ...UPPER] as const) {
     const b = world[id]; if (!b) continue
-    world[id] = { p: add(pivot, qRotate(qBody, sub(b.p, pivot))), q: qNorm(qMul(qBody, b.q)) }
+    world[id] = id === 'pelvis' ? { p: add(b.p, shift), q: b.q } : { p: add(add(pivot, qRotate(qBody, sub(b.p, pivot))), shift), q: qNorm(qMul(qBody, b.q)) }
     owners[id] = 'handling'
   }
-
-  // 2. Objects and the handling arm.
-  let ikMiss = 0, offset = 0, wristDeg = 0, gripMin = 0
-  const handPoses: Partial<Record<Side, HandPose>> = {}
-  for (const side of plan.handlingHands) {
-    const sd = sideSign(side)
-    const mine = side === a.hand && ai >= 0
-    const c = mine ? ph.contact : 0, lf = mine ? ph.lift : 0
-    const sh = world[`shoulder.${side}`]
-    const shP = add(sh.p, inHeading(h, [-sd * 0.026 * c * hs, (0.033 * lf - 0.012 * (mine ? lean : 0)) * hs, (0.044 * c + 0.014 * (mine ? lean : 0)) * hs]))
-    world[`shoulder.${side}`] = { p: shP, q: sh.q }
-    const E0 = world[`elbow.${side}`], B0 = world[`wrist.${side}`]
-    const A = shP
-    const act = mine ? a : acts.filter(x => x.hand === side && x.t0 <= t).at(-1) ?? acts.find(x => x.hand === side)!
-    const obj = act.obj
-    // Object pose: rest, or lifted towards the presentation point and turned.
-    const pr = act.present ?? {}
-    const show = mine ? ph.show : 0, roll = mine ? ph.roll : 0
-    const qShowLocal = qEulerYXZ((pr.pitch ?? -0.37) * show, (pr.yaw ?? sd * 0.35) * show, (pr.roll ?? 0) * roll)
-    const qShow = qMul(qMul(qH, qShowLocal), qConj(qH))
-    const frameQ = graspFrameQ(act.grasp, qShow)
-    let objP = obj.rest.p, objQ = obj.rest.q
-    if (lf > 0) {
-      // Presentation point: in front of the shoulder, about chin height, scaled to the arm.
-      const shoulderRest = base[`shoulder.${side}`].p
-      const off = pr.offset ?? [0, 0, 0]
-      const at = add([shoulderRest[0], shoulderRest[1] + 0.012 * d.height, shoulderRest[2]], inHeading(h, [sd * 0.01 + off[0], off[1], 0.74 * (d.upperArm + d.forearm) + off[2]]))
-      objP = lerp3(obj.rest.p, at, lf)
-      objP = add(objP, [0, (0.027 * Math.sin(lf * Math.PI) + 0.014 * roll) * hs, 0])
-      objQ = qNorm(qMul(qShow, obj.rest.q))
-    }
-    let grab = wristTarget(act.grasp, frameQ, objP)
-    if (act.shortfall > 0) grab = addScaled(grab, norm(sub(A, grab)), act.shortfall)
-    const homeTarget = add(base.pelvis.p, inHeading(h, [sd * (d.shoulderWidth + 0.35 * (d.upperArm + d.forearm)), (base[`shoulder.${side}`].p[1] - base.pelvis.p[1]) - 0.35 * (d.upperArm + d.forearm), 0.29 * (d.upperArm + d.forearm)]))
-    const home = lerp3(B0.p, homeTarget, ready)
-    const arc = inHeading(h, [sd * 0.061 * hs, act.arcUp, act.arcBack])
-    const target = addScaled(lerp3(home, grab, c), arc, Math.sin(c * Math.PI))
-    const restElbow = norm(sub(E0.p, A))
-    const poleIdeal = inHeading(h, [sd * 0.58, -1, -0.36])
-    const pole = norm(lerp3(restElbow, poleIdeal, ready))
-    const sol = solveTwoBone(A, target, d.upperArm, d.forearm, pole)
-    if (mine) ikMiss = sol.miss
-    const E = sol.mid, B = sol.end
-    // Wrist orientation: from the base pose, to a neutral reaching pose, to the grasp frame.
-    const neutral = qMul(qH, qEulerYXZ(-1.39, -sd * 0.34, sd * 0.07))
-    const graspQ = wristFromFrame(frameQ)
-    let wq = qSlerp(qSlerp(B0.q, neutral, ready), graspQ, mine ? ph.wrist : 0)
-    // Share the wrist bend with the forearm (and with the carried object, about the wrist).
-    const fingersDir = qRotate(wq, [0, -1, 0]), fore = norm(sub(B, E))
-    const carry = smoother((lf - 0.07) / 0.45)
-    const free = (1 - smoother(((mine ? c : 0) - 0.49) / 0.465)) * ready
-    const turn = qSlerp([0, 0, 0, 1], qFromTo(fingersDir, fore), 0.53 * carry + 0.66 * free)
-    wq = qNorm(qMul(turn, wq))
-    if (carry > 0 && mine) {
-      objP = add(B, qRotate(turn, sub(objP, B)))
-      objQ = qNorm(qMul(turn, objQ))
-      // Grab point moved with the object: the wrist is the pivot, so it stays where IK put it.
-    }
-    if (mine) props[obj.id] = { p: objP, q: objQ }
-    // Upper arm and forearm orientations follow their segments (minimal swing from the base pose).
+  // Legs follow the hips, feet stay planted (two-bone IK to the base ankles).
+  if (len(shift) > 1e-7) for (const s of ['L', 'R'] as const) {
+    const hip = world[`hip.${s}`], knee = world[`knee.${s}`], ankle = world[`ankle.${s}`]
+    if (!hip || !knee || !ankle) continue
+    const H2 = add(hip.p, shift), pole = norm(sub(knee.p, lerp3(hip.p, ankle.p, 0.5)), fwd)
+    const sol = solveTwoBone(H2, ankle.p, d.thigh, d.shin, pole)
     const swing = (q: Q, from: V3, to: V3) => qNorm(qMul(qFromTo(norm(from), norm(to)), q))
-    world[`shoulder.${side}`] = { p: A, q: swing(world[`shoulder.${side}`].q, qRotate(world[`shoulder.${side}`].q, [0, -1, 0]), sub(E, A)) }
+    world[`hip.${s}`] = { p: H2, q: swing(hip.q, sub(knee.p, hip.p), sub(sol.mid, H2)) }
+    world[`knee.${s}`] = { p: sol.mid, q: swing(knee.q, sub(ankle.p, knee.p), sub(sol.end, sol.mid)) }
+    owners[`hip.${s}`] = 'handling'; owners[`knee.${s}`] = 'handling'
+  }
+
+  // 2. Arms.
+  let ikMiss = 0, offset = 0, wristDeg = 0, gripMin = 0, sip = 0
+  const arms: Partial<Record<Side, { wristDeg: number; ikMiss: number; weight: number }>> = {}
+  const gestureOut: Partial<Record<Side, { name: GestureName; weight: number }>> = {}
+  const swing = (q: Q, from: V3, to: V3) => qNorm(qMul(qFromTo(norm(from), norm(to)), q))
+  for (const side of plan.handlingHands) {
+    const S = st[side], sd = S.s, act = S.act
+    const mine = S.mine && !!act
+    const ph = S.ph, c = mine ? ph.contact : 0, lf = mine ? ph.lift : 0
+    const ready = S.ready, gw = S.gw, g = S.gest
+    const weight = Math.max(ready, gw, c)
+    if (weight <= 1e-6) continue
+    const sh0 = world[`shoulder.${side}`], E0 = world[`elbow.${side}`], B0 = world[`wrist.${side}`]
+    // ---- handling target
+    let target = B0.p, wq = B0.q, objP: V3 | undefined, objQ: Q | undefined, frameQ: Q | undefined, near: { shape: Shape; pose: Anchor } | undefined
+    if (act && (ready > 0 || c > 0)) {
+      const obj = act.obj, pr = act.present ?? {}
+      const show = mine ? ph.show : 0, rl = mine ? ph.roll : 0
+      let qShow: Q
+      objP = obj.rest.p; objQ = obj.rest.q
+      if (act.use === 'drink') {
+        // Rim to the lips, then tip the cup towards the face (pivot at the rim).
+        sip = mine ? rl : 0
+        const tip = 0.12 * show + 0.58 * sip
+        qShow = qMul(qMul(qH, qX(-tip)), qConj(qH))
+        if (lf > 0) {
+          const head = world.head, hc = add(head.p, qRotate(qH, [0, d.headCenter, 0]))
+          const lips = add(hc, inHeading(h, [0, -0.45 * d.headRadius, 0.97 * d.headRadius + 0.004]))
+          const r = obj.shape.kind === 'box' ? obj.shape.size[2] / 2 : obj.shape.radius
+          const rim = add(scale([0, 1, 0], halfHeight(obj.shape)), scale(fwd, -0.92 * r))
+          const atMouth = sub(lips, qRotate(qShow, rim))
+          const shoulderRest = base[`shoulder.${side}`].p
+          const before = add(shoulderRest, inHeading(h, [sd * 0.01, 0.012 * d.height, 0.74 * armLen]))
+          const at = lerp3(before, atMouth, show)
+          objP = liftPath(obj.rest.p, at, lf, 0.027 * hs)
+          objQ = qNorm(qMul(qShow, obj.rest.q))
+        }
+      } else {
+        qShow = qMul(qMul(qH, qEulerYXZ((pr.pitch ?? -0.37) * show, (pr.yaw ?? sd * 0.35) * show, (pr.roll ?? 0) * rl)), qConj(qH))
+        if (lf > 0) {
+          const shoulderRest = base[`shoulder.${side}`].p, off = pr.offset ?? [0, 0, 0]
+          const at = add([shoulderRest[0], shoulderRest[1] + 0.012 * d.height, shoulderRest[2]], inHeading(h, [sd * 0.01 + off[0], off[1], 0.74 * armLen + off[2]]))
+          objP = add(liftPath(obj.rest.p, at, lf, 0.027 * hs), [0, 0.014 * rl * hs, 0])
+          objQ = qNorm(qMul(qShow, obj.rest.q))
+        }
+      }
+      frameQ = graspFrameQ(act.grasp, qShow)
+      const grab = wristTarget(act.grasp, frameQ, objP)
+      const homeTarget = add(base.pelvis.p, inHeading(h, [sd * (d.shoulderWidth + 0.35 * armLen), (base[`shoulder.${side}`].p[1] - base.pelvis.p[1]) - 0.35 * armLen, 0.29 * armLen]))
+      // The ready pose stays behind the near edge of a support in front by about a hand length.
+      let homeT = add(homeTarget, shift)
+      for (const sp of plan.supports) {
+        const rel = sub(homeT, sp.center), depth = dot(rel, fwd), half = Math.abs(dot([Math.sin(sp.yaw ?? 0), 0, Math.cos(sp.yaw ?? 0)], fwd)) * sp.size[2] / 2 + Math.abs(dot([Math.cos(sp.yaw ?? 0), 0, -Math.sin(sp.yaw ?? 0)], fwd)) * sp.size[0] / 2
+        const limit = -half - 0.7 * plan.hands[side].length
+        if (depth > limit) homeT = add(homeT, scale(fwd, limit - depth))
+      }
+      const home = lerp3(B0.p, homeT, ready)
+      // Reach path: lift out of the ready pose, come in along the palm normal for the last few centimetres.
+      const palmOut = qRotate(frameQ, [sd, 0, 0])
+      const reachGoal = act.reachable ? grab : (() => { const v = sub(grab, sh0.p), L = len(v); return add(sh0.p, scale(v, Math.max(0.3 * armLen, Math.min(L, 0.9 * armLen) - act.shortfall) / L)) })()
+      const P1 = add(home, add(inHeading(h, [sd * 0.061 * hs * 1.3, act.arcUp * 1.3, act.arcBack * 1.3]), scale(sub(reachGoal, home), 0.2)))
+      // Reach path in two parts joined with matching velocity: a curve out of the ready pose that ends moving
+      // along the palm normal at the pre-grasp point, then a straight move in along that normal to the grasp
+      // (and the same way back), so the palm never sweeps across the object.
+      const leaving = mine && S.u > 2
+      const pre = act.pre * (leaving ? 1.6 : 1), CP = 0.8
+      const PRE = add(reachGoal, scale(palmOut, pre))
+      const Q1 = add(home, add(inHeading(h, [sd * 0.061 * hs * 1.3, (leaving ? act.arcUpOut : act.arcUp) * 1.3, act.arcBack * 1.3]), scale(sub(PRE, home), 0.2)))
+      const Q2 = add(PRE, scale(palmOut, (pre * CP) / (3 * (1 - CP))))
+      // Anticipation: a slight draw-back before the reach.
+      const ce = c < 0.2 ? c - 0.035 * Math.sin(Math.PI * c / 0.2) : c
+      target = c <= 0 ? home : ce < CP ? bezier(home, Q1, Q2, PRE, ce / CP) : lerp3(PRE, reachGoal, (ce - CP) / (1 - CP))
+      // Wrist: from the base pose, to a neutral reaching pose, to the grasp frame (lagging the arm a little).
+      const neutral = qMul(qH, qEulerYXZ(-1.39, -sd * 0.34, sd * 0.07))
+      const wristGate = mine ? Math.max(phases(S.u - 0.05 / act.k, act.reachable).wrist, S.u > 2 && act.reachable ? smoother((c - 0.4) / 0.35) : 0) : 0
+      wq = qSlerp(qSlerp(B0.q, neutral, ready), wristFromFrame(frameQ), wristGate)
+    }
+    // ---- gesture target (blended over the handling/rest target)
+    let shape: HandPose | undefined
+    if (g && gw > 0) {
+      gestureOut[side] = { name: g.gesture, weight: gw }
+      const shR = base[`shoulder.${side}`].p
+      const gu = clamp((t - g.t0) / Math.max(0.01, g.t1 - g.t0)), cycles = g.cycles ?? (g.gesture === 'wave' ? 3 : 2)
+      const hold = smoother((gu - 0.15) / 0.12) - smoother((gu - 0.75) / 0.12)
+      const view = g.target ? norm(sub(g.target, shR)) : fwd
+      let gt: V3, gq: Q, gs: HandPose
+      if (g.gesture === 'wave') {
+        const osc = Math.sin(2 * Math.PI * cycles * (gu - 0.15) / 0.6) * hold
+        gt = add(shR, inHeading(h, [sd * (0.22 * armLen + 0.07 * armLen * osc), 0.4 * armLen, 0.2 * armLen]))
+        const fingers = norm(add([0, 1, 0], scale(leftV, sd * 0.18 * osc)))
+        gq = wristFrom(fingers, view, sd)
+        gs = mixHand(handShape(side, 'open'), handShape(side, 'spread'), 0.5 + 0.3 * hold)
+      } else if (g.gesture === 'point') {
+        const tg = g.target ?? add(shR, scale(fwd, 3))
+        const dir = norm(sub(tg, shR))
+        gt = add(shR, scale(dir, 0.8 * armLen))
+        gq = wristFrom(dir, norm(sub(scale(leftV, -sd), scale(dir, dot(scale(leftV, -sd), dir)))), sd)
+        gs = handShape(side, 'point')
+      } else if (g.gesture === 'palm') {
+        gt = add(shR, inHeading(h, [sd * 0.2 * armLen, -0.36 * armLen, 0.58 * armLen]))
+        gq = wristFrom(norm(add(fwd, scale(leftV, sd * 0.25))), [0, 1, 0], sd)
+        gs = handShape(side, 'open')
+      } else {
+        const close = 0.5 - 0.5 * Math.cos(2 * Math.PI * cycles * clamp((gu - 0.2) / 0.55))
+        gt = add(shR, inHeading(h, [sd * 0.12 * armLen, -0.24 * armLen, 0.45 * armLen]))
+        gq = wristFrom(norm(add(scale([0, 1, 0], 0.75), scale(fwd, 0.66))), scale(fwd, -1), sd)
+        gs = mixHand(handShape(side, 'open'), handShape(side, 'fist'), close * hold + 0.15)
+      }
+      target = lerp3(target, add(gt, shift), gw)
+      wq = qSlerp(wq, qNorm(qMul(qBody, gq)), gw)
+      shape = gs
+    }
+    // ---- clavicle: the shoulder girdle protracts on long forward reaches and elevates with the arm,
+    //      leading the hand slightly (computed from where the hand is going).
+    const v = qRotate(qConj(qH), sub(target, sh0.p)), vl = len(v)
+    const rf = smooth((vl / armLen - 0.55) / 0.45), dirZ = Math.max(0, v[2] / Math.max(vl, 1e-6))
+    const elev = Math.acos(clamp(-v[1] / Math.max(vl, 1e-6), -1, 1))
+    const clav: V3 = [-sd * 0.03 * hs * rf * dirZ, (0.05 * smooth((elev - 0.8) / 1.3) - 0.012 * (mine ? lean : 0)) * hs, (0.05 * rf * dirZ + 0.014 * (mine ? lean : 0)) * hs]
+    const A = add(sh0.p, scale(inHeading(h, clav), weight))
+    // ---- elbow: down and out while reaching; from the base pose otherwise.
+    const restElbow = norm(sub(E0.p, sh0.p))
+    const poleIdeal = norm(lerp3(norm(inHeading(h, [sd * 0.58, -1, -0.36])), norm(inHeading(h, [sd * 0.85, -0.15, -0.5])), act && (ready > 0 || c > 0) ? act.poleUp : 0))
+    const pole = norm(lerp3(restElbow, poleIdeal, Math.max(ready, gw * 0.7)))
+    const carry = smoother((lf - 0.07) / 0.45)
+    // Wrist straightening with the forearm: fades in V5's way on the reach; on the way back only once the hand
+    // has drawn away from the object (it would swing the palm into it otherwise).
+    const back = mine && S.u > 2
+    const free = (back ? 1 - smoother((c - 0.15) / 0.35) : 1 - smoother((c - 0.49) / 0.465)) * ready * (1 - gw)
+    const wq0 = wq
+    const solveArm = (tgt: V3) => {
+      const sl = solveTwoBone(A, tgt, d.upperArm, d.forearm, pole)
+      const Bp = sl.end
+      // Elbow swivel: if the sleeve would pass through an object or the support, turn the elbow up and out
+      // about the shoulder–wrist line by the smallest angle that clears it (the hand does not move).
+      const Ep = swivelClear(plan, world, props, side, A, sl.mid, Bp)
+      // Wrist: share the bend with the forearm; carried objects turn with the hand about the wrist.
+      const fore = norm(sub(Bp, Ep))
+      const trn = qSlerp([0, 0, 0, 1], qFromTo(qRotate(wq0, [0, -1, 0]), fore), 0.53 * carry + 0.66 * free)
+      let q = qNorm(qMul(trn, wq0))
+      if (act && !act.reachable && c > 0) q = qSlerp(q, wristFrom(fore, norm(sub(act.obj.rest.p, Bp)), sd), c)
+      return { sol: sl, E: Ep, B: Bp, wq: q, turn: trn, fore }
+    }
+    let arm = solveArm(target)
+    // Surface reflex: away from contact, keep the drawn hand 3 mm above the support and clear of the other
+    // objects by lifting the wrist (fingers hanging loose would otherwise brush the table edge).
+    if (!(mine && act!.reachable && c > 0.9)) for (let it = 0; it < 4; it++) {
+      const openNow = clamp(0.38 + 0.23 * ready + 0.38 * (mine ? Math.max(ph.open, ph.grip > 0 ? 0 : smoother((c - 0.3) / 0.45)) : 0) - 0.94 * (mine ? ph.grip : 0))
+      const hpNow = solveHand(plan.hands[side], { p: arm.B, q: arm.wq }, openNow, i => (mine ? ph.finger(i) : 0), undefined, 0.001, mine ? ph.oppose : 0, relaxedHand(side, t, openNow))
+      let need = 0, worstP: V3 | undefined, worstF: ((p: V3) => number) | undefined
+      for (const q of handPoints(plan.hands[side], { p: arm.B, q: arm.wq }, shape ? mixHand(hpNow, shape, gw) : hpNow)) {
+        for (const sp of plan.supports) { const v = 0.003 - supportDistance(sp, q); if (v > need) { need = v; worstP = q; worstF = (x: V3) => supportDistance(sp, x) } }
+        for (const o of plan.objects) if (!(mine && o.id === act!.obj.id && (S.u > 2 ? ph.grip > 0 || c > 0.97 : c > 0.5))) { const pose = props[o.id] ?? o.rest, v = 0.003 - sdfWorld(o.shape, pose, q); if (v > need) { need = v; worstP = q; worstF = (x: V3) => sdfWorld(o.shape, pose, x) } }
+      }
+      if (need <= 0 || !worstP || !worstF) break
+      // Move the wrist straight away from the surface that is too close (its distance gradient).
+      const e = 0.0005, gp = worstP, gf = worstF
+      const grad = norm([gf(add(gp, [e, 0, 0])) - gf(add(gp, [-e, 0, 0])), gf(add(gp, [0, e, 0])) - gf(add(gp, [0, -e, 0])), gf(add(gp, [0, 0, e])) - gf(add(gp, [0, 0, -e]))], [0, 1, 0])
+      target = add(target, scale(grad, 1.3 * need + 0.0005)); arm = solveArm(target)
+    }
+    const sol = arm.sol, E = arm.E, B = arm.B, turn = arm.turn, fore = arm.fore
+    wq = arm.wq
+    if (mine && objP && objQ) {
+      if (carry > 0) { objP = add(B, qRotate(turn, sub(objP, B))); objQ = qNorm(qMul(turn, objQ)) }
+      props[act!.obj.id] = { p: objP, q: objQ }
+    }
+    world[`shoulder.${side}`] = { p: A, q: swing(sh0.q, qRotate(sh0.q, [0, -1, 0]), sub(E, A)) }
     world[`elbow.${side}`] = { p: E, q: swing(E0.q, qRotate(E0.q, [0, -1, 0]), sub(B, E)) }
     world[`wrist.${side}`] = { p: B, q: wq }
     for (const j of ['shoulder', 'elbow', 'wrist']) owners[`${j}.${side}`] = 'handling'
-    // Fingers.
+    // ---- fingers and thumb
     const grip = mine ? ph.grip : 0
-    const open = 0.38 + 0.23 * ready + 0.38 * (mine ? ph.open : 0) - 0.94 * grip
+    // Recovery: after the release the fingers stay open until the hand has drawn away, then relax.
+    const openGate = mine ? Math.max(ph.open, ph.grip > 0 ? 0 : smoother((c - 0.3) / 0.45)) : 0
+    const open = clamp(0.38 + 0.23 * ready + 0.38 * openGate - 0.94 * grip)
     const gripAt = (i: number) => (mine ? ph.finger(i) : 0)
-    const near = mine && act.reachable && c > 0.5 ? { shape: obj.shape, pose: props[obj.id] } : undefined
-    const hp = solveHand(plan.hands[side], world[`wrist.${side}`], clamp(open), gripAt, near)
-    face[`hand.${side}.open`] = clamp(open)
-    handPoses[side] = hp
+    near = mine && act!.reachable && c > 0.5 ? { shape: act!.obj.shape, pose: props[act!.obj.id] } : undefined
+    const rel = relaxedHand(side, t, open)
+    let hp = solveHand(plan.hands[side], world[`wrist.${side}`], open, gripAt, near, 0.001 * plan.hands[side].length, mine ? ph.oppose : 0, rel)
+    if (shape) hp = mixHand(hp, shape, gw)
+    face[`hand.${side}.open`] = open
+    hands[side] = hp
+    const deg = (Math.acos(clamp(dot(fore, qRotate(wq, [0, -1, 0])), -1, 1)) * 180) / Math.PI
+    arms[side] = { wristDeg: deg, ikMiss: sol.miss, weight }
     if (mine) {
+      ikMiss = sol.miss
       gripMin = Math.min(gripAt(0), gripAt(1), gripAt(2), gripAt(3))
-      offset = dist(props[obj.id].p, obj.rest.p)
-      const palmLong = qRotate(wq, [0, -1, 0])
-      wristDeg = (Math.acos(clamp(dot(fore, palmLong), -1, 1)) * 180) / Math.PI
+      offset = dist(props[act!.obj.id].p, act!.obj.rest.p)
+      wristDeg = deg
     }
   }
-  for (const side of ['L', 'R'] as const) hands[side] = handPoses[side] ?? hands[side]
 
-  // 3. Gaze: look at the next object shortly before reaching for it, follow it while it is shown.
+  // 3. Gaze: the eyes go first, the head follows ~0.15 s later. Targets: scene cues, else the next object
+  //    shortly before reaching for it and the object while it is shown.
   let gaze: V3 | undefined
-  const lookW = smoother((t - (first.t0 - 0.82)) / 0.77) - smoother((t - (last.t1 - 0.83)) / 0.72)
-  if (lookW > 0) {
-    const focusAt = (i: number): V3 => { const ac = acts[i]; return props[ac.obj.id]?.p ?? ac.obj.rest.p }
-    let idx = Math.max(0, ai)
-    let g = focusAt(idx)
-    const next = acts[idx + 1]
-    if (next) { const w = smoother((t - (next.t0 - 0.67)) / 0.68); if (w > 0) g = lerp3(g, focusAt(idx + 1), w) }
-    if (ai < 0) g = focusAt(0)
-    gaze = g
+  const focus = (tt: number): { at: V3; w: number } | undefined => {
+    let best: { at: V3; w: number } | undefined
+    for (const lc of plan.looks) {
+      const t0 = lc.start / fps, t1 = lc.end / fps, w = smoother((tt - t0) / 0.3) - smoother((tt - (t1 - 0.3)) / 0.3)
+      if (w > 0 && (!best || w > best.w)) best = { at: lc.at, w }
+    }
+    const acts = plan.actions
+    if (acts.length) {
+      const first = acts[0], last = acts[acts.length - 1]
+      const w = smoother((tt - (first.t0 - 0.82)) / 0.77) - smoother((tt - (last.t1 - 0.83)) / 0.72)
+      if (w > 0) {
+        let idx = acts.findIndex(a => tt >= a.t0 && tt < a.t1)
+        if (idx < 0) { idx = 0; for (let i = 0; i < acts.length; i++) if (acts[i].t0 <= tt) idx = i }
+        const at = (i: number) => props[acts[i].obj.id]?.p ?? acts[i].obj.rest.p
+        let g = at(idx)
+        const next = acts[idx + 1]
+        if (next) { const wn = smoother((tt - (next.t0 - 0.67)) / 0.68); if (wn > 0) g = lerp3(g, at(idx + 1), wn) }
+        // While sipping the gaze rests ahead instead of on the cup.
+        const cue = best ? best.w : 0
+        if (w * (1 - cue) > 0) best = best ? { at: lerp3(g, best.at, cue), w: Math.max(w, cue) } : { at: g, w }
+      }
+    }
+    return best
+  }
+  const now = focus(t), late = focus(t - 0.15)
+  if (now || late) {
     const head = world.head
     const eye = add(head.p, qRotate(head.q, [0, d.headCenter, 0.5 * d.headRadius]))
-    const to = qRotate(qConj(qH), sub(g, eye))
-    const yaw = Math.atan2(to[0], to[2]), pit = Math.atan2(-to[1], Math.hypot(to[0], to[2]))
-    // While presenting an object the head turns only part of the way to it and the eyes do the rest, so the
-    // face stays towards the viewer (showing, not inspecting).
-    const sw = ai >= 0 ? ph.show : 0
-    const yawLim = 1.1 - (1.1 - 0.36) * sw, pitchLim = 0.62 - (0.62 - 0.2) * sw
-    const hy = clamp(0.7 * yaw, -yawLim, yawLim), hp = clamp(0.8 * pit, -0.6, pitchLim)
-    const wHead = lookW * smoother((t - (first.t0 - 1.04)) / 0.55)
-    const target = qMul(qH, qEulerYXZ(hp, hy, 0))
-    world.head = { p: head.p, q: qNorm(qSlerp(head.q, target, wHead)) }
+    const angles = (p: V3) => { const to = qRotate(qConj(qH), sub(p, eye)); return { yaw: Math.atan2(to[0], to[2]), pit: Math.atan2(-to[1], Math.hypot(to[0], to[2])) } }
+    const showW = lead?.mine ? lead.ph.show : 0
+    const yawLim = 1.1 - (1.1 - 0.36) * showW, pitchLim = 0.62 - (0.62 - 0.2) * showW
+    const wNow = (now?.w ?? 0) * (1 - sip), wLate = (late?.w ?? 0) * (1 - sip)
+    const a1 = now ? angles(now.at) : { yaw: 0, pit: 0 }, a2 = late ? angles(late.at) : a1
+    gaze = now?.at
+    const hy = clamp(0.7 * a2.yaw, -yawLim, yawLim), hp = clamp(0.8 * a2.pit, -0.6, pitchLim)
+    const wHead = wLate * (plan.actions.length ? smoother((t - (plan.actions[0].t0 - 1.04)) / 0.55) : 1) || wLate
+    const targetQ = qMul(qH, qEulerYXZ(hp - 0.16 * sip, hy, 0))
+    world.head = { p: head.p, q: qNorm(qSlerp(head.q, targetQ, Math.max(wHead, sip))) }
     owners.head = 'handling'
-    face['eye.x'] = clamp((yaw - hy) / 0.35, -1, 1) * lookW
-    face['eye.y'] = clamp(-(pit - hp) / 0.3, -1, 1) * lookW
+    face['eye.x'] = clamp((a1.yaw - hy * (wHead > 0 ? 1 : 0)) / 0.35, -1, 1) * wNow
+    face['eye.y'] = clamp(-(a1.pit - hp * (wHead > 0 ? 1 : 0)) / 0.3, -1, 1) * wNow
+  } else if (sip > 0) {
+    world.head = { p: world.head.p, q: qNorm(qMul(qMul(qMul(qH, qX(-0.16 * sip)), qConj(qH)), world.head.q)) }
+  }
+  // Head steadiness: idle micro-motion when standing still.
+  if (idle > 0) {
+    const n = idle * (1 - readyAny * 0.6)
+    const q = qMul(qMul(qH, qEulerYXZ(0.012 * n * Math.sin(2 * Math.PI * 0.21 * t + 1.3), 0.018 * n * Math.sin(2 * Math.PI * 0.13 * t + 0.4), 0)), qConj(qH))
+    world.head = { p: world.head.p, q: qNorm(qMul(q, world.head.q)) }
   }
   for (const side of ['L', 'R'] as const) handPoseToChannels(side, hands[side], face)
-  const metrics: HandlingMetrics = { frame, action: ai, object: ai >= 0 ? a.obj.id : undefined, hand: ai >= 0 ? a.hand : undefined, contact: ai >= 0 ? ph.contact : 0, grip: ai >= 0 ? ph.grip : 0, gripMin, lift, ikMiss, offset, wristDeg, reachable: a.reachable, lean }
+  const L = lead
+  const metrics: HandlingMetrics = {
+    frame, action: L?.mine ? L.ai : (st.L.ai >= 0 && st.L.mine ? st.L.ai : st.R.mine ? st.R.ai : -1), object: L?.mine ? L.act?.obj.id : undefined, hand: L?.mine ? L.side : undefined,
+    contact: L?.mine ? L.ph.contact : 0, grip: L?.mine ? L.ph.grip : 0, gripMin, lift, ikMiss, offset, wristDeg, reachable: L?.act?.reachable ?? true, lean, sip, gesture: gestureOut, arms,
+  }
   return { world, props, face, gaze, hands, metrics, owners }
 }
 
@@ -383,26 +738,65 @@ export function finalizeWorld(rig: Rig, root: Anchor, world: World): { local: Re
 }
 
 /**
- * A standing spot for handling objects on a support: the handling shoulder in line with the objects, the
- * front of the torso a hand-width from the support's near edge. Derived only from the actor's measurements,
- * the objects and the support. Returns the floor point and the heading (facing the support).
+ * A standing spot for handling objects on a support, derived only from the actor's measurements, the objects
+ * and the support: facing the support, the handling shoulder in line with the objects, the front of the torso
+ * a comfortable gap from the near edge, and closer (down to a minimal gap) or shifted sideways when that is
+ * what it takes to keep every object within the arm's reach with the attentive lean.
  */
-export function standPoint(rig: Rig, objects: readonly HandledObject[], hand: Side, from: readonly [number, number], support?: Support): { position: [number, number]; heading: number } {
-  const d = rig.dims, s = sideSign(hand)
+export function standPoint(rig: Rig, objects: readonly HandledObject[], hand: Side, from: readonly [number, number], support?: Support): { position: [number, number]; heading: number; deficit: number } {
+  const d = rig.dims, s = sideSign(hand), armLen = d.upperArm + d.forearm
   const c = objects.reduce<V3>((acc, o) => add(acc, o.rest.p), [0, 0, 0]).map(x => x / Math.max(1, objects.length)) as unknown as V3
   let heading = Math.atan2(c[0] - from[0], c[2] - from[1])
   if (support) { const sy = support.yaw ?? 0; let best = heading, e = Infinity; for (let k = 0; k < 4; k++) { const y = sy + (k * Math.PI) / 2, err = Math.abs(wrap(y - heading)); if (err < e) { e = err; best = wrap(y) } } heading = best }
   const fwd: V3 = [Math.sin(heading), 0, Math.cos(heading)], left: V3 = [Math.cos(heading), 0, -Math.sin(heading)] // +X at heading 0 is the actor's left
-  const torsoFront = (d.torsoDepth ?? 0.15) * 0.88, gap = 0.7 * (d.torsoDepth ?? 0.15)
-  let depth: number
+  // The hanging arm swings in front of the torso: never closer than that to the support's edge.
+  const torsoFront = (d.torsoDepth ?? 0.15) * 0.88, gap = 0.7 * (d.torsoDepth ?? 0.15), minGap = Math.max(0.06, 0.45 * (d.torsoDepth ?? 0.15))
+  let maxDepth: number, comfort: number
   if (support) {
-    // Near edge of the support along the facing direction.
     const half = [support.size[0] / 2, support.size[2] / 2], sy = support.yaw ?? 0
     const ax: V3 = [Math.cos(sy), 0, -Math.sin(sy)], az: V3 = [Math.sin(sy), 0, Math.cos(sy)]
     const extent = Math.abs(dot(ax, fwd)) * half[0] + Math.abs(dot(az, fwd)) * half[1]
-    depth = dot(sub(support.center, [0, 0, 0]), fwd) - extent - torsoFront - gap
-  } else depth = Math.min(...objects.map(o => dot(o.rest.p, fwd))) - 0.85 * (d.upperArm + d.forearm)
-  const lateral = dot(c, left) - s * 0.79 * d.shoulderWidth
-  const p = add(scale(fwd, depth), scale(left, lateral))
-  return { position: [p[0], p[2]], heading }
+    const edge = dot(support.center, fwd) - extent
+    comfort = edge - torsoFront - gap; maxDepth = edge - torsoFront - minGap
+  } else { comfort = Math.min(...objects.map(o => dot(o.rest.p, fwd))) - 0.85 * armLen; maxDepth = comfort + 0.15 }
+  const lateral0 = dot(c, left) - s * 0.79 * d.shoulderWidth
+  const deficitAt = (depth: number, lateral: number, lean = LEAN_BASE) => reachDeficit(rig, objects, hand, add(scale(fwd, depth), scale(left, lateral)), heading, lean)
+  let best = { depth: comfort, lateral: lateral0, deficit: deficitAt(comfort, lateral0, LEAN_MAX) }
+  // Leaning further covers what the base lean does not; move only when even the full lean falls short.
+  if (best.deficit > 0) {
+    search: for (let depth = comfort; depth <= maxDepth + 1e-9; depth += 0.005) for (const dl of [0, 0.01, -0.01, 0.02, -0.02, 0.03, -0.03, 0.05, -0.05, 0.08, -0.08, 0.12, -0.12]) {
+      const df = deficitAt(depth, lateral0 + dl, LEAN_MAX)
+      if (df <= -0.01) { best = { depth, lateral: lateral0 + dl, deficit: df }; break search }
+      if (df < best.deficit) best = { depth, lateral: lateral0 + dl, deficit: df }
+    }
+  }
+  if (best.deficit > 0 && objects.length > 1) {
+    // No single spot reaches everything: stand for the first object; later ones get corrective steps.
+    const first = standPoint(rig, [objects[0]], hand, from, support)
+    return { ...first, deficit: best.deficit }
+  }
+  const p = add(scale(fwd, best.depth), scale(left, best.lateral))
+  return { position: [p[0], p[2]], heading, deficit: best.deficit }
 }
+
+/**
+ * How far (metres) the farthest of `objects` is beyond comfortable reach (arm length plus the attentive lean
+ * and the shoulder girdle) for an actor standing at `position` facing `heading`. ≤ 0: all within reach.
+ */
+export function reachDeficit(rig: Rig, objects: readonly HandledObject[], hand: Side, position: V3 | readonly [number, number], heading: number, lean = LEAN_BASE): number {
+  const d = rig.dims, s = sideSign(hand), armLen = d.upperArm + d.forearm
+  const P: V3 = position.length === 2 ? [position[0], 0, position[1]] : position as V3
+  const left: V3 = [Math.cos(heading), 0, -Math.sin(heading)]
+  const m = handModel(d, hand)
+  const shoulderY = d.pelvisHeight + d.spine + d.chest + d.shoulderHeight
+  const leanGain = Math.sin(lean) * (shoulderY - d.pelvisHeight) * 0.58 + 0.05 * (armLen / 0.4716)
+  const sh: V3 = add(add([P[0], 0, P[2]], scale(left, s * d.shoulderWidth)), [0, shoulderY, 0])
+  let worst = -Infinity
+  for (const o of objects) {
+    const g = graspFrame(o.shape, yawOf(qRotate(o.rest.q, [0, 0, 1])), yawOf(sub(o.rest.p, sh)), m)
+    worst = Math.max(worst, dist(sh, wristTarget(g, qY(g.yaw), o.rest.p)) - (0.97 * armLen + leanGain))
+  }
+  return worst
+}
+
+export const _lerp = lerp

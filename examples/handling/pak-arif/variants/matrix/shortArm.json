@@ -1,0 +1,8 @@
+{
+  "note": "armRatio 0,28 (tinggi 1,50 m). Hanya input karakter yang berubah (matriks V5.1 audit/probe.py); scene, kamera, seed, timing, meja dan benda sama.",
+  "character": {
+    "proportions": {
+      "armRatio": 0.28
+    }
+  }
+}

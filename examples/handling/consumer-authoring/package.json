@@ -1,0 +1,10 @@
+{
+  "name": "rigo-pak-arif-consumer",
+  "private": true,
+  "type": "module",
+  "description": "Clean consumer of the packed @usemosio/rigo: an agent edits character.json only; validate.ts and render.ts use public entry points.",
+  "scripts": {
+    "validate": "node validate.ts",
+    "render": "node render.ts"
+  }
+}

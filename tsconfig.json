@@ -26,5 +26,8 @@
     "examples",
     "test",
     "tools"
+  ],
+  "exclude": [
+    "examples/handling/consumer-authoring"
   ]
 }

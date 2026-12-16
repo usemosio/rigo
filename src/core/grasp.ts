@@ -158,6 +158,9 @@ export function solveHand(m: HandModel, wrist: Anchor, open: number, gripAt: (fi
       return true
     }
     if (!ok(1)) { let lo = 0, hi = 1; for (let it = 0; it < 14; it++) { const mid = (lo + hi) / 2; if (ok(mid)) lo = mid; else hi = mid } w = lo }
+    // A narrow object the closed thumb does not reach (a slim bottle): close it further, within its range,
+    // until it touches; if it still cannot reach, it stays at the normal closure rather than curling in the air.
+    else if (!ok(1.5)) { let lo = 1, hi = 1.5; for (let it = 0; it < 14; it++) { const mid = (lo + hi) / 2; if (ok(mid)) lo = mid; else hi = mid } w = lo }
   }
   return { spread, curls, thumb: pose(w) }
 }

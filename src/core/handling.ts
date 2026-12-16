@@ -207,7 +207,7 @@ const bezier = (p0: V3, p1: V3, p2: V3, p3: V3, t: number): V3 => {
   const a = (1 - t) ** 3, b = 3 * (1 - t) ** 2 * t, c = 3 * (1 - t) * t * t, d = t ** 3
   return [a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1], a * p0[2] + b * p1[2] + c * p2[2] + d * p3[2]]
 }
-/** Smallest elbow swivel (about the shoulder→wrist axis, up/out) that keeps the sleeve 3 mm clear of objects and supports. */
+/** Smallest elbow lift (swivel about the shoulder→wrist axis, up/out) that keeps the sleeve 3 mm clear of objects and supports. */
 function swivelClear(plan: HandlingPlan, world: Record<string, Anchor>, props: Record<string, Anchor>, side: Side, A: V3, E0: V3, B: V3): V3 {
   if (!plan.objects.length && !plan.supports.length) return E0
   const d = plan.rig.dims, margin = 0.003
@@ -236,12 +236,13 @@ function swivelClear(plan: HandlingPlan, world: Record<string, Anchor>, props: R
     }
     return Infinity
   }
-  const a = solve(up), b = a <= 0.45 ? Infinity : solve(-up)
-  if (a === Infinity && b === Infinity) {
-    // Nothing clears: take the best of the two extremes.
-    return clearance(rot(up * 0.9)) >= clearance(rot(-up * 0.9)) ? rot(up * 0.9) : rot(-up * 0.9)
-  }
-  return a <= b ? rot(up * a) : rot(-up * b)
+  // Always the lifting side: switching to the other side when lifting falls short makes the elbow jump
+  // across in one frame. If nothing clears, the lift that comes closest (the audit reports what is left).
+  const a = solve(up)
+  if (a < Infinity) return rot(up * a)
+  let best = 0, bestC = c0
+  for (let k = 1; k <= 12; k++) { const phi = (0.9 * k) / 12, cl = clearance(rot(up * phi)); if (cl > bestC + 1e-4) { bestC = cl; best = phi } }
+  return rot(up * best)
 }
 
 /**
@@ -262,7 +263,7 @@ export function trunkDistance(d: Rig['dims'], world: Readonly<Record<string, Anc
   return (e - 1) * Math.min(rx, rz) - r
 }
 
-function torsoClear(d: Rig['dims'], world: Record<string, Anchor>, side: Side, A: V3, E: V3, B: V3, wq: Q, handLen: number): { E: V3; B: V3; wq: Q } | undefined {
+function torsoClear(d: Rig['dims'], world: Record<string, Anchor>, side: Side, A: V3, E: V3, B: V3, wq: Q, handLen: number, weight = 1): { E: V3; B: V3; wq: Q } | undefined {
   const pel = world.pelvis?.p, top = world.neck?.p
   if (!pel || !top) return undefined
   const axis = norm(sub(top, pel)), H = len(sub(top, pel))
@@ -286,9 +287,10 @@ function torsoClear(d: Rig['dims'], world: Record<string, Anchor>, side: Side, A
   // Pick the swing direction that moves the hand outwards.
   const sign = dot(sub(swing(0.1).B, B), out) >= 0 ? 1 : -1
   let lo = 0, hi = 0.6
-  if (inside(swing(sign * hi).E, swing(sign * hi).B, swing(sign * hi).wq) > 0) return swing(sign * hi)
+  if (inside(swing(sign * hi).E, swing(sign * hi).B, swing(sign * hi).wq) > 0) return swing(sign * hi * weight)
   for (let i = 0; i < 10; i++) { const mid = (lo + hi) / 2, r = swing(sign * mid); if (inside(r.E, r.B, r.wq) > 0) lo = mid; else hi = mid }
-  return swing(sign * hi)
+  // `weight` fades the correction out as the hand takes over towards an object (no jump at the hand-over).
+  return swing(sign * hi * weight)
 }
 const qAxisAngleL = (axis: V3, a: number): Q => { const n = norm(axis), s2 = Math.sin(a / 2); return [n[0] * s2, n[1] * s2, n[2] * s2, Math.cos(a / 2)] }
 
@@ -345,7 +347,7 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
       const p = { ...draft, lean }
       let worst = 0
       // Every few frames of the contact, carry and return (breathing and posture move the shoulder).
-      for (let u = 0.93; u <= 4.0; u += 0.11) {
+      for (let u = 0.93; u <= 4.0; u += 0.055) {
         const fr = (t0 + realTime(warp, u)) * fps
         const r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr, PLAN)
         worst = Math.max(worst, r.metrics.ikMiss)
@@ -387,7 +389,7 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
       ? [...Array.from({ length: 14 }, (_, i) => 0.05 + i * 0.063), ...Array.from({ length: 8 }, (_, i) => 1.3 + i * 0.3), ...Array.from({ length: 10 }, (_, i) => 3.99 + i * 0.05)]
       : Array.from({ length: 30 }, (_, i) => 0.05 + i * 0.08)
     const score = (p: ActionPlan, bound = -Infinity) => {
-      let other = Infinity, self = Infinity, surface = Infinity, sleeve = Infinity
+      let other = Infinity, self = Infinity, surface = Infinity, sleeve = Infinity, handSurf = Infinity
       for (const u of us) {
         // Stop as soon as this candidate cannot beat the best one so far.
         if (Math.min(other - 0.008, self - (reachable ? 0 : 0.01), surface - 0.005, sleeve - 0.005) < bound) break
@@ -401,15 +403,16 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
           for (const q of pts) { const v = f(q); if (o.id === a.object) { if (!touching) self = Math.min(self, v) } else other = Math.min(other, v) }
           for (const q of arm) sleeve = Math.min(sleeve, f(q))
         }
-        for (const sp of input.supports ?? []) { for (const q of pts) surface = Math.min(surface, supportDistance(sp, q)); for (const q of arm) surface = Math.min(surface, supportDistance(sp, q) + 0.003) }
+        for (const sp of input.supports ?? []) { for (const q of pts) { const v = supportDistance(sp, q); surface = Math.min(surface, v); handSurf = Math.min(handSurf, v) } for (const q of arm) surface = Math.min(surface, supportDistance(sp, q) + 0.003) }
         // The forearm and the hand must not cross through the trunk to get there.
         const E = r.world[`elbow.${hand}`].p, B = r.world[`wrist.${hand}`].p, sr = sleeveRadius(d)
         for (const f of [0.35, 0.65, 0.95]) sleeve = Math.min(sleeve, trunkDistance(d, r.world, lerp3(E, B, f), sr.at(0.55 + 0.45 * f)) + 0.005)
       }
       lastRaw = Math.min(other, self - (reachable ? 0 : 0.01), surface, sleeve)
+      lastHand = Math.min(other, handSurf)
       return Math.min(other - 0.008, self - (reachable ? 0 : 0.01), surface - 0.005, sleeve - 0.005)
     }
-    let lastRaw = 0, bestRaw = -Infinity
+    let lastRaw = 0, bestRaw = -Infinity, lastHand = 0, bestHand = -Infinity
     let chosen: ActionPlan | undefined, bestScore = -Infinity, bestPlan = plan
     const sideOk = (gf: GraspFrame) => {
       if (Math.abs(wrap(gf.yaw - draft.grasp.yaw)) < 1e-6) return true
@@ -427,12 +430,33 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
         const p = { ...plan, grasp: gf, poleUp, arcUp: up, arcUpOut: up, arcBack: back, pre }
         const sc = score(p, bestScore)
         if (sc >= 0) { chosen = p; break search }
-        if (sc > bestScore) { bestScore = sc; bestPlan = p; bestRaw = lastRaw }
+        if (sc > bestScore) { bestScore = sc; bestPlan = p; bestRaw = lastRaw; bestHand = lastHand }
       }
     }
     plan = chosen ?? bestPlan
+    // No candidate keeps the hand itself out of a neighbouring object or the support: the take is not done.
+    // The actor reaches towards the object only as far as the hand stays clear of everything, and withdraws;
+    // nothing is lifted (a corrective step may still make it possible: handlingPerformance tries one).
+    const blocked = reachable && !chosen && bestHand < 0
+    if (blocked) {
+      diags.push({ code: 'BLOCKED_APPROACH', actor: rig.id, frame: a.start, target: a.object, observed: +(bestHand * 1000).toFixed(1), unit: 'mm', severity: 'warning', suggestion: `Every way to take "${a.object}" puts the ${hand} hand ${(-bestHand * 1000).toFixed(1)} mm into a neighbouring object or the support. The actor reaches towards it, stops clear and withdraws; the object is not moved. Give the objects more room or place the actor elsewhere.` })
+      plan = { ...plan, reachable: false, lean: LEAN_BASE + 0.06 }
+      const attempt = Array.from({ length: 16 }, (_, i) => 0.3 + i * 0.13)
+      for (let sf = 0.02; sf <= 0.4; sf += 0.01) {
+        const p = { ...plan, shortfall: sf * sizeScale }
+        let clear = Infinity
+        for (const u of attempt) {
+          const fr = (t0 + realTime(warp, u)) * fps, r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr, PLAN)
+          const pts = handPoints(hands[hand], r.world[`wrist.${hand}`], r.hands[hand], true)
+          for (const o of input.objects) { const f = sdfFn(o.shape, r.props[o.id]); for (const q of pts) clear = Math.min(clear, f(q)) }
+          for (const sp of input.supports ?? []) for (const q of pts) clear = Math.min(clear, supportDistance(sp, q))
+        }
+        plan = p
+        if (clear >= 0.012) break
+      }
+    }
     // The way back gets its own arc: raise it until the hand and sleeve clear everything on the retract.
-    if (reachable) {
+    if (reachable && !blocked) {
       const retract = Array.from({ length: 16 }, (_, i) => 3.99 + i * 0.033)
       const clearOut = (p: ActionPlan) => {
         let m = Infinity
@@ -449,7 +473,7 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
       plan = best.p
     }
     if (!chosen && bestRaw >= 0) diags.push({ code: 'APPROACH_MARGIN', actor: rig.id, frame: a.start, target: a.object, observed: +(bestRaw * 1000).toFixed(1), unit: 'mm', severity: 'info', suggestion: 'Clear of everything, but closer than the preferred margins (hand 8 mm from other objects, 5 mm from the support and for the sleeve).' })
-    else if (!chosen) diags.push({ code: 'APPROACH_CLEARANCE', actor: rig.id, frame: a.start, target: a.object, observed: +(bestRaw * 1000).toFixed(1), unit: 'mm', severity: 'warning', suggestion: 'No candidate keeps the open hand and the sleeve clear of the other objects and the support by the margins (hand 8 mm, sleeve 5 mm); give the objects more room.' })
+    else if (!chosen && !blocked) diags.push({ code: 'APPROACH_CLEARANCE', actor: rig.id, frame: a.start, target: a.object, observed: +(bestRaw * 1000).toFixed(1), unit: 'mm', severity: 'warning', suggestion: 'No candidate keeps the open hand and the sleeve clear of the other objects and the support by the margins (hand 8 mm, sleeve 5 mm); give the objects more room.' })
     actions.push(plan)
   })
   for (const g of gestures) if (g.t1 - g.t0 < 0.6) diags.push({ code: 'ACTION_TOO_SHORT', actor: rig.id, frame: g.start, target: g.gesture, observed: +(g.t1 - g.t0).toFixed(2), unit: 's', severity: 'warning', suggestion: 'A gesture needs at least 0.6 s to raise and lower the arm.' })
@@ -725,8 +749,18 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
     const back = mine && S.u > 2
     const free = (back ? 1 - smoother((c - 0.15) / 0.35) : 1 - smoother((c - 0.49) / 0.465)) * ready * (1 - gw)
     const wq0 = wq
+    // Soft reach limit for a free hand: near full extension the two-bone elbow moves without bound for a tiny
+    // change in reach (it flicks as the hand passes the limit). Away from contact the reach is eased into the
+    // limit instead (the hand lags at most ~5 mm); gripping or carrying, the hand goes exactly where it must.
+    const hardW = mine && act!.reachable ? (S.u > 2 ? smoother((c - 0.97) / 0.03) : smoother((c - 0.85) / 0.1)) : 0
+    const softReach = (tgt: V3): V3 => {
+      const D = d.upperArm + d.forearm, sft = 0.03 * D, ds = D - sft, v = sub(tgt, A), L = len(v)
+      if (hardW >= 1 || L <= ds) return tgt
+      const Ls = ds + sft * (1 - Math.exp(-(L - ds) / sft))
+      return add(A, scale(v, (L + (Ls - L) * (1 - hardW)) / L))
+    }
     const solveArm = (tgt: V3) => {
-      const sl = solveTwoBone(A, tgt, d.upperArm, d.forearm, pole)
+      const sl = solveTwoBone(A, softReach(tgt), d.upperArm, d.forearm, pole)
       const Bp = sl.end
       // Elbow swivel: if the sleeve would pass through an object or the support, turn the elbow up and out
       // about the shoulder–wrist line by the smallest angle that clears it (the hand does not move).
@@ -738,8 +772,9 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
       if (act && !act.reachable && c > 0) q = qSlerp(q, wristFrom(fore, norm(sub(act.obj.rest.p, Bp)), sd), c)
       // Natural wrist range: away from contact the bend stays within 40°; while carrying within 45° (the
       // object turns with the hand); gripping an object at rest the grasp frame is kept as it is.
-      const pinned = mine && act!.reachable && c > 0.9 && carry <= 0
-      const limit = pinned ? Infinity : carry > 0 ? 0.785 : 0.7
+      // The grasp frame takes over gradually as the palm arrives (lifting the limit at once snaps the hand).
+      const pinW = mine && act!.reachable && carry <= 0 ? smoother((c - 0.8) / 0.14) : 0
+      const limit = (carry > 0 ? 0.785 : 0.7) + 3 * pinW
       const fdir = qRotate(q, [0, -1, 0]), bend = Math.acos(clamp(dot(fdir, fore), -1, 1))
       if (bend > limit) { const extra = qSlerp([0, 0, 0, 1], qFromTo(fdir, fore), 1 - limit / bend); q = qNorm(qMul(extra, q)); turnAll = qNorm(qMul(extra, trn)) }
       return { sol: sl, E: Ep, B: Bp, wq: q, turn: turnAll, fore }
@@ -765,7 +800,8 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
     let sol = arm.sol, E = arm.E, B = arm.B
     const turn = arm.turn, fore = arm.fore
     wq = arm.wq
-    if (!(mine && c > 0.5)) { const tc = torsoClear(d, world, side, A, E, B, wq, plan.hands[side].length); if (tc) { E = tc.E; B = tc.B; wq = tc.wq; sol = { ...sol, miss: sol.miss } } }
+    const trunkW = mine ? 1 - smoother((c - 0.35) / 0.3) : 1
+    if (trunkW > 0) { const tc = torsoClear(d, world, side, A, E, B, wq, plan.hands[side].length, trunkW); if (tc) { E = tc.E; B = tc.B; wq = tc.wq; sol = { ...sol, miss: sol.miss } } }
     if (mine && objP && objQ) {
       if (carry > 0) { objP = add(B, qRotate(turn, sub(objP, B))); objQ = qNorm(qMul(turn, objQ)) }
       props[act!.obj.id] = { p: objP, q: objQ }

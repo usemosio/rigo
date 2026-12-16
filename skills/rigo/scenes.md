@@ -6,7 +6,7 @@ the floor is y = 0. Facing 0 means the character looks at the camera. Its LEFT h
 | Field | Meaning |
 |---|---|
 | `duration`, `fps` (30), `size` ([1080, 1920]), `seed`, `name` | Clock, output size, variation, output name |
-| `character` | A `character()` spec (see [character.md](character.md)). Hands are always articulated |
+| `character` | A `character()` spec (see [character.md](character.md)). Hands are always articulated. Values: `hair.style` none, short, bun, bob, spiky, long; `top.kind` shirt, tshirt, tunic, kebaya, coat (`sleeves: 'long'` is what the scene path draws); `bottom.kind` pants, shorts, sarong, skirt, long-skirt; `top.pattern` plaid, check, stripes, dots, batik, floral, knit with `colors` = the pattern's colours; `headwear.kind` hijab, cap, beret, kopiah, helmet, bandana. To read as a woman, combine `hair.style: 'long'` or `'bun'` (or a `hijab`), a `skirt`/`long-skirt` or `kebaya`, a lip colour (`face.mouth.lip`) and narrower `proportions.shoulders`. `personality` is not used by scenes yet |
 | `start: { at: [x, z], facing }` | Where it stands at 0 s |
 | `walks: [{ to: [x, z] \| 'table', at, face? }]` | Walk, stop, face `face`. `'table'` = the spot every object is reachable from (first walk only) |
 | `table: { center, size: [w, thickness, d], yaw?, color? }` | Objects rest on it. Top = `center[1] + thickness / 2` |
@@ -16,7 +16,7 @@ the floor is y = 0. Facing 0 means the character looks at the camera. Its LEFT h
 | `expressions: [{ name, amount, start, end }]` | neutral, happy, joy, surprise, sad, angry, laugh; they fade in and out and add up |
 | `blinks` | `'auto'` (default), a list of times, or `false` |
 | `speech: [{ start, end, text \| phones }]` | Mouth shapes. `phones: [[start, end, 'a'], …]` from your TTS aligner gives exact sync |
-| `camera: [{ at, aim, size, angle?, lift? }]` | Orthographic keys, eased between. `aim`: body, chest, head, hand (the object in hand or the gesturing hand), table, [x, y, z]. `size` = visible height in m (in portrait the width decides). `angle` = orbit around the aim (0 = front, + = from the character's left) |
+| `camera: [{ at, aim, size, angle?, lift? }]` | Orthographic keys, eased (smootherstep) from each key to the next; to HOLD a framing, repeat the key at the time the move should start. `aim`: body, chest, head, table, [x, y, z], or hand (the object of the current take, including while it rests before the grasp and after it is put back, else the gesturing hand, else the left wrist; it follows them, so it moves during a take). `size` = metres across the frame's short side (portrait: the width; visible height = size × 16/9). `angle` = orbit around the aim (0 = front, + = from the character's left) |
 | `stage: { background, floor, floorRadius, floorCenter }` | `background: 'transparent'` for compositing; `floor: false` or a colour; a round floor of `floorRadius` m |
 
 ## Timing rules (from the V5.1 measurements)
@@ -33,7 +33,11 @@ the floor is y = 0. Facing 0 means the character looks at the camera. Its LEFT h
   0.758 m for a 1.5 m character); objects at z = 1.83–1.95, 0.15–0.25 m apart along x, the left-hand ones at +x.
 - A taller character → a taller table (top ≈ 0.5 × height). Supported, measured with Pak Arif's proportions:
   height 1.25–1.9 m, headRatio 0.18–0.42, armRatio 0.24–0.40 (outside: reported, objects not moved).
-- Portrait close shots: `aim: 'chest', size: 1.5`; detail on the hands: `aim: 'hand', size: 0.8–1.0`.
+- Framing: visible height = `size` × 16/9 in portrait 9:16, = `size` in landscape 16:9. Full body with margin
+  needs a visible height of ≈ 1.35 × the character's height (portrait `size` ≈ 0.76 × height, landscape ≈ 1.35 ×);
+  waist up ≈ 0.75 × height of visible height; a face ≈ 0.45 m; hands and an object ≈ 0.35 m.
+- Characters of another height: scale the table (top ≈ 0.5 × height), then put each object at
+  y = table top + half its height (a sphere: + radius; a box: + size[1] / 2).
 
 ## Quality checklist (look at the stills)
 

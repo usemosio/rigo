@@ -404,12 +404,15 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
       }
       return true
     }
-    search: for (const gf of reachable ? sides.slice(0, 3).filter(sideOk) : [draft.grasp]) for (const poleUp of [0, 1]) for (const [up, back, pre] of arcs) {
-      const p = { ...plan, grasp: gf, poleUp, arcUp: up, arcUpOut: up, arcBack: back, pre }
-      // A different grasp side may need a different lean.
-      const sc = score(p, bestScore)
-      if (sc >= 0) { chosen = p; break search }
-      if (sc > bestScore) { bestScore = sc; bestPlan = p; bestRaw = lastRaw }
+    // Another grasp side only if the natural one cannot avoid touching something (margins are preferences).
+    search: for (const gf of reachable ? sides.slice(0, 3).filter(sideOk) : [draft.grasp]) {
+      if (gf !== sides[0] && reachable && bestRaw >= 0) break
+      for (const poleUp of [0, 1]) for (const [up, back, pre] of arcs) {
+        const p = { ...plan, grasp: gf, poleUp, arcUp: up, arcUpOut: up, arcBack: back, pre }
+        const sc = score(p, bestScore)
+        if (sc >= 0) { chosen = p; break search }
+        if (sc > bestScore) { bestScore = sc; bestPlan = p; bestRaw = lastRaw }
+      }
     }
     plan = chosen ?? bestPlan
     // The way back gets its own arc: raise it until the hand and sleeve clear everything on the retract.
@@ -661,7 +664,7 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
       let gt: V3, gq: Q, gs: HandPose
       if (g.gesture === 'wave') {
         const osc = Math.sin(2 * Math.PI * cycles * (gu - 0.15) / 0.6) * hold
-        gt = add(shR, inHeading(h, [sd * (0.22 * armLen + 0.07 * armLen * osc), 0.4 * armLen, 0.2 * armLen]))
+        gt = add(shR, inHeading(h, [sd * (Math.max(0.3 * armLen, d.headRadius * 0.8) + 0.06 * armLen * osc), 0.46 * armLen, Math.max(0.22 * armLen, 0.5 * d.headRadius)]))
         const fingers = norm(add([0, 1, 0], scale(leftV, sd * 0.18 * osc)))
         gq = wristFrom(fingers, view, sd)
         gs = mixHand(handShape(side, 'open'), handShape(side, 'spread'), 0.5 + 0.3 * hold)
@@ -681,6 +684,10 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
         gq = wristFrom(norm(add(scale([0, 1, 0], 0.75), scale(fwd, 0.66))), scale(fwd, -1), sd)
         gs = mixHand(handShape(side, 'open'), handShape(side, 'fist'), close * hold + 0.15)
       }
+      // Keep the hand clear of the head (big heads included): push the target out of a sphere around it.
+      const headC = add(world.head.p, qRotate(world.head.q, [0, d.headCenter, 0])), keep = d.headRadius * 1.15 + 0.13 * (armLen / 0.4716)
+      const off = sub(gt, headC), dl = len(off)
+      if (dl < keep) { const outDir = norm(add(off, scale(leftV, sd * 0.05)), scale(leftV, sd)); gt = add(headC, scale(outDir, keep)) }
       target = lerp3(target, add(gt, shift), gw)
       wq = qSlerp(wq, qNorm(qMul(qBody, gq)), gw)
       shape = gs

@@ -1,0 +1,462 @@
+{
+ "_comment": "Pak Arif · benchmark performa (36 s). Data adegan saja: karakter yang sama dengan fixture, satu meja, empat benda, dan koreografi aksi tingkat tinggi (jalan, lambai, tunjuk, telapak terbuka, kepal, ambil-tunjukkan-kembalikan, minum dengan tangan kanan). Engine menurunkan anatomi, kontak, gerak dan waktu. Kamera dan ekspresi adalah arahan adegan.",
+ "fps": 24,
+ "frames": 864,
+ "size": [
+  1200,
+  900
+ ],
+ "start": [
+  -1.15,
+  0.35
+ ],
+ "walkAt": 43.2,
+ "character": {
+  "id": "arif",
+  "skin": "#e6995c",
+  "hair": {
+   "style": "short",
+   "color": "#c7bab0"
+  },
+  "face": {
+   "eyes": {
+    "size": 0.209,
+    "height": 0.107,
+    "spacing": 0.365
+   },
+   "brows": {
+    "color": "#583528"
+   },
+   "mouth": {
+    "drop": 0.49
+   }
+  },
+  "headwear": {
+   "kind": "beret",
+   "color": "#184e49"
+  },
+  "accessories": [
+   {
+    "kind": "glasses",
+    "shape": "round",
+    "color": "#42251d",
+    "size": 1.45
+   }
+  ],
+  "outline": false,
+  "proportions": {
+   "height": 1.5,
+   "headRatio": 0.3,
+   "shoulders": 0.745,
+   "belly": 0.42,
+   "build": 0.44,
+   "legRatio": 0.45,
+   "headDrop": 0.142
+  },
+  "top": {
+   "kind": "shirt",
+   "sleeves": "long",
+   "color": "#b83926",
+   "pattern": "plaid",
+   "colors": [
+    "#cc4528",
+    "#772721",
+    "#f8b355"
+   ],
+   "collar": "#882d21",
+   "buttons": 5
+  },
+  "bottom": {
+   "kind": "pants",
+   "color": "#283f53"
+  },
+  "shoes": "#472d26",
+  "hands": "articulated"
+ },
+ "table": {
+  "id": "table",
+  "center": [
+   0.153,
+   0.735,
+   1.904
+  ],
+  "size": [
+   0.89,
+   0.046,
+   0.318
+  ]
+ },
+ "objects": [
+  {
+   "id": "botol",
+   "shape": {
+    "kind": "cylinder",
+    "radius": 0.026,
+    "height": 0.126
+   },
+   "rest": {
+    "p": [
+     0.376,
+     0.821,
+     1.877
+    ],
+    "q": [
+     0,
+     0,
+     0,
+     1
+    ]
+   }
+  },
+  {
+   "id": "jeruk",
+   "shape": {
+    "kind": "sphere",
+    "radius": 0.054
+   },
+   "rest": {
+    "p": [
+     0.162,
+     0.812,
+     1.825
+    ],
+    "q": [
+     0,
+     0,
+     0,
+     1
+    ]
+   }
+  },
+  {
+   "id": "kotak",
+   "shape": {
+    "kind": "box",
+    "size": [
+     0.084,
+     0.12,
+     0.074
+    ]
+   },
+   "rest": {
+    "p": [
+     -0.052,
+     0.818,
+     1.934
+    ],
+    "q": [
+     0,
+     -0.425939,
+     0,
+     0.904752
+    ]
+   }
+  },
+  {
+   "id": "cangkir",
+   "model": "cup",
+   "shape": {
+    "kind": "cylinder",
+    "radius": 0.036,
+    "height": 0.095
+   },
+   "rest": {
+    "p": [
+     -0.235,
+     0.8055,
+     1.86
+    ],
+    "q": [
+     0,
+     0,
+     0,
+     1
+    ]
+   }
+  }
+ ],
+ "actions": [
+  {
+   "gesture": "wave",
+   "hand": "R",
+   "start": 144.0,
+   "end": 201.6,
+   "target": [
+    0.25,
+    1.45,
+    6.6
+   ],
+   "cycles": 3
+  },
+  {
+   "gesture": "point",
+   "hand": "L",
+   "start": 206.4,
+   "end": 249.6,
+   "target": [
+    0.376,
+    0.821,
+    1.877
+   ]
+  },
+  {
+   "gesture": "palm",
+   "hand": "R",
+   "start": 249.6,
+   "end": 292.8,
+   "target": [
+    0.25,
+    1.45,
+    6.6
+   ]
+  },
+  {
+   "gesture": "fist",
+   "hand": "R",
+   "start": 292.8,
+   "end": 345.6,
+   "cycles": 2
+  },
+  {
+   "object": "botol",
+   "hand": "L",
+   "start": 350.4,
+   "end": 458.4,
+   "present": {
+    "pitch": -0.37,
+    "yaw": -0.39,
+    "roll": -0.16,
+    "offset": [
+     -0.008,
+     0.014,
+     0
+    ]
+   }
+  },
+  {
+   "object": "jeruk",
+   "hand": "L",
+   "start": 458.4,
+   "end": 566.4,
+   "present": {
+    "pitch": -0.37,
+    "yaw": 0.46,
+    "roll": 0.22,
+    "offset": [
+     0.016,
+     -0.019,
+     0
+    ]
+   }
+  },
+  {
+   "object": "kotak",
+   "hand": "L",
+   "start": 566.4,
+   "end": 674.4,
+   "present": {
+    "pitch": -0.37,
+    "yaw": 0.7,
+    "roll": -0.13,
+    "offset": [
+     0.04,
+     -0.031,
+     0
+    ]
+   }
+  },
+  {
+   "object": "cangkir",
+   "hand": "R",
+   "use": "drink",
+   "start": 681.6,
+   "end": 801.6
+  }
+ ],
+ "looks": [
+  {
+   "at": [
+    0.25,
+    1.45,
+    6.6
+   ],
+   "start": 134.4,
+   "end": 204.0
+  },
+  {
+   "at": [
+    0.376,
+    0.821,
+    1.877
+   ],
+   "start": 204.0,
+   "end": 247.2
+  },
+  {
+   "at": [
+    0.25,
+    1.45,
+    6.6
+   ],
+   "start": 247.2,
+   "end": 343.2
+  },
+  {
+   "at": [
+    0.25,
+    1.45,
+    6.6
+   ],
+   "start": 804.0,
+   "end": 864
+  }
+ ],
+ "face": [
+  {
+   "expr": "happy",
+   "amount": 0.45,
+   "start": 0,
+   "end": 36
+  },
+  {
+   "expr": "joy",
+   "amount": 0.55,
+   "start": 6.0,
+   "end": 8.4
+  },
+  {
+   "expr": "surprise",
+   "amount": 0.25,
+   "start": 8.6,
+   "end": 10.0
+  },
+  {
+   "expr": "happy",
+   "amount": 0.3,
+   "start": 14.6,
+   "end": 28.1
+  },
+  {
+   "expr": "joy",
+   "amount": 0.7,
+   "start": 33.6,
+   "end": 36
+  }
+ ],
+ "blinks": [
+  0.9,
+  3.4,
+  5.2,
+  8.45,
+  11.1,
+  13.0,
+  15.8,
+  18.4,
+  20.7,
+  23.2,
+  25.9,
+  27.9,
+  30.6,
+  34.3
+ ],
+ "audio": {
+  "source": "../pak-arif/assets/speech.wav",
+  "phones": "../pak-arif/assets/phones.json",
+  "clips": [
+   {
+    "from": 0.4,
+    "to": 1.4,
+    "at": 6.6
+   },
+   {
+    "from": 3.4,
+    "to": 4.6,
+    "at": 16.4
+   },
+   {
+    "from": 7.95,
+    "to": 9.15,
+    "at": 21.0
+   },
+   {
+    "from": 12.45,
+    "to": 14.05,
+    "at": 25.4
+   },
+   {
+    "from": 14.85,
+    "to": 15.75,
+    "at": 33.9
+   }
+  ]
+ },
+ "camera": [
+  {
+   "t": 0,
+   "aim": "pelvis",
+   "size": 2.7,
+   "angle": 0.75,
+   "lift": 0.1
+  },
+  {
+   "t": 4.8,
+   "aim": "pelvis",
+   "size": 2.25,
+   "angle": 0.35
+  },
+  {
+   "t": 5.9,
+   "aim": "chest",
+   "size": 1.4,
+   "angle": 0.06
+  },
+  {
+   "t": 14.2,
+   "aim": "chest",
+   "size": 1.4,
+   "angle": 0.1
+  },
+  {
+   "t": 15.2,
+   "aim": "hand",
+   "size": 1.15,
+   "angle": -0.25
+  },
+  {
+   "t": 19.1,
+   "aim": "hand",
+   "size": 1.1,
+   "angle": 0.32
+  },
+  {
+   "t": 23.6,
+   "aim": "hand",
+   "size": 1.1,
+   "angle": -0.3
+  },
+  {
+   "t": 28.3,
+   "aim": "chest",
+   "size": 1.05,
+   "angle": -0.45
+  },
+  {
+   "t": 30.2,
+   "aim": "head",
+   "size": 0.85,
+   "angle": -0.35
+  },
+  {
+   "t": 33.5,
+   "aim": "head",
+   "size": 0.9,
+   "angle": 0.02
+  },
+  {
+   "t": 36,
+   "aim": "head",
+   "size": 0.95,
+   "angle": 0.06
+  }
+ ]
+}

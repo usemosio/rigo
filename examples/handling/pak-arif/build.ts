@@ -22,9 +22,11 @@ const fromDist: Plugin = {
   },
 }
 const out = path.resolve(process.argv[2] ?? path.join(here, 'out/Pak-Arif-Engine.html'))
-const res = await build({ entryPoints: [path.join(here, 'app.ts')], bundle: true, minify: true, write: false, platform: 'browser', format: 'iife', legalComments: 'inline', plugins: [fromDist], logLevel: 'warning' })
-const audio = fs.readFileSync(path.join(here, 'assets/dialog.wav')).toString('base64')
-let html = fs.readFileSync(path.join(here, 'view.html'), 'utf8').replace('/*app*/', () => res.outputFiles[0].text).replace('AUDIOFILE', audio)
+// Optional: another example folder that has app.ts, view.html and assets/<audio>.wav (default: this one).
+const dir = path.resolve(process.argv[3] ?? here), audioFile = process.argv[4] ?? 'dialog.wav'
+const res = await build({ entryPoints: [path.join(dir, 'app.ts')], bundle: true, minify: true, write: false, platform: 'browser', format: 'iife', legalComments: 'inline', plugins: [fromDist], logLevel: 'warning' })
+const audio = fs.readFileSync(path.join(dir, 'assets', audioFile)).toString('base64')
+let html = fs.readFileSync(path.join(dir, 'view.html'), 'utf8').replace('/*app*/', () => res.outputFiles[0].text).replace('AUDIOFILE', audio)
 const licences = [
   'three-procedural-locomotion v0.11.1 (c) 2026 Pablo Mesquida, MIT. Origin https://github.com/PabloMesquida/three-procedural-locomotion commit 03e7c430c670c887c2910800521d2879ece32617\n' + fs.readFileSync(path.join(root, 'src/adopted/locomotion/LICENSE'), 'utf8'),
   'Three.js r172, MIT\n' + fs.readFileSync(path.join(root, 'node_modules/three/LICENSE'), 'utf8'),

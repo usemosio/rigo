@@ -1,0 +1,16 @@
+{
+  "assets": [],
+  "audio": [],
+  "background": "#f6e7cf",
+  "fps": 30,
+  "height": 1280,
+  "libraries": ["gsap@3.15.1"],
+  "mosio": 1,
+  "name": "bu-sri-ngeteh",
+  "requires": ["webgl2"],
+  "scenes": [{ "frames": 300, "id": "warung", "seek": "direct", "src": "scenes/01-warung.html" }],
+  "seed": 3,
+  "shared": ["shared/rigo-busri.js"],
+  "transitions": [],
+  "width": 720
+}

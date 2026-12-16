@@ -1,0 +1,60 @@
+{
+  "schema": "rigo.character/1",
+  "bottom": {
+    "color": "#5b3a29",
+    "kind": "long-skirt",
+    "pattern": "batik"
+  },
+  "face": {
+    "eyes": {
+      "height": 0.087,
+      "size": 0.193,
+      "spacing": 0.407
+    },
+    "mouth": {
+      "drop": 0.461
+    }
+  },
+  "foundation": "stylized",
+  "generator": {
+    "foundation": "stylized",
+    "name": "rigo.generate",
+    "seed": "bu-sri",
+    "version": 1
+  },
+  "hair": {
+    "color": "#2b1d16",
+    "style": "long"
+  },
+  "hands": "articulated",
+  "headwear": {
+    "color": "#7c4f8a",
+    "kind": "hijab"
+  },
+  "id": "bu-sri",
+  "outline": false,
+  "personality": "elderly",
+  "proportions": {
+    "belly": 0.064,
+    "build": 0.222,
+    "headDrop": 0.14,
+    "headRatio": 0.309,
+    "height": 1.718,
+    "legRatio": 0.447,
+    "shoulders": 0.595
+  },
+  "shoes": "#7a2d2d",
+  "skin": "#8d5a3b",
+  "top": {
+    "buttons": 5,
+    "collar": "#123d3d",
+    "color": "#e9c46a",
+    "colors": [
+      "#c0392b",
+      "#2e7d32"
+    ],
+    "kind": "kebaya",
+    "pattern": "floral",
+    "sleeves": "long"
+  }
+}

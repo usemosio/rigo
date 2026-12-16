@@ -90,7 +90,7 @@ export const CHARACTER_PARAMS: readonly CharacterParam[] = [
   { path: 'bottom.colors', label: 'Bottom pattern colours', group: 'clothing', type: 'colors', description: 'Colours of the bottom pattern.' },
   { path: 'shoes', label: 'Shoes', group: 'clothing', type: 'color', nullable: true, default: '#2a201c', description: 'Shoe colour; null for bare feet or stick legs.' },
   // style
-  { path: 'hands', label: 'Hands', group: 'style', type: 'enum', options: ['articulated', 'cartoon', 'mitten', 'claw', 'none'], default: 'cartoon', description: 'Hand representation. "articulated" enables per-finger grasping and object handling.' },
+  { path: 'hands', label: 'Hands', group: 'style', type: 'enum', options: ['articulated', 'cartoon', 'mitten', 'claw', 'none'], default: 'articulated', description: 'Hand representation. "articulated" enables per-finger grasping and object handling. scene() treats a missing value as "articulated"; the low-level character() builder as "cartoon".' },
   { path: 'look.shading', label: 'Shading', group: 'style', type: 'enum', options: ['standard', 'toon', 'flat', 'clay', 'lowpoly'], default: 'standard', description: 'Rendering technique of every material.' },
   { path: 'look.detail', label: 'Detail', group: 'style', type: 'number', min: 0.15, max: 2, default: 1, description: 'Geometry detail (lower = faceted).' },
   { path: 'look.headMaterial', label: 'Head material', group: 'style', type: 'enum', options: ['skin', 'top'], description: 'Skin, or the top garment\'s material (default: top for a box head, skin otherwise).' },
@@ -142,11 +142,11 @@ export function validateCharacter(input: unknown): CharacterValidation {
     if (v === undefined) continue
     if ((p.path === 'personality' || p.path === 'top.buttons') && typeof v === 'object' && v !== null) continue
     if (v === null) { if (!p.nullable) add({ code: 'VALUE_NULL', severity: 'error', path: p.path, message: `${p.label} cannot be null.` }); continue }
-    const bad = (m: string, fix?: string) => add({ code: 'VALUE_INVALID', severity: 'error', path: p.path, message: `${p.label}: ${m}`, fix })
+    const bad = (m: string, fix?: string, code = 'VALUE_INVALID') => add({ code, severity: 'error', path: p.path, message: `${p.label}: ${m}`, fix })
     if (p.type === 'number' || p.type === 'integer') {
       if (typeof v !== 'number' || !Number.isFinite(v)) { bad(`expected a number, got ${JSON.stringify(v)}`); continue }
       if (p.type === 'integer' && !Number.isInteger(v)) bad('expected a whole number')
-      if ((p.min !== undefined && v < p.min) || (p.max !== undefined && v > p.max)) bad(`${v} is outside ${p.min}…${p.max}`)
+      if ((p.min !== undefined && v < p.min) || (p.max !== undefined && v > p.max)) bad(`${v} is outside ${p.min}…${p.max}`, `use a value in ${p.min}…${p.max}${p.recommended ? ` (tested: ${p.recommended[0]}…${p.recommended[1]})` : ''}`, 'OUT_OF_RANGE')
       else if (p.recommended && (v < p.recommended[0] || v > p.recommended[1])) add({ code: 'OUTSIDE_RECOMMENDED', severity: 'warning', path: p.path, message: `${p.label} ${v} is outside the tested range ${p.recommended[0]}…${p.recommended[1]}; it renders, but motion quality is not proven there.` })
     } else if (p.type === 'enum') { if (!p.options!.includes(v as string)) bad(`"${String(v)}" is not one of ${p.options!.join(', ')}`, closest(String(v), p.options!.map(String)) ? `did you mean "${closest(String(v), p.options!.map(String))}"?` : undefined) }
     else if (p.type === 'color') { if (typeof v !== 'string' || !COLOR.test(v)) bad(`expected a #rrggbb colour, got ${JSON.stringify(v)}`) }

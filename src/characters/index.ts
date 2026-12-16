@@ -2,4 +2,4 @@
 // capability discovery. Pure data (no DOM, no Three.js); exported from @usemosio/rigo.
 export { CHARACTER_SCHEMA_ID, CHARACTER_PARAMS, FOUNDATION_NAMES, characterSchema, validateCharacter, saveCharacter, loadCharacter, paramAt, type CharacterParam, type CharacterDiagnostic, type CharacterValidation, type FoundationName, type ParamGroup, type ParamType } from './schema.ts'
 export { FOUNDATIONS, GENERATOR, generateCharacter, fromFoundation, type Foundation, type GenerateOptions, type Generated } from './foundations.ts'
-export { capabilities, SCENE_ACTIONS, type Capabilities, type SceneActionName, type SupportLevel } from './capabilities.ts'
+export { capabilities, withSceneDefaults, SCENE_ACTIONS, type Capabilities, type SceneActionName, type SupportLevel } from './capabilities.ts'

@@ -36,7 +36,8 @@
     "verify:render": "node tools/verify.ts render",
     "doctor": "node src/cli/main.ts doctor",
     "test:integration": "node tools/integration.ts",
-    "test:player": "node tools/player-lifecycle.ts"
+    "test:player": "node tools/player-lifecycle.ts",
+    "docs:characters": "node tools/character-docs.ts"
   },
   "dependencies": {
     "three": "^0.172.0"
@@ -121,7 +122,11 @@
     "docs/INSTALL.md",
     "skills",
     "examples/characters",
-    "examples/benchmarks"
+    "examples/benchmarks",
+    "docs/CHARACTER-SCHEMA.md",
+    "docs/character.schema.json",
+    "examples/scenes",
+    "examples/foundations"
   ],
   "sideEffects": false,
   "peerDependencies": {

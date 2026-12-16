@@ -1,0 +1,751 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rigo.character/1",
+  "title": "Rigo character",
+  "type": "object",
+  "required": [
+    "id"
+  ],
+  "properties": {
+    "schema": {
+      "title": "Schema",
+      "description": "Format of this definition. Older definitions without it are read as rigo.character/1.",
+      "default": "rigo.character/1",
+      "enum": [
+        "rigo.character/1"
+      ]
+    },
+    "id": {
+      "title": "Id",
+      "description": "Stable identifier (letters, digits, . _ -; starts with a letter). Seeds blinking and gait variation.",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "description": "Display name.",
+      "type": "string"
+    },
+    "foundation": {
+      "title": "Foundation",
+      "description": "Style foundation the character was made from (informational; see capabilities()).",
+      "enum": [
+        "stylized",
+        "cartoon",
+        "stickman",
+        "blocky"
+      ]
+    },
+    "proportions": {
+      "type": "object",
+      "properties": {
+        "height": {
+          "title": "Height",
+          "description": "Metres, top of the head without hats.",
+          "default": 1.6,
+          "type": "number",
+          "minimum": 0.6,
+          "maximum": 2.4
+        },
+        "headRatio": {
+          "title": "Head size",
+          "description": "Head height / total height (0.13 realistic … 0.5 chibi).",
+          "default": 0.24,
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 0.55
+        },
+        "build": {
+          "title": "Build",
+          "description": "0 slim … 1 heavy.",
+          "default": 0.44,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "belly": {
+          "title": "Belly",
+          "description": "0 flat … 1 round.",
+          "default": 0.42,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "shoulders": {
+          "title": "Shoulders",
+          "description": "0 narrow … 1 broad.",
+          "default": 0.5,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "legRatio": {
+          "title": "Leg length",
+          "description": "Share of the body below the head used by the legs.",
+          "default": 0.5,
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 0.65
+        },
+        "armRatio": {
+          "title": "Arm length",
+          "description": "Arm length / height (default derived from the body).",
+          "type": "number",
+          "minimum": 0.18,
+          "maximum": 0.55
+        },
+        "headShape": {
+          "title": "Head shape",
+          "description": "Head primitive.",
+          "default": "sphere",
+          "enum": [
+            "sphere",
+            "box",
+            "bean",
+            "none"
+          ]
+        },
+        "headWidth": {
+          "title": "Head width",
+          "description": "Horizontal head scale (1 = round).",
+          "default": 1.04,
+          "type": "number",
+          "minimum": 0.7,
+          "maximum": 1.6
+        },
+        "torsoShape": {
+          "title": "Torso shape",
+          "description": "Torso silhouette (default from belly and top).",
+          "enum": [
+            "pear",
+            "barrel",
+            "column",
+            "box",
+            "bean",
+            "stroke",
+            "none"
+          ]
+        },
+        "headDrop": {
+          "title": "Neck",
+          "description": "How far the head sits into the collar, in head radii.",
+          "default": 0,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.35
+        }
+      }
+    },
+    "skin": {
+      "title": "Skin",
+      "description": "Skin colour.",
+      "default": "#e0a36f",
+      "type": "string",
+      "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+    },
+    "hair": {
+      "type": "object",
+      "properties": {
+        "style": {
+          "title": "Hair",
+          "description": "Hair style (hidden under a hijab).",
+          "enum": [
+            "none",
+            "short",
+            "bun",
+            "bob",
+            "spiky",
+            "long"
+          ]
+        },
+        "color": {
+          "title": "Hair colour",
+          "description": "Hair colour (also the default brow colour).",
+          "default": "#2b1d16",
+          "type": "string",
+          "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+        }
+      }
+    },
+    "facialHair": {
+      "type": "object",
+      "properties": {
+        "moustache": {
+          "title": "Moustache",
+          "description": "Moustache colour (absent = none).",
+          "type": "string",
+          "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+        },
+        "beard": {
+          "title": "Beard",
+          "description": "Beard colour (absent = none).",
+          "type": "string",
+          "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+        }
+      }
+    },
+    "headwear": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "title": "Headwear",
+          "description": "Hat or head covering.",
+          "enum": [
+            "hijab",
+            "cap",
+            "beret",
+            "kopiah",
+            "helmet",
+            "bandana"
+          ]
+        },
+        "color": {
+          "title": "Headwear colour",
+          "description": "Headwear colour.",
+          "type": "string",
+          "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+        },
+        "side": {
+          "title": "Beret tilt",
+          "description": "Beret only: the side it tilts to.",
+          "enum": [
+            "left",
+            "right"
+          ]
+        },
+        "drape": {
+          "title": "Hijab drape",
+          "description": "Hijab only: short collar, cape over the shoulders, or none.",
+          "default": "short",
+          "enum": [
+            "short",
+            "cape",
+            "none"
+          ]
+        }
+      }
+    },
+    "face": {
+      "type": "object",
+      "properties": {
+        "eyes": {
+          "type": "object",
+          "properties": {
+            "style": {
+              "title": "Eyes",
+              "description": "Eye style.",
+              "default": "cartoon",
+              "enum": [
+                "cartoon",
+                "dot",
+                "sleepy",
+                "almond",
+                "none"
+              ]
+            },
+            "size": {
+              "title": "Eye size",
+              "description": "In head units.",
+              "default": 0.2,
+              "type": "number",
+              "minimum": 0.08,
+              "maximum": 0.4
+            },
+            "spacing": {
+              "title": "Eye spacing",
+              "description": "In head units.",
+              "default": 0.34,
+              "type": "number",
+              "minimum": 0.2,
+              "maximum": 0.6
+            },
+            "height": {
+              "title": "Eye height",
+              "description": "Above the head centre, in head units.",
+              "default": 0.06,
+              "type": "number",
+              "minimum": -0.2,
+              "maximum": 0.3
+            },
+            "iris": {
+              "title": "Iris",
+              "description": "Iris colour.",
+              "default": "#3b2416",
+              "type": "string",
+              "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+            },
+            "lashes": {
+              "title": "Lashes",
+              "description": "Eyelashes.",
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        },
+        "brows": {
+          "type": "object",
+          "properties": {
+            "style": {
+              "title": "Brows",
+              "description": "Brow style.",
+              "default": "thick",
+              "enum": [
+                "thick",
+                "thin",
+                "none"
+              ]
+            },
+            "color": {
+              "title": "Brow colour",
+              "description": "Brow colour (default: hair colour).",
+              "type": "string",
+              "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+            }
+          }
+        },
+        "nose": {
+          "type": "object",
+          "properties": {
+            "style": {
+              "title": "Nose",
+              "description": "Nose style.",
+              "default": "button",
+              "enum": [
+                "button",
+                "long",
+                "none"
+              ]
+            }
+          }
+        },
+        "mouth": {
+          "type": "object",
+          "properties": {
+            "style": {
+              "title": "Mouth",
+              "description": "Mouth style (\"none\" disables lip-sync).",
+              "default": "cartoon",
+              "enum": [
+                "cartoon",
+                "line",
+                "none"
+              ]
+            },
+            "lip": {
+              "title": "Lip colour",
+              "description": "Mouth and lip colour.",
+              "default": "#2a1414",
+              "type": "string",
+              "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+            },
+            "drop": {
+              "title": "Mouth height",
+              "description": "Below the eyes, in head units.",
+              "default": 0.42,
+              "type": "number",
+              "minimum": 0.2,
+              "maximum": 0.7
+            }
+          }
+        },
+        "cheeks": {
+          "type": "object",
+          "properties": {
+            "blush": {
+              "title": "Blush",
+              "description": "Cheek blush.",
+              "default": true,
+              "type": "boolean"
+            },
+            "color": {
+              "title": "Blush colour",
+              "description": "Cheek blush colour.",
+              "default": "#f07a5a",
+              "type": "string",
+              "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+            }
+          }
+        },
+        "ears": {
+          "title": "Ears",
+          "description": "Visible ears (off under a hijab).",
+          "default": true,
+          "type": "boolean"
+        }
+      }
+    },
+    "top": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "title": "Top",
+          "description": "Upper garment (\"shell\" for robots).",
+          "default": "shirt",
+          "enum": [
+            "shirt",
+            "tshirt",
+            "tunic",
+            "kebaya",
+            "coat",
+            "shell"
+          ]
+        },
+        "color": {
+          "title": "Top colour",
+          "description": "Main colour of the top.",
+          "type": "string",
+          "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+        },
+        "pattern": {
+          "title": "Top pattern",
+          "description": "Pattern drawn with top.colors.",
+          "default": "plain",
+          "enum": [
+            "plain",
+            "plaid",
+            "check",
+            "stripes",
+            "dots",
+            "batik",
+            "floral",
+            "knit"
+          ]
+        },
+        "colors": {
+          "title": "Pattern colours",
+          "description": "Colours of the pattern (2–3).",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+          }
+        },
+        "sleeves": {
+          "title": "Sleeves",
+          "description": "Sleeve length (articulated hands always draw long sleeves).",
+          "enum": [
+            "long",
+            "short",
+            "none"
+          ]
+        },
+        "collar": {
+          "title": "Collar",
+          "description": "Rolled collar colour.",
+          "type": "string",
+          "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+        },
+        "buttons": {
+          "title": "Buttons",
+          "description": "Front buttons.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        }
+      }
+    },
+    "bottom": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "title": "Bottom",
+          "description": "Lower garment.",
+          "default": "pants",
+          "enum": [
+            "pants",
+            "shorts",
+            "sarong",
+            "skirt",
+            "long-skirt",
+            "robot"
+          ]
+        },
+        "color": {
+          "title": "Bottom colour",
+          "description": "Colour of the lower garment.",
+          "type": "string",
+          "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+        },
+        "pattern": {
+          "title": "Bottom pattern",
+          "description": "Pattern drawn with bottom.colors.",
+          "enum": [
+            "plain",
+            "plaid",
+            "check",
+            "stripes",
+            "dots",
+            "batik",
+            "floral",
+            "knit"
+          ]
+        },
+        "colors": {
+          "title": "Bottom pattern colours",
+          "description": "Colours of the bottom pattern.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+          }
+        }
+      }
+    },
+    "shoes": {
+      "anyOf": [
+        {
+          "title": "Shoes",
+          "description": "Shoe colour; null for bare feet or stick legs.",
+          "default": "#2a201c",
+          "type": "string",
+          "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "hands": {
+      "title": "Hands",
+      "description": "Hand representation. \"articulated\" enables per-finger grasping and object handling. scene() treats a missing value as \"articulated\"; the low-level character() builder as \"cartoon\".",
+      "default": "articulated",
+      "enum": [
+        "articulated",
+        "cartoon",
+        "mitten",
+        "claw",
+        "none"
+      ]
+    },
+    "look": {
+      "type": "object",
+      "properties": {
+        "shading": {
+          "title": "Shading",
+          "description": "Rendering technique of every material.",
+          "default": "standard",
+          "enum": [
+            "standard",
+            "toon",
+            "flat",
+            "clay",
+            "lowpoly"
+          ]
+        },
+        "detail": {
+          "title": "Detail",
+          "description": "Geometry detail (lower = faceted).",
+          "default": 1,
+          "type": "number",
+          "minimum": 0.15,
+          "maximum": 2
+        },
+        "headMaterial": {
+          "title": "Head material",
+          "description": "Skin, or the top garment's material (default: top for a box head, skin otherwise).",
+          "enum": [
+            "skin",
+            "top"
+          ]
+        },
+        "stroke": {
+          "type": "object",
+          "properties": {
+            "color": {
+              "title": "Ink colour",
+              "description": "Ink of line-art (stroke) limbs and torso.",
+              "default": "#1b1b1f",
+              "type": "string",
+              "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+            },
+            "width": {
+              "title": "Ink width",
+              "description": "Metres.",
+              "default": 0.012,
+              "type": "number",
+              "minimum": 0.004,
+              "maximum": 0.04
+            }
+          }
+        }
+      }
+    },
+    "outline": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "title": "Outline colour",
+          "description": "Ink outline around every part (outline: false turns it off).",
+          "default": "#2a1a14",
+          "type": "string",
+          "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+        },
+        "width": {
+          "title": "Outline width",
+          "description": "Metres.",
+          "default": 0.012,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.05
+        }
+      }
+    },
+    "limbs": {
+      "type": "object",
+      "properties": {
+        "arms": {
+          "title": "Arm drawing",
+          "description": "tube, stroke (ink line), segments (rigid parts) or none.",
+          "default": "tube",
+          "enum": [
+            "tube",
+            "stroke",
+            "segments",
+            "none"
+          ]
+        },
+        "legs": {
+          "title": "Leg drawing",
+          "description": "tube, stroke, segments or none.",
+          "default": "tube",
+          "enum": [
+            "tube",
+            "stroke",
+            "segments",
+            "none"
+          ]
+        },
+        "armRadius": {
+          "title": "Arm thickness",
+          "description": "Metres (default from the body).",
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 0.12
+        },
+        "legRadius": {
+          "title": "Leg thickness",
+          "description": "Metres (default from the body).",
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 0.15
+        }
+      }
+    },
+    "personality": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "title": "Personality",
+                          "description": "How actions move (tempo, amplitude, posture), or an object of energy/tension/confidence/age/expressiveness 0–1.",
+                          "default": "neutral",
+                          "enum": [
+                            "neutral",
+                            "confident",
+                            "nervous",
+                            "elderly",
+                            "energetic",
+                            "lazy",
+                            "angry",
+                            "exhausted",
+                            "playful"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "energy": {
+                              "title": "Energy",
+                              "description": "Tempo and amplitude.",
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tension": {
+                          "title": "Tension",
+                          "description": "Stiffness and fidgeting.",
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "confidence": {
+                      "title": "Confidence",
+                      "description": "Posture and gesture size.",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "age": {
+                  "title": "Age",
+                  "description": "Stoop and slowness.",
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "expressiveness": {
+              "title": "Expressiveness",
+              "description": "Face and gesture amplitude.",
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          }
+        }
+      ]
+    },
+    "motion": {
+      "type": "object",
+      "properties": {
+        "steps": {
+          "title": "Stepped motion",
+          "description": "Hold each pose N frames (2 = \"on twos\").",
+          "default": 1,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "snap": {
+          "title": "Snap",
+          "description": "Sharper, mechanical transitions.",
+          "default": 0,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    }
+  }
+}

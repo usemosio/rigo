@@ -1,0 +1,52 @@
+{
+  "schema": "rigo.character/1",
+  "bottom": {
+    "color": "#3f6e8c",
+    "kind": "pants"
+  },
+  "face": {
+    "brows": {
+      "color": "#2a1d4a"
+    },
+    "eyes": {
+      "height": 0.1,
+      "size": 0.26,
+      "spacing": 0.42
+    },
+    "mouth": {
+      "drop": 0.46
+    }
+  },
+  "foundation": "cartoon",
+  "hair": {
+    "color": "#3b2a6b",
+    "style": "spiky"
+  },
+  "hands": "articulated",
+  "id": "joni",
+  "look": {
+    "shading": "flat"
+  },
+  "outline": {
+    "color": "#141018",
+    "width": 0.02
+  },
+  "proportions": {
+    "belly": 0.15,
+    "build": 0.3,
+    "headDrop": 0.1,
+    "headRatio": 0.3,
+    "height": 1.62,
+    "legRatio": 0.47,
+    "shoulders": 0.45
+  },
+  "shoes": "#2b2b33",
+  "skin": "#f2c29b",
+  "top": {
+    "buttons": 0,
+    "collar": "#d9952a",
+    "color": "#f4b63c",
+    "kind": "shirt",
+    "sleeves": "long"
+  }
+}

@@ -1,0 +1,333 @@
+// Scene authoring (entry: @usemosio/rigo/scene). An agent describes WHAT happens, in seconds: who the
+// character is, where it walks, which objects it takes, shows or drinks from, its gestures, where it looks,
+// its expressions and lines, and the camera. evaluateScene() turns that into a pure, deterministic function
+// of time (locomotion is simulated once and cached; every other layer is evaluated per frame), so any frame
+// can be sampled in any order with the same result. No DOM and no renderer here: @usemosio/rigo/player draws it.
+//
+// Contract: `version: 1`. New optional fields may be added; existing fields keep their meaning.
+import { character, type CharacterSpec } from '../author/character.ts'
+import { rigFromRecipe } from '../core/recipe.ts'
+import { EXPRESSIONS, NEUTRAL } from '../core/face.ts'
+import { type Anchor, type V3, qY } from '../core/math.ts'
+import type { Diagnostic, Pose, Recipe, Rig } from '../core/types.ts'
+import type { Shape } from '../core/grasp.ts'
+import type { ArmAction, GestureName, HandledObject, Presentation, Support } from '../core/handling.ts'
+import { handlingPerformance, type HandlingPerformance, type HandlingSample } from '../locomotion/performance.ts'
+import type { WalkSegment } from '../locomotion/index.ts'
+
+export const SCENE_VERSION = 1 as const
+
+/** Floor point: x (screen right in the default camera) and z (towards the default camera), metres. */
+export type FloorPoint = readonly [x: number, z: number]
+/** World point: x, y (up), z, metres. The floor is y = 0. */
+export type Point = V3
+
+export type SceneObject = {
+  readonly id: string
+  /** The solid the hand grips (centre at `at`). Sizes in metres. */
+  readonly shape: Shape
+  /** Centre of the solid at rest. Put it on the table: y = table top + half its height. */
+  readonly at: Point
+  /** Turn about the vertical axis (radians). */
+  readonly yaw?: number
+  /** How the player draws it. Default from the shape: cylinder → bottle, sphere → fruit, box → box. */
+  readonly look?: 'bottle' | 'cup' | 'fruit' | 'box' | 'plain'
+  /** Main colour of the drawn model (CSS colour). */
+  readonly color?: string
+}
+
+/** A table top (a slab) objects rest on. `center` is the centre of the slab; `size` is [width, thickness, depth]. */
+export type SceneTable = { readonly center: Point; readonly size: V3; readonly yaw?: number; readonly color?: string }
+
+export type Hand = 'L' | 'R'
+
+/** Take an object, present it (or drink from it), put it back where it was and let go. Seconds. */
+export type HandleObject = {
+  readonly object: string
+  readonly hand?: Hand
+  readonly start: number
+  /** The whole take–present–return; at least 2.5 s reads naturally (4–5 s is relaxed). */
+  readonly end: number
+  /** 'show' (default) lifts and presents it; 'drink' brings a cup's rim to the lips. */
+  readonly use?: 'show' | 'drink'
+  readonly present?: Presentation
+}
+/** A gesture with one arm. Seconds. */
+export type Gesture = {
+  readonly gesture: GestureName
+  readonly hand?: Hand
+  readonly start: number
+  readonly end: number
+  /** What it is aimed at: a world point, an object id, or 'camera' (the viewer). Default: the viewer. */
+  readonly target?: Point | string
+  /** Waves, or fist closings, during the hold. */
+  readonly cycles?: number
+}
+export type SceneAction = HandleObject | Gesture
+
+export type Walk = {
+  /** Where to walk: a floor point, or 'table' (the spot in front of the table the arm reaches every object from). */
+  readonly to: FloorPoint | 'table'
+  /** When the walk starts (seconds). */
+  readonly at: number
+  /** Which way to face after arriving (world yaw, radians; 0 = towards the default camera). */
+  readonly face?: number
+}
+
+export type Look = { readonly at: Point | string; readonly start: number; readonly end: number }
+
+export type ExpressionName = 'neutral' | 'happy' | 'joy' | 'surprise' | 'sad' | 'angry' | 'laugh'
+export type ExpressionCue = { readonly name: ExpressionName; readonly amount?: number; readonly start: number; readonly end: number }
+
+/** One phoneme (IPA-like, as produced by common TTS aligners) from `start` to `end` seconds. */
+export type Phone = readonly [start: number, end: number, phone: string]
+/**
+ * A spoken line. With `phones`, the mouth follows them exactly (from your TTS or aligner). With `text` only,
+ * the mouth is approximated from the letters spread evenly between `start` and `end` (good for Indonesian and
+ * other phonetic spellings; English is rougher). The audio itself is the host's: play it on its timeline.
+ */
+export type SpeechLine = { readonly start: number; readonly end?: number; readonly text?: string; readonly phones?: readonly Phone[] }
+
+export type CameraAim = 'body' | 'chest' | 'head' | 'hand' | 'table' | Point
+/** Orthographic camera key: aim, visible height (metres), angle around the actor (radians, 0 = front). */
+export type CameraKey = { readonly at: number; readonly aim: CameraAim; readonly size: number; readonly angle?: number; readonly lift?: number }
+
+export type SceneSpec = {
+  readonly version?: typeof SCENE_VERSION
+  /** Seconds. */
+  readonly duration: number
+  /** Frames per second of the scene clock. Default 30 (Mosio's). Any host time is accepted when seeking. */
+  readonly fps?: number
+  /** Output size in pixels for rendering and export. Default [1080, 1920] (portrait). */
+  readonly size?: readonly [number, number]
+  readonly seed?: number
+  readonly name?: string
+  /** The character, as for character(). The scene path always draws articulated hands. */
+  readonly character: CharacterSpec
+  /** Where the character stands at 0 s and which way it faces (world yaw, 0 = towards the default camera). */
+  readonly start?: { readonly at?: FloorPoint; readonly facing?: number }
+  readonly walks?: readonly Walk[]
+  readonly table?: SceneTable
+  readonly objects?: readonly SceneObject[]
+  readonly actions?: readonly SceneAction[]
+  readonly looks?: readonly Look[]
+  readonly expressions?: readonly ExpressionCue[]
+  /** 'auto' (default): natural blinking; or the blink times in seconds; or false. */
+  readonly blinks?: 'auto' | readonly number[] | false
+  readonly speech?: readonly SpeechLine[]
+  /** Camera keys, eased between; or 'follow' (default): a full-body shot that follows the character. */
+  readonly camera?: readonly CameraKey[] | 'follow'
+  /** Floor and background colours; 'transparent' background for compositing over other layers. */
+  readonly stage?: {
+    readonly background?: string | 'transparent'
+    readonly floor?: string | false
+    /** A round floor of this radius (metres) centred under the action, instead of an endless one. With a transparent
+     *  background its far edge reads as the line where the floor meets whatever the host draws behind. */
+    readonly floorRadius?: number
+    /** Centre of the round floor (default: the table, else the start point). */
+    readonly floorCenter?: FloorPoint
+  }
+}
+
+export type Scene = SceneSpec & { readonly kind: 'rigo.scene'; readonly version: typeof SCENE_VERSION; readonly fps: number; readonly size: readonly [number, number]; readonly frames: number }
+
+const isGestureAction = (a: SceneAction): a is Gesture => 'gesture' in a
+
+/** Validate a scene description and fill the defaults. Throws with a precise message on a mistake. */
+export function scene(spec: SceneSpec): Scene {
+  const fail = (m: string): never => { throw new Error(`scene: ${m}`) }
+  if (spec.version !== undefined && spec.version !== SCENE_VERSION) fail(`version ${spec.version} is not supported (this package reads version ${SCENE_VERSION})`)
+  if (!(spec.duration > 0)) fail('duration must be a positive number of seconds')
+  const fps = spec.fps ?? 30
+  if (!(fps > 0 && fps <= 120)) fail('fps must be in (0, 120]')
+  const size = spec.size ?? [1080, 1920]
+  if (!(size[0] > 0 && size[1] > 0)) fail('size must be [width, height] in pixels')
+  if (!spec.character) fail('character is required (a character() spec)')
+  if (spec.character.hands && spec.character.hands !== 'articulated') fail(`character.hands "${spec.character.hands}" is not drawn by the scene path; leave it out (articulated hands are used) or render with shot()/mount()`)
+  const ids = new Set<string>()
+  for (const o of spec.objects ?? []) { if (ids.has(o.id)) fail(`object id "${o.id}" is used twice`); ids.add(o.id) }
+  const inTime = (what: string, a: number, b: number) => { if (!(a >= 0 && b > a && b <= spec.duration + 1e-9)) fail(`${what}: start ${a} / end ${b} must satisfy 0 ≤ start < end ≤ duration (${spec.duration} s)`) }
+  for (const [i, a] of (spec.actions ?? []).entries()) {
+    inTime(`actions[${i}]`, a.start, a.end)
+    if (!isGestureAction(a)) { if (!ids.has(a.object)) fail(`actions[${i}] takes "${a.object}", which is not in objects (${[...ids].join(', ') || 'none'})`); if (!spec.table) fail(`actions[${i}]: objects are taken from a table; add scene.table`) }
+    else if (!['wave', 'point', 'palm', 'fist'].includes(a.gesture)) fail(`actions[${i}]: unknown gesture "${a.gesture}" (wave, point, palm, fist)`)
+  }
+  for (const [i, e] of (spec.expressions ?? []).entries()) { inTime(`expressions[${i}]`, e.start, e.end); if (!(e.name in EXPRESSIONS)) fail(`expressions[${i}]: unknown expression "${e.name}" (${Object.keys(EXPRESSIONS).join(', ')})`) }
+  for (const [i, l] of (spec.looks ?? []).entries()) inTime(`looks[${i}]`, l.start, l.end)
+  for (const [i, w] of (spec.walks ?? []).entries()) {
+    if (!(w.at >= 0 && w.at < spec.duration)) fail(`walks[${i}].at must be inside the scene`)
+    if (w.to === 'table' && (i > 0 || !spec.table || !(spec.objects ?? []).length)) fail(`walks[${i}].to = 'table' needs a table with objects and must be the first walk; give a floor point [x, z] otherwise`)
+  }
+  if (Array.isArray(spec.camera)) { if (!spec.camera.length) fail('camera needs at least one key (or "follow")'); for (const [i, k] of spec.camera.entries()) if (!(k.size > 0)) fail(`camera[${i}].size must be positive (visible height in metres)`) }
+  return Object.freeze({ ...spec, kind: 'rigo.scene' as const, version: SCENE_VERSION, fps, size: [size[0], size[1]] as const, frames: Math.max(1, Math.round(spec.duration * fps)) })
+}
+
+export const isScene = (x: unknown): x is Scene => !!x && typeof x === 'object' && (x as Scene).kind === 'rigo.scene'
+
+/** Everything the renderer needs for one moment. */
+export type SceneFrame = {
+  readonly frame: number
+  readonly t: number
+  /** Final pose, face included (expressions, blinks, lip-sync, gaze). */
+  readonly pose: Pose
+  readonly world: Readonly<Record<string, Anchor>>
+  readonly sockets: Readonly<Record<string, V3>>
+  /** Object transforms (centre of each solid). */
+  readonly props: Readonly<Record<string, Anchor>>
+  /** Measurements of the handling layer (contact, grip, lift, IK miss…), for tools and tests. */
+  readonly metrics: HandlingSample['metrics']
+}
+
+/** Orthographic view: camera position, the point it looks at, and the visible height in metres. */
+export type View = { readonly position: V3; readonly target: V3; readonly height: number }
+
+export type SceneEvaluation = {
+  readonly scene: Scene
+  readonly recipe: Recipe
+  readonly rig: Rig
+  readonly fps: number
+  readonly frames: number
+  readonly duration: number
+  readonly diagnostics: readonly Diagnostic[]
+  /** Corrective steps the engine added (to bring an object within reach). */
+  readonly steps: HandlingPerformance['steps']
+  /** Sample a frame; fractional frames are allowed (slow motion, other host rates). */
+  sample(frame: number): SceneFrame
+  /** Sample at a time in seconds (clamped to the scene). */
+  sampleAt(seconds: number): SceneFrame
+  /** The scene camera for a frame at an aspect ratio (width / height); `adjust` overrides it (preview orbit). */
+  view(frame: number, aspect: number, adjust?: ViewAdjust): View
+  /** Internal layer, for audits. Not part of the stable contract. */
+  readonly performance: HandlingPerformance
+}
+export type ViewAdjust = { readonly aim?: CameraAim; readonly size?: number; readonly angle?: number; readonly orbit?: number; readonly zoom?: number }
+
+const ramp = (x: number, a: number, b: number) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u) }
+const gate = (t: number, a: number, b: number, c: number, d: number) => ramp(t, a, b) - ramp(t, c, d)
+const smoother = (x: number, a: number, b: number) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * u * (u * (u * 6 - 15) + 10) }
+
+// Mouth shapes per phoneme: [jaw opening, lip rounding, corner pull] (from the Pak Arif V5 reference).
+const SHAPES: Record<string, readonly [number, number, number]> = { ɛ: [0.42, 0.06, 0.57], ɡ: [0.23, 0.05, 0.25], g: [0.23, 0.05, 0.25], a: [0.85, 0.03, 0.12], o: [0.61, 0.97, 0], u: [0.29, 1, 0], i: [0.25, 0, 0.86], ə: [0.43, 0.15, 0.2], e: [0.37, 0.02, 0.53], w: [0.22, 0.9, 0], s: [0.09, 0, 0.44], h: [0.44, 0.55, 0.04], l: [0.31, 0.2, 0.1], k: [0.28, 0.06, 0.12], n: [0.18, 0, 0.38], d: [0.18, 0, 0.25], t: [0.13, 0, 0.36], m: [0, 0, 0], b: [0, 0, 0], p: [0, 0, 0] }
+const LETTER: Record<string, string> = { a: 'a', e: 'e', i: 'i', o: 'o', u: 'u', m: 'm', b: 'b', p: 'p', w: 'w', s: 's', c: 's', z: 's', j: 's', y: 'i', x: 'k', h: 'h', l: 'l', r: 'l', k: 'k', g: 'k', q: 'k', n: 'n', d: 'd', t: 't', f: 't', v: 'b' }
+/** Approximate phones from text: letters spread evenly over the line (spaces and punctuation are short pauses). */
+export function phonesFromText(text: string, start: number, end?: number): Phone[] {
+  const chars = [...text.toLowerCase()]
+  const slots: number[] = chars.map(c => (LETTER[c] ? 1 : /[\s]/.test(c) ? 0.6 : /[,.;:!?]/.test(c) ? 1.5 : 0))
+  const total = slots.reduce((a, b) => a + b, 0) || 1
+  const dur = end !== undefined ? end - start : total * 0.068
+  const out: Phone[] = []
+  let at = start
+  chars.forEach((c, i) => { const d = (slots[i] / total) * dur; const ph = LETTER[c]; if (ph) out.push([at, at + d, ph]); at += d })
+  return out
+}
+function lipSync(f: Record<string, number>, t: number, phones: readonly Phone[]) {
+  let sum = 0, jaw = 0, round = 0, wide = 0, seal = 0
+  for (const [a, b, p] of phones) {
+    if (t < a - 0.08 || t > b + 0.06) continue
+    const v = SHAPES[p]; if (!v) continue
+    const x = gate(t, a - 0.069, a - 0.012, b - 0.018, b + 0.046)
+    if (p === 'b' || p === 'm' || p === 'p') seal = Math.max(seal, x)
+    sum += x; jaw += x * v[0]; round += x * v[1]; wide += x * v[2]
+  }
+  if (sum > 0.001) {
+    const k = Math.min(1, sum), lerp = (a: number, b: number, u: number) => a + (b - a) * u
+    f['mouth.open'] = lerp(f['mouth.open'], jaw / sum, k) * (1 - seal)
+    f['mouth.round'] = lerp(f['mouth.round'], round / sum, k)
+    f.smile = lerp(f.smile, wide / sum + 0.18 * f.smile, k) * (1 - seal)
+  }
+}
+/** Seeded natural blinks: every 2.2–4.6 s. */
+function autoBlinks(seed: number, duration: number): number[] {
+  let a = (seed * 2654435761) >>> 0 || 1
+  const rnd = () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+  const out: number[] = []
+  for (let t = 0.6 + rnd(); t < duration - 0.2; t += 2.2 + 2.4 * rnd()) out.push(+t.toFixed(3))
+  return out
+}
+
+/** Turn a scene into a deterministic, randomly accessible performance (the expensive part runs once). */
+export function evaluateScene(input: SceneSpec | Scene): SceneEvaluation {
+  const sc = isScene(input) ? input : scene(input)
+  const { fps, frames } = sc
+  const recipe = character({ ...sc.character, hands: 'articulated' })
+  const rig = rigFromRecipe(recipe)
+  const viewer = (x = 0): Point => [x, 1.45, 6.5]
+  const objects: HandledObject[] = (sc.objects ?? []).map(o => ({ id: o.id, shape: o.shape, rest: { p: [o.at[0], o.at[1], o.at[2]], q: qY(o.yaw ?? 0) } }))
+  const pointOf = (x: Point | string | undefined): Point => {
+    if (x === undefined || x === 'camera') return viewer()
+    if (typeof x === 'string') { const o = objects.find(y => y.id === x); if (!o) throw new Error(`scene: unknown look/gesture target "${x}" (an object id, 'camera' or a point)`); return o.rest.p }
+    return x
+  }
+  const table: Support | undefined = sc.table ? { id: 'table', center: sc.table.center, size: sc.table.size, yaw: sc.table.yaw } : undefined
+  const actions: ArmAction[] = (sc.actions ?? []).map(a => isGestureAction(a)
+    ? { gesture: a.gesture, hand: a.hand, start: a.start * fps, end: a.end * fps, target: pointOf(a.target), cycles: a.cycles }
+    : { object: a.object, hand: a.hand, start: a.start * fps, end: a.end * fps, use: a.use, present: a.present })
+  const start = sc.start?.at ?? [0, 0]
+  const walks = sc.walks ?? []
+  const first = walks[0]
+  const extra: WalkSegment[] = walks.slice(1).map(w => ({ to: w.to === 'table' ? undefined : w.to, at: w.at * fps, face: w.face }))
+  const perf = handlingPerformance(rig, {
+    fps, frames, seed: sc.seed ?? 1, start, startHeading: sc.start?.facing,
+    stand: first ? (first.to === 'table' ? 'auto' : first.to) : start,
+    walkAt: first ? first.at * fps : 0, face: first?.face, walks: extra,
+    objects, actions, supports: table ? [table] : [],
+    looks: (sc.looks ?? []).map(l => ({ at: pointOf(l.at), start: l.start * fps, end: l.end * fps })),
+    corrective: true,
+  })
+  const blinks = sc.blinks === false ? [] : Array.isArray(sc.blinks) ? sc.blinks : autoBlinks(sc.seed ?? 1, sc.duration)
+  const phones: Phone[] = (sc.speech ?? []).flatMap(l => l.phones ?? (l.text ? phonesFromText(l.text, l.start, l.end) : []))
+  const cues = sc.expressions ?? []
+  const face = (t: number, engine: Readonly<Record<string, number>>, m: HandlingSample['metrics']): Record<string, number> => {
+    const f: Record<string, number> = { ...NEUTRAL }
+    for (const c of cues) {
+      const fade = Math.min(0.25, (c.end - c.start) / 3)
+      const w = gate(t, c.start - fade, c.start + fade, c.end - fade, c.end + fade) * (c.amount ?? 1)
+      const e = EXPRESSIONS[c.name]
+      if (w > 0) for (const k in e) f[k] = (f[k] ?? 0) + e[k] * w
+    }
+    for (const at of blinks) for (const s of ['L', 'R']) f['lid.' + s] += gate(t, at, at + 0.065, at + 0.088, at + 0.18)
+    for (const [k, v] of Object.entries(engine)) f[k] = v
+    if (m.sip > 0) { f['lid.L'] += 0.45 * m.sip; f['lid.R'] += 0.45 * m.sip; f['mouth.round'] = Math.max(f['mouth.round'], 0.55 * m.sip); f['mouth.open'] = Math.max(f['mouth.open'], 0.12 * m.sip); f.smile *= 1 - 0.7 * m.sip }
+    f['brow.L'] += 0.3 * (m.lean ?? 0)
+    if (phones.length) lipSync(f, t, phones)
+    return f
+  }
+  const clampFrame = (n: number) => Math.min(frames - 1, Math.max(0, n))
+  const sample = (n0: number): SceneFrame => {
+    if (!Number.isFinite(n0)) throw new Error(`scene: frame ${n0} is not a number`)
+    const n = clampFrame(n0), t = n / fps
+    const s = perf.sample(n)
+    return { frame: n, t, pose: { ...s.pose, face: face(t, s.pose.face, s.metrics) }, world: s.world, sockets: s.sockets, props: s.props, metrics: s.metrics }
+  }
+  const keys: readonly CameraKey[] = Array.isArray(sc.camera) ? [...sc.camera].sort((a, b) => a.at - b.at) : [{ at: 0, aim: 'body', size: rig.height * 1.3, angle: 0 }]
+  const view = (n: number, aspect: number, adjust: ViewAdjust = {}): View => {
+    const s = perf.sample(clampFrame(n)), t = clampFrame(n) / fps, w = s.world, m = s.metrics
+    let i = 0; while (i < keys.length - 1 && keys[i + 1].at <= t) i++
+    const a = keys[i], b = keys[Math.min(keys.length - 1, i + 1)]
+    const u = b === a ? 0 : smoother(t, a.at, b.at)
+    const hand = m.hand ?? (m.gesture.R ? 'R' : 'L')
+    const focus = m.object ? s.props[m.object]?.p : w[`wrist.${hand}`].p
+    const aimAt = (k: CameraAim): V3 => {
+      if (Array.isArray(k)) return k as V3
+      const P = (id: string): V3 => w[id].p as V3
+      if (k === 'body') { const p = P('pelvis'); return [p[0], p[1] + 0.25 * (rig.height / 1.5), p[2]] }
+      if (k === 'chest') { const p = P('chest'); return [p[0], p[1] + 0.05, p[2]] }
+      if (k === 'head') { const p = P('head'); return [p[0], p[1] + rig.dims.headRadius * 0.55, p[2]] }
+      if (k === 'hand') return (focus ?? P('wrist.L')) as V3
+      if (k === 'table') return table ? [table.center[0], table.center[1] + 0.12, table.center[2]] : P('pelvis')
+      throw new Error(`scene: unknown camera aim "${String(k)}"`)
+    }
+    const pa = aimAt(adjust.aim ?? a.aim), pb = aimAt(adjust.aim ?? b.aim)
+    const target: V3 = [pa[0] + (pb[0] - pa[0]) * u, pa[1] + (pb[1] - pa[1]) * u, pa[2] + (pb[2] - pa[2]) * u]
+    const size = (adjust.size ?? a.size + (b.size - a.size) * u) / (adjust.zoom ?? 1)
+    const angle = (adjust.angle ?? (a.angle ?? 0) + ((b.angle ?? 0) - (a.angle ?? 0)) * u) + (adjust.orbit ?? 0)
+    const lift = (a.lift ?? 0) + ((b.lift ?? 0) - (a.lift ?? 0)) * u
+    const height = Math.max(size, size / aspect)
+    // Orthographic: the distance only has to keep the whole set in front of the camera (12 m back, 0.8·12/5 up keeps V5's tilt).
+    return { position: [target[0] + 12 * Math.sin(angle), target[1] + (0.8 + lift) * 2.4, target[2] + 12 * Math.cos(angle)], target, height }
+  }
+  return {
+    scene: sc, recipe, rig, fps, frames, duration: sc.duration, diagnostics: perf.diagnostics, steps: perf.steps, performance: perf,
+    sample, sampleAt: (sec: number) => sample(sec * fps), view,
+  }
+}

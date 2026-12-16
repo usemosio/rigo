@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Rigo by Mosio: a TypeScript library for designing actors and directing one reusable performance across visual styles (3D, stroke, Canvas card).",
+  "description": "Rigo by Mosio: procedural character animation for AI agents. Describe what a character does; render it into any canvas on a host-controlled timeline (Mosio first), or export MP4.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/usemosio/rigo.git"
@@ -91,6 +91,21 @@
       "types": "./dist/src/locomotion/index.d.ts",
       "default": "./dist/src/locomotion/index.js"
     },
+    "./scene": {
+      "source": "./src/scene/index.ts",
+      "types": "./dist/src/scene/index.d.ts",
+      "default": "./dist/src/scene/index.js"
+    },
+    "./player": {
+      "source": "./src/player/index.ts",
+      "types": "./dist/src/player/index.d.ts",
+      "default": "./dist/src/player/index.js"
+    },
+    "./player/boot": {
+      "source": "./src/player/boot.ts",
+      "types": "./dist/src/player/boot.d.ts",
+      "default": "./dist/src/player/boot.js"
+    },
     "./assets": {
       "types": "./types/assets.d.ts"
     }
@@ -99,6 +114,7 @@
     "dist",
     "types/assets.d.ts",
     "README.md",
+    "docs/API.md",
     "docs/SDK.md",
     "docs/ARCHITECTURE.md",
     "docs/INSTALL.md",

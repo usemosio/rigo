@@ -1,9 +1,97 @@
 ---
 name: rigo
-description: Create original animated characters and short character videos in code with Rigo (@usemosio/rigo) — design a character, direct its acting with semantic verbs, frame cameras, preview, inspect stills, render MP4 and verify. Use when asked to make a character animation, mascot video, explainer with a character, or to extend Rigo with new parts, anatomies or verbs.
+description: Create original animated character videos in code with Rigo (@usemosio/rigo), the character animation engine of the Mosio ecosystem. Describe a scene (a character walks, looks, gestures, takes/shows/drinks from objects, speaks with lip-sync, changes expression) in seconds, preview it, embed it in a Mosio composition with HTML/CSS layers, render MP4 and verify. Also covers the multi-actor shot API (stickman, grandpa, bean card, custom anatomies).
 ---
 
-# Rigo — characters for agents
+# Rigo v0.1 — character scenes for agents
+
+You describe **what the character does and when** (seconds, metres). Rigo does the walking, balance, reaching,
+grasping, fingers, gaze, blinking and lip-sync. Never set bones, IK, finger angles or renderer internals.
+
+**Loop (always):** write `scene.ts` → `npx rigo verify core scene.ts` → `npx rigo still scene.ts --frames …` →
+**look at the PNGs** → fix → render → `npx rigo verify full`. Passing numbers are not proof: look at the frames.
+
+## 1. Install
+
+```bash
+npm install ./usemosio-rigo-<version>.tgz three@0.172.0 esbuild playwright
+npx playwright install chromium   # skip if Chromium is already available
+npx rigo doctor
+```
+
+## 2. A scene (verified example)
+
+```ts
+// scene.ts
+import { scene } from '@usemosio/rigo/scene'
+import { character } from '@usemosio/rigo'   // or a JSON character spec
+
+export default scene({
+  name: 'tea', duration: 12, fps: 30, size: [1080, 1920],
+  character: { id: 'arif', proportions: { height: 1.5, headRatio: 0.3 }, skin: '#e6995c',
+    hair: { style: 'short', color: '#c7bab0' }, headwear: { kind: 'beret', color: '#184e49' },
+    accessories: [{ kind: 'glasses', shape: 'round' }],
+    top: { kind: 'shirt', sleeves: 'long', color: '#b83926', pattern: 'plaid' }, bottom: { kind: 'pants', color: '#2b3d55' } },
+  start: { at: [-1.2, 0.4] },
+  walks: [{ to: 'table', at: 0.5 }],                                    // walks to where it can reach every object
+  table: { center: [0.153, 0.735, 1.904], size: [0.89, 0.046, 0.318] },  // top surface at y = 0.758
+  objects: [{ id: 'cup', shape: { kind: 'cylinder', radius: 0.036, height: 0.095 }, at: [0.3, 0.8055, 1.86], look: 'cup' }],
+  actions: [
+    { gesture: 'wave', hand: 'R', start: 3.4, end: 5.6 },
+    { object: 'cup', hand: 'L', use: 'drink', start: 6.2, end: 11.2 },  // takes, drinks, puts back exactly
+  ],
+  looks: [{ at: 'camera', start: 3.2, end: 5.8 }],
+  expressions: [{ name: 'happy', amount: 0.5, start: 0, end: 12 }, { name: 'joy', amount: 0.6, start: 3.6, end: 5.4 }],
+  speech: [{ start: 3.8, end: 5.2, text: 'Halo, selamat pagi!' }],         // mouth only; audio is the host's
+  camera: [{ at: 0, aim: 'body', size: 2.4, angle: 0.5 }, { at: 3, aim: 'chest', size: 1.5 }, { at: 6.5, aim: 'hand', size: 0.9, angle: 0.4 }],
+})
+```
+
+```bash
+npx rigo verify core scene.ts                       # validates and evaluates, prints diagnostics
+npx rigo still scene.ts --frames 0,100,170,250      # → out/stills/tea-1080x1920-f000.png …
+npx rigo preview scene.ts                           # http://127.0.0.1:5173/?ui=1 (scrub, play, orbit)
+npx rigo render scene.ts [--size 1920x1080]         # → out/video/tea-<W>x<H>.mp4 (+ provenance)
+npx rigo verify full scene.ts out/video/tea-1080x1920.mp4
+```
+
+Field reference, positioning recipes and quality rules: [scenes.md](scenes.md).
+
+## 3. Mosio embedding (character as one layer of a composition)
+
+```ts
+import { createPlayer, connectMosio } from '@usemosio/rigo/player'
+import tea from './scene.ts'
+const canvas = document.getElementById('rigo') as HTMLCanvasElement   // a <canvas> in your scene HTML
+createPlayer(canvas, tea, { width: 1080, height: 1920, background: 'transparent' })
+  .then(player => connectMosio(player))            // follows window.__mosio.onSeek(t)
+```
+
+Bundle it (esbuild), put the canvas between your HTML/CSS layers, keep text on GSAP. Details, host contract,
+local preview/render without Mosio: [mosio.md](mosio.md).
+
+## 4. Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `scene: …` error | The message names the field; fix that field (times must be inside `duration`, object ids must exist) |
+| `UNREACHABLE_TARGET` | Object too far from where the character stands: move it closer to the table's front edge, or let it walk to `'table'` |
+| `BLOCKED_APPROACH` | No path for the hand without touching a neighbour: space the objects ≥ 0.15 m apart |
+| `SUPPORT_TOO_HIGH` | Table top at shoulder height: lower the table or make the character taller |
+| `CORRECTIVE_STEP` (info) | The character sidesteps before reaching; fine. Give it ~0.6 s before the action |
+| Character cut off | Raise camera `size` (visible height, m) or aim `body`; portrait needs ~1.3 × height |
+| Hand at the face during a wave | Character still turning when the wave starts: start gestures ≥ 0.5 s after a walk ends |
+| Black or empty frames | WebGL missing: headless Chromium needs `--use-angle=swiftshader --enable-unsafe-swiftshader` (the CLI does this) |
+
+## 5. Limitations (v0.1)
+
+One character per scene; humanoids with articulated hands only (the scene path); one table; box/cylinder/sphere
+objects, one hand at a time; lip-sync from `text` is approximate (pass `phones` from your TTS for exact sync);
+no audio inside Rigo; orthographic camera only; first evaluation takes 0.5–10 s (more objects → longer).
+Other characters (stickman, grandpa, bean card, custom anatomies), several actors, perspective cameras and sets →
+the shot API below.
+
+# Shot API (multi-actor, other characters and styles)
 
 Work loop (always): **write shot file → `rigo verify core` → `rigo inspect` → `rigo still` key frames → look at them → fix → `rigo render` → `rigo verify full`**.
 Never claim a video is good without looking at stills (Read the PNGs) and a passing `verify full`.

@@ -16,6 +16,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { auditRecord, rootAt, sample, seconds } from '../core/index.ts'
 import { evaluateShot, type CameraCtx, type Shot } from '../shot.ts'
+import { evaluateScene } from '../scene/index.ts'
 import { PKG_ROOT } from './paths.ts'
 import { ENCODER } from './media.ts'
 import type { BuiltPage } from './build.ts'
@@ -113,7 +114,22 @@ export function computeProvenance(b: BuiltPage): Provenance {
   }
   let fwPkg = { name: '@usemosio/rigo', version: '?' }
   try { fwPkg = JSON.parse(fs.readFileSync(path.join(PKG_ROOT, 'package.json'), 'utf8')) } catch { /* keep */ }
-  const s = b.shot
+  if (b.scene) {
+    // Scene file: the character spec is the recipe; per-frame fingerprints of the final pose, props and camera.
+    const sc = b.scene, ev = evaluateScene(sc)
+    const frames: string[] = []
+    for (let f = 0; f < ev.frames; f++) { const x = ev.sample(f), v = ev.view(f, b.size[0] / b.size[1]); frames.push(sha256(stable([x.pose.root, x.pose.local, x.pose.face, x.props, v])).slice(0, 16)) }
+    const { character: ch, ...rest } = sc as unknown as Record<string, unknown>
+    return {
+      provenance: PROVENANCE_VERSION,
+      framework: { name: fwPkg.name, version: fwPkg.version, hash: sha256(stable(fw)).slice(0, 16), files: Object.keys(fw).length },
+      source: { file: posix(path.relative(root, b.shotModule)), hash: fileHash(b.shotModule) },
+      modules, render, assets, packages,
+      config: { frames: sc.frames, fps: sc.fps, fpsDen: 1, size: [...b.size], seed: sc.seed ?? 1, variant: { cast: {}, camera: null, stage: null, style: null, disable: null }, encoder: ENCODER },
+      semantic: { recipes: { lead: sha256(stable(ch)).slice(0, 16) }, adapters: { lead: 'rigo.player/articulated' }, shot: sha256(stable(rest)).slice(0, 16), frames, hash: sha256(frames.join('')).slice(0, 16) },
+    }
+  }
+  const s = b.shot!
   const frames = semanticFrames(s)
   const recipes = Object.fromEntries(Object.keys(s.cast).sort().map(r => [r, sha256(stable(s.cast[r])).slice(0, 16)]))
   const adapters = Object.fromEntries(Object.keys(s.cast).sort().map(r => [r, s.cast[r].id]))

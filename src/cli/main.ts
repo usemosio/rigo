@@ -10,6 +10,7 @@ const HELP = `rigo <command> [options]
   preview <shot.ts> [--port 5173] [--size 540x960]          serve an interactive preview (scrub, play, orbit)
   still   <shot.ts> --frame 207 | --frames 0,48,207 [--out file.png]
   render  <shot.ts> [--size 1920x1080] [--out file.mp4] [--chunks 3]
+          (any command also takes a scene file: export default scene({...}) from @usemosio/rigo/scene)
   verify  core   <shot.ts>                                   compile, diagnostics, determinism
   verify  render <shot.ts> <video.mp4>...                    media + provenance checks against the current shot
   verify  full   <shot.ts> <video.mp4>...                    core + render + provenance + frames re-rendered from the
@@ -43,12 +44,12 @@ async function verifyCmd(rest: string[], opt: Record<string, string>): Promise<n
   const [mode, shotFile, ...videos] = rest
   if (!['core', 'render', 'full'].includes(mode ?? '')) { console.error('verify needs a mode: core | render | full'); return 2 }
   const { loadShot, build } = await import('./build.ts')
-  const { verifyCore, verifyMedia, loadExpectation, compareFresh } = await import('./verify.ts')
-  const { expectation } = await import('./expect.ts')
+  const { verifyCore, verifyScene, verifyMedia, loadExpectation, compareFresh } = await import('./verify.ts')
+  const { expectation, sceneExpectation } = await import('./expect.ts')
   const { computeProvenance, compareProvenance, loadProvenance } = await import('./provenance.ts')
-  const { shot } = await loadShot(need(shotFile))
+  const { shot, scene } = await loadShot(need(shotFile))
   const results: { name: string; ok: boolean; problems: Problem[]; info?: unknown }[] = []
-  if (mode !== 'render') results.push({ name: 'core', ...verifyCore(shot) })
+  if (mode !== 'render') results.push({ name: 'core', ...(scene ? verifyScene(scene) : verifyCore(shot!)) })
   if (mode !== 'core') {
     if (!videos.length) results.push({ name: 'render', ok: false, problems: [{ code: 'NO_VIDEOS', detail: 'list the MP4 files to verify' }] })
     for (const v of videos) {
@@ -65,7 +66,7 @@ async function verifyCmd(rest: string[], opt: Record<string, string>): Promise<n
         b = await build({ shot: shotFile!, cast: castOpt, size: opt.size ?? (recSize ? `${recSize[0]}x${recSize[1]}` : undefined), camera: opt.camera ?? rv.camera ?? undefined, stage: opt.stage ?? rv.stage ?? undefined, style: opt.style ?? (rv.style ? JSON.stringify(rv.style) : undefined), disable: opt.disable ?? rv.disable ?? undefined })
       } catch (e) { results.push({ name: path.basename(file), ok: false, problems: [{ code: 'BUILD_FAILED', detail: (e as Error).message, file }] }); continue }
       // Expectations always come from the current source; the stored file only names the reference frames.
-      const exp = expectation(b.shot, stored?.inspect)
+      const exp = b.scene ? sceneExpectation(b.scene, b.size, stored?.inspect) : expectation(b.shot!, stored?.inspect)
       const media = verifyMedia(file, { ...exp, refs: stored?.refs }, { requireReferences: mode === 'full' })
       problems.push(...media.problems.map(p => ({ ...p, severity: 'error' as const })))
       const cur = computeProvenance(b)

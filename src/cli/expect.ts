@@ -3,6 +3,7 @@
 import { FACE_CHANNELS, rootAt, sample, seconds, worldJoints, type V3 } from '../core/index.ts'
 import { cross, dot, norm, sub } from '../core/math.ts'
 import { evaluateShot, type Shot, type CameraCtx } from '../shot.ts'
+import { evaluateScene, type Scene } from '../scene/index.ts'
 
 export type Expectation = { frames: number; fps: number; width: number; height: number; motion: number[]; motionUnit?: 'px'; inspect: number[] }
 
@@ -88,4 +89,40 @@ export function expectation(s: Shot, inspect?: number[]): Expectation {
   const n = s.frames
   const defaults = [...new Set([0, Math.floor(n * 0.15), Math.floor(n * 0.3), Math.floor(n * 0.45), Math.floor(n * 0.6), Math.floor(n * 0.75), Math.floor(n * 0.9), n - 1])]
   return { frames: n, fps: s.fps / s.fpsDen, width: W, height: H, motion, motionUnit: 'px', inspect: (inspect ?? defaults).filter(f => f >= 0 && f < n).sort((a, b) => a - b) }
+}
+
+/** Expectation for a scene file: the same measure through the scene's orthographic camera. */
+export function sceneExpectation(sc: Scene, size: readonly [number, number], inspect?: number[]): Expectation {
+  const ev = evaluateScene(sc)
+  const [W, H] = size
+  const points = (f: number) => {
+    const s = ev.sample(f), v = ev.view(f, W / H)
+    const fw = norm(sub(v.target, v.position)), r = norm(cross(fw, [0, 1, 0])), u = cross(r, fw)
+    const hy = v.height / 2, hx = hy * (W / H)
+    const proj = (p: V3): [number, number] | undefined => { const d = sub(p, v.position), x = dot(d, r) / hx, y = dot(d, u) / hy; return Math.abs(x) > 1.02 || Math.abs(y) > 1.02 ? undefined : [((x + 1) / 2) * W, ((1 - y) / 2) * H] }
+    const pts: { px: [number, number] | undefined; face?: number[]; headPx?: number }[] = []
+    for (const j of ev.rig.joints) pts.push({ px: proj(s.world[j.id].p as V3) })
+    for (const k of Object.keys(s.props).sort()) pts.push({ px: proj(s.props[k].p as V3) })
+    const head = s.world.head.p as V3, a = proj(head), b = proj([head[0], head[1] + ev.rig.dims.headRadius, head[2]])
+    pts.push({ px: a, face: FACE_CHANNELS.map(c => s.pose.face[c] ?? 0), headPx: a && b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 0 })
+    for (const g of GRID) pts.push({ px: proj(g) })
+    return pts
+  }
+  const motion: number[] = [Math.max(W, H)]
+  let prev = points(0)
+  for (let f = 1; f < ev.frames; f++) {
+    const cur = points(f)
+    let m = 0
+    for (let i = 0; i < cur.length; i++) {
+      const a = prev[i]?.px, b = cur[i].px
+      if (a && b) m = Math.max(m, Math.hypot(a[0] - b[0], a[1] - b[1])); else if (a || b) m = Math.max(m, 1)
+      const fa = prev[i]?.face, fb = cur[i].face, hpx = cur[i].headPx ?? 0
+      if (fa && fb && (a || b) && hpx >= 0.08 * H) { let d = 0; for (let c = 0; c < fb.length; c++) d = Math.max(d, Math.abs(fb[c] - fa[c])); m = Math.max(m, d * 0.2 * hpx) }
+    }
+    motion.push(Math.round(m * 1000) / 1000)
+    prev = cur
+  }
+  const n = ev.frames
+  const defaults = [...new Set([0, Math.floor(n * 0.15), Math.floor(n * 0.3), Math.floor(n * 0.45), Math.floor(n * 0.6), Math.floor(n * 0.75), Math.floor(n * 0.9), n - 1])]
+  return { frames: n, fps: ev.fps, width: W, height: H, motion, motionUnit: 'px', inspect: (inspect ?? defaults).filter(f => f >= 0 && f < n).sort((a, b) => a - b) }
 }

@@ -8,7 +8,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { build, type BuildOptions, type BuiltPage } from './build.ts'
 import { openPage, captureFrame } from './browser.ts'
-import { expectation } from './expect.ts'
+import { expectation, sceneExpectation } from './expect.ts'
 import { FFMPEG, encoder } from './media.ts'
 import { outDir } from './paths.ts'
 import { computeProvenance, provenancePath, withArtifact } from './provenance.ts'
@@ -44,6 +44,7 @@ async function renderChunk(b: BuiltPage, from: number, to: number, out: string, 
   for (let f = from; f < to; f++) {
     const t0 = performance.now()
     const { png, info } = await captureFrame(page, f)
+    if (b.scene && info.renderer !== 'rigo.player/articulated') throw new Error(`frame ${f} was not drawn by the scene player (renderer: ${info.renderer ?? 'unknown'}); refusing to export a fallback render`)
     times.push(performance.now() - t0)
     if (keep.has(f)) fs.writeFileSync(path.join(keepDir, `raw-f${String(f).padStart(3, '0')}.png`), png)
     infos.push({ frame: f, diagnostics: info.diagnostics.map((d: any) => d.code), timing: info.timing, drawCalls: info.drawCalls, landmarks: info.landmarks, sockets: info.sockets, view: info.view })
@@ -62,7 +63,8 @@ export async function video(o: BuildOptions & { out?: string; chunks?: string; g
   const base = out.replace(/\.mp4$/i, '')
   const keepDir = `${base}-raw`
   fs.rmSync(keepDir, { recursive: true, force: true }); fs.mkdirSync(keepDir, { recursive: true })
-  const exp = expectation(b.shot, o.keep ? o.keep.split(',').map(Number) : undefined)
+  const keepList = o.keep ? o.keep.split(',').map(Number) : undefined
+  const exp = b.scene ? sceneExpectation(b.scene, b.size, keepList) : expectation(b.shot!, keepList)
   fs.writeFileSync(`${base}.expect.json`, JSON.stringify({ ...exp, shot: path.relative(path.dirname(out), b.shotModule), refs: path.basename(keepDir) }))
   const keep = new Set(exp.inspect)
   const n = Math.max(1, Math.min(8, Number(o.chunks ?? 1)))

@@ -965,7 +965,8 @@ export function standPoint(rig: Rig, objects: readonly HandledObject[], hand: Si
   const d = rig.dims, s = sideSign(hand), armLen = d.upperArm + d.forearm
   const c = objects.reduce<V3>((acc, o) => add(acc, o.rest.p), [0, 0, 0]).map(x => x / Math.max(1, objects.length)) as unknown as V3
   let heading = Math.atan2(c[0] - from[0], c[2] - from[1])
-  if (support) { const sy = support.yaw ?? 0; let best = heading, e = Infinity; for (let k = 0; k < 4; k++) { const y = sy + (k * Math.PI) / 2, err = Math.abs(wrap(y - heading)); if (err < e) { e = err; best = wrap(y) } } heading = best }
+  // Stand at one of the table's sides, facing across it; at a long side when the table is clearly longer than deep.
+  if (support) { const sy = support.yaw ?? 0, longSides = support.size[0] >= 1.5 * support.size[2]; let best = heading, e = Infinity; for (let k = 0; k < 4; k += longSides ? 2 : 1) { const y = sy + (k * Math.PI) / 2, err = Math.abs(wrap(y - heading)); if (err < e) { e = err; best = wrap(y) } } heading = best }
   const fwd: V3 = [Math.sin(heading), 0, Math.cos(heading)], left: V3 = [Math.cos(heading), 0, -Math.sin(heading)] // +X at heading 0 is the actor's left
   // The hanging arm swings in front of the torso: never closer than that to the support's edge.
   const torsoFront = (d.torsoDepth ?? 0.15) * 0.88, gap = 0.7 * (d.torsoDepth ?? 0.15), minGap = Math.max(0.06, 0.45 * (d.torsoDepth ?? 0.15))

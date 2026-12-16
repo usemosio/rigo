@@ -28,11 +28,12 @@ if (mode === 'grip') {
 } else if (mode === 'beforeafter') {
   const out = rest[0], tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ba-'))
   const { browser, page } = await openPage(html, 600, 450)
-  for (const w of ['default', 'articulated']) { fs.mkdirSync(path.join(tmp, w)); for (let n = 0; n < 384; n++) fs.writeFileSync(path.join(tmp, w, `${String(n).padStart(3, '0')}.jpg`), await capture(page, n, 0, w)) }
+  const FRAMES: number = await page.evaluate(() => +(document.querySelector('input[type=range]') as HTMLInputElement).max + 1)
+  for (const w of ['default', 'articulated']) { fs.mkdirSync(path.join(tmp, w)); for (let n = 0; n < FRAMES; n++) fs.writeFileSync(path.join(tmp, w, `${String(n).padStart(3, '0')}.jpg`), await capture(page, n, 0, w)) }
   await page.evaluate(() => (window as any).setRenderer('articulated'))
   await browser.close()
   const f = `[0]pad=600:514:0:64:0x163c35,${label('Sebelum · renderer bawaan')}[a];[1]pad=600:514:0:64:0x163c35,${label('Sesudah · jalur opt-in')}[b];[a][b]hstack=2[v]`
-  ff(['-framerate', '24', '-i', path.join(tmp, 'default/%03d.jpg'), '-framerate', '24', '-i', path.join(tmp, 'articulated/%03d.jpg'), '-i', path.join(here, '../assets/dialog.wav'), '-filter_complex', f, '-map', '[v]', '-map', '2:a', '-c:a', 'aac', '-b:a', '128k', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-crf', '17', '-movflags', '+faststart', out])
+  ff(['-framerate', '24', '-i', path.join(tmp, 'default/%03d.jpg'), '-framerate', '24', '-i', path.join(tmp, 'articulated/%03d.jpg'), '-i', rest[1] ?? path.join(here, '../assets/dialog.wav'), '-filter_complex', f, '-map', '[v]', '-map', '2:a', '-c:a', 'aac', '-b:a', '128k', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-crf', '17', '-movflags', '+faststart', out])
   console.log('wrote', out)
 } else if (mode === 'stills') {
   const [v5html, outdir, spec] = rest

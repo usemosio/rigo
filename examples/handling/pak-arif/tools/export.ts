@@ -8,12 +8,13 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { capture, openPage } from './page.ts'
 
-const [html, out, which = 'articulated', viewArg = '0'] = process.argv.slice(2)
-const view = Number(viewArg), FRAMES = 384
+const [html, out, which = 'articulated', viewArg = '0', audioArg] = process.argv.slice(2)
+const view = Number(viewArg)
 const here = path.dirname(fileURLToPath(import.meta.url))
 const hash = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex')
 let { browser, page, errors } = await openPage(html, 1200, 900)
-const ff = spawn('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'image2pipe', '-framerate', '24', '-i', '-', '-i', path.join(here, '../assets/dialog.wav'), '-c:a', 'aac', '-b:a', '128k', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-crf', '15', '-metadata', 'comment=Rigo by Mosio (opt-in handling path) | three-procedural-locomotion v0.11.1 (c) Pablo Mesquida, MIT | Three.js authors, MIT | Piper id_ID news_tts, pitch adjusted, data by S. Sakti et al. https://github.com/s-sakti/data_indsp_news_tts CC BY-NC-SA 4.0 (non-commercial)', '-movflags', '+faststart', out], { stdio: ['pipe', 'inherit', 'inherit'] })
+const FRAMES: number = await page.evaluate(() => +(document.querySelector('input[type=range]') as HTMLInputElement).max + 1)
+const ff = spawn('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'image2pipe', '-framerate', '24', '-i', '-', '-i', audioArg ?? path.join(here, '../assets/dialog.wav'), '-c:a', 'aac', '-b:a', '128k', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-crf', '15', '-metadata', 'comment=Rigo by Mosio (opt-in handling path) | three-procedural-locomotion v0.11.1 (c) Pablo Mesquida, MIT | Three.js authors, MIT | Piper id_ID news_tts, pitch adjusted, data by S. Sakti et al. https://github.com/s-sakti/data_indsp_news_tts CC BY-NC-SA 4.0 (non-commercial)', '-movflags', '+faststart', out], { stdio: ['pipe', 'inherit', 'inherit'] })
 const done = new Promise<number>(r => ff.on('close', c => r(c ?? 1)))
 const checks: Record<number, string> = {}
 const t0 = Date.now()

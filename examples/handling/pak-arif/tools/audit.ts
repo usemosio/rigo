@@ -14,7 +14,7 @@ const q: string[] = []
 if (variantFile && variantFile !== '-') q.push('variant=' + encodeURIComponent(fs.readFileSync(variantFile, 'utf8')))
 if (fault) q.push('fault=' + fault)
 const { browser, page, errors } = await openPage(html, 265, 340, q.length ? '?' + q.join('&') : '')
-const FRAMES = 384
+const FRAMES: number = await page.evaluate(() => +(document.querySelector('input[type=range]') as HTMLInputElement).max + 1)
 const rows: any[] = await page.evaluate((FRAMES) => {
   const w = window as any
   w.inspectOnly = true
@@ -51,7 +51,7 @@ const rows: any[] = await page.evaluate((FRAMES) => {
     const r = w.renderFrame(n)
     const m = r.metrics
     if (torsoMesh) tInv = torsoMesh.matrixWorld.clone().invert().elements
-    const rec: any = { ...m, props: r.props, joints: r.joints, hand: {}, extra: {}, finger: {} }
+    const rec: any = { ...m, props: r.props, joints: r.joints, hd: {}, extra: {}, finger: {}, contact: {} }
     for (const side of ['L', 'R']) {
       if (!P[side as 'L'].length) continue
       for (const { kind, mesh } of P[side as 'L']) {
@@ -65,13 +65,15 @@ const rows: any[] = await page.evaluate((FRAMES) => {
           const put = (bucket: any, key: string, v: number) => { if (!(v >= bucket[key])) bucket[key] = v }
           for (const ob of objs) {
             const v = w.sdfWorld(ob.shape, r.props[ob.id] ?? ob.rest, p)
-            if (isHand) { put(rec.hand, side + '>' + ob.id, v); if (m.object === ob.id && side === (m.hand ?? 'L')) put(rec.finger, kind, v) }
+            if (isHand) { put(rec.hd, side + '>' + ob.id, v); if (m.object === ob.id && side === (m.hand ?? 'L')) put(rec.finger, kind, v) }
             else put(rec.extra, side + ':' + kind + '>' + ob.id, v)
           }
           const tv = tableD(p)
-          if (isHand) put(rec.hand, side + '>table', tv); else put(rec.extra, side + ':' + kind + '>table', tv)
+          if (isHand) put(rec.hd, side + '>table', tv); else put(rec.extra, side + ':' + kind + '>table', tv)
           // Torso: hands, cuff, and the sleeve from mid upper arm on (its top is seated inside the torso by design).
-          if (isHand || kind === 'cuff' || u > 0.45) put(rec.extra, side + ':' + (isHand ? 'hand' : kind) + '>torso', torsoD(p))
+          // Torso: hands, cuff and forearm sleeve must stay out; the upper-arm sleeve may rest against the chest (contact, reported apart).
+          if (isHand || kind === 'cuff' || u > 0.6) put(rec.extra, side + ':' + (isHand ? 'hand' : kind === 'sleeve' ? 'forearm' : kind) + '>torso', torsoD(p))
+          else if (kind === 'sleeve' && u > 0.3) put(rec.contact, side + ':upperarm>torso', torsoD(p))
         }
       }
     }
@@ -90,16 +92,17 @@ const mm = (v: number) => +(v * 1000).toFixed(4)
 const worst = (list: any[], f: (r: any) => number, n = 3, max = false) => [...list].sort((a, b) => (max ? f(b) - f(a) : f(a) - f(b))).slice(0, n).map(r => ({ frame: r.frame, mm: mm(f(r)) }))
 const report: any = { frames: rows.length, fault: fault ?? null, pageErrors: errors, ...meta, gate: {}, extra: {}, motion: {} }
 const ids = [...new Set(rows.filter(r => r.object).map(r => r.object as string))]
-const objIds = Object.keys(rows[0].hand).filter(k => k.startsWith('L>')).map(k => k.slice(2))
+const objIds = Object.keys(rows[0].hd).filter(k => k.startsWith('L>')).map(k => k.slice(2))
 for (const id of ids) {
   const mine = rows.filter(r => r.object === id), held = mine.filter(r => r.lift > 0)
-  const first = held[0], ref = first ? local(first.joints['wrist.L'], first.props[id].p) : null
+  const side = mine.find(r => r.hand)?.hand ?? 'L'
+  const first = held[0], ref = first ? local(first.joints[`wrist.${side}`], first.props[id].p) : null
   let slide = 0
-  for (const r of held) { const l = local(r.joints['wrist.L'], r.props[id].p); slide = Math.max(slide, Math.hypot(l[0] - ref![0], l[1] - ref![1], l[2] - ref![2])) }
+  for (const r of held) { const l = local(r.joints[`wrist.${side}`], r.props[id].p); slide = Math.max(slide, Math.hypot(l[0] - ref![0], l[1] - ref![1], l[2] - ref![2])) }
   const before = first ? mine.filter(r => r.frame < first.frame && r.lift === 0) : mine
   const releaseStart = first ? mine.find(r => r.frame > held[held.length - 1].frame && r.gripMin < 0.999) : undefined
-  const handMin = Math.min(...rows.map(r => Math.min(...Object.entries(r.hand).filter(([k]) => k.endsWith('>' + id)).map(([, v]) => v as number))))
-  const handMinRow = worst(rows, r => Math.min(...Object.entries(r.hand).filter(([k]) => k.endsWith('>' + id)).map(([, v]) => v as number)), 1)[0]
+  const handMin = Math.min(...rows.map(r => Math.min(...Object.entries(r.hd).filter(([k]) => k.endsWith('>' + id)).map(([, v]) => v as number))))
+  const handMinRow = worst(rows, r => Math.min(...Object.entries(r.hd).filter(([k]) => k.endsWith('>' + id)).map(([, v]) => v as number)), 1)[0]
   const fingers: Record<string, number> = {}
   for (const k of ['palm', 'f0', 'f1', 'f2', 'f3', 'thumb']) fingers[k] = held.length ? +(held.filter(r => (r.finger[k] ?? 1) <= 0.001).length / held.length).toFixed(3) : 0
   const g = {
@@ -111,7 +114,8 @@ for (const id of ids) {
     offset_when_release_starts_mm: releaseStart ? mm(releaseStart.offset) : null,
     final_offset_mm: mm(mine[mine.length - 1].offset),
     max_grip_target_error_mm: held.length ? mm(Math.max(...held.map(r => r.ikMiss))) : null,
-    max_nearest_hand_point_held_mm: held.length ? mm(Math.max(...held.map(r => r.hand['L>' + id]))) : null,
+    hand: side,
+    max_nearest_hand_point_held_mm: held.length ? mm(Math.max(...held.map(r => r.hd[side + '>' + id]))) : null,
     min_hand_signed_distance_mm: mm(handMin), worst_hand_frame: handMinRow,
     peak_wrist_deg: +Math.max(...mine.map(r => r.wristDeg)).toFixed(2),
     worst_wrist_frames: worst(mine, r => r.wristDeg / 1000, 3, true).map(x => ({ frame: x.frame, deg: x.mm })),
@@ -122,14 +126,17 @@ for (const id of ids) {
     : g.heldFrames === 0 && g.final_offset_mm === 0 && g.min_hand_signed_distance_mm >= -0.01
   report.gate[id] = g
 }
-const tableMin = Math.min(...rows.map(r => Math.min(r.hand['L>table'] ?? Infinity, r.hand['R>table'] ?? Infinity)))
-report.gate.table = { min_hand_signed_distance_mm: mm(tableMin), worst: worst(rows, r => Math.min(r.hand['L>table'] ?? Infinity, r.hand['R>table'] ?? Infinity), 1)[0], pass: tableMin >= -0.00001 }
+const tableMin = Math.min(...rows.map(r => Math.min(r.hd['L>table'] ?? Infinity, r.hd['R>table'] ?? Infinity)))
+report.gate.table = { min_hand_signed_distance_mm: mm(tableMin), worst: worst(rows, r => Math.min(r.hd['L>table'] ?? Infinity, r.hd['R>table'] ?? Infinity), 1)[0], pass: tableMin >= -0.00001 }
 // Right hand against every object (it never handles in this scene but must not pass through anything).
-const rMin = Math.min(...rows.map(r => Math.min(...objIds.map(id => r.hand['R>' + id] ?? Infinity))))
-report.gate.rightHand = { min_signed_distance_mm: mm(rMin), pass: rMin >= -0.00001 }
+const allHand = (side: string) => Math.min(...rows.map(r => Math.min(...objIds.map(id => r.hd[side + '>' + id] ?? Infinity))))
+report.gate.leftHandAll = { min_signed_distance_mm: mm(allHand('L')), pass: allHand('L') >= -0.00001 }
+report.gate.rightHandAll = { min_signed_distance_mm: mm(allHand('R')), pass: allHand('R') >= -0.00001 }
 // Extra measurements.
 const keys = [...new Set(rows.flatMap(r => Object.keys(r.extra)))]
 for (const k of keys) { const v = Math.min(...rows.map(r => r.extra[k] ?? Infinity)); report.extra[k] = { min_mm: mm(v), worst: worst(rows, r => r.extra[k] ?? Infinity, 2) } }
+const ck = [...new Set(rows.flatMap(r => Object.keys(r.contact ?? {})))]
+report.contact = Object.fromEntries(ck.map(k => [k, { min_mm: mm(Math.min(...rows.map(r => r.contact?.[k] ?? Infinity))) }]))
 report.extraPenetrations = Object.entries(report.extra).filter(([, v]: any) => v.min_mm < 0).map(([k, v]: any) => `${k} ${v.min_mm} mm @${v.worst[0].frame}`)
 // Motion: wrist speed and acceleration (m/s, m/s²) and the largest frame-to-frame jump of the acceleration.
 for (const j of ['wrist.L', 'elbow.L', 'shoulder.L', 'head', 'pelvis']) {

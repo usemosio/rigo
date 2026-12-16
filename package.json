@@ -35,7 +35,8 @@
     "verify:core": "node tools/verify.ts core",
     "verify:render": "node tools/verify.ts render",
     "doctor": "node src/cli/main.ts doctor",
-    "test:integration": "node tools/integration.ts"
+    "test:integration": "node tools/integration.ts",
+    "test:player": "node tools/player-lifecycle.ts"
   },
   "dependencies": {
     "three": "^0.172.0"

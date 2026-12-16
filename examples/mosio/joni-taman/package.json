@@ -2,13 +2,15 @@
   "name": "rigo-mosio-joni-taman",
   "private": true,
   "type": "module",
-  "description": "A Mosio project: a 3D low-poly park (three.js through mosio-three) with a 2D-styled Rigo character (flat shading, ink outline) composited on top, and HTML text. Rigo comes from the packed @usemosio/rigo.",
+  "description": "A Mosio project: a 3D low-poly park (three.js through mosio-three) with a 2D-styled Rigo character composited on top, and HTML text. In the repository, @usemosio/rigo links to the repository root (run `npm run build:lib` there first); elsewhere, install the packed tarball.",
   "scripts": {
     "build": "node build.mjs"
   },
   "dependencies": {
-    "@usemosio/rigo": "file:../../../../../../../../tmp/claude-0/s/774656022454/scratchpad/usemosio-rigo-0.1.0.tgz",
-    "esbuild": "^0.24.2",
-    "three": "^0.172.0"
+    "@usemosio/rigo": "file:../../.."
+  },
+  "devDependencies": {
+    "esbuild": "0.24.2",
+    "three": "0.172.0"
   }
 }

@@ -4,6 +4,22 @@ Rigo is a TypeScript character-animation framework for AI coding agents. Write a
 direct it with semantic actions (walk, sit, carry, hand over, point, speak, react), preview it, inspect exact frames,
 and render an MP4 — all from code, deterministically (any frame, any order, same pixels).
 
+**Alpha (contract v1): scenes for Mosio.** Describe what one character does, in seconds. Rigo walks it, balances
+it, reaches, grasps, gazes, blinks and lip-syncs, then draws it into a canvas on a host-controlled timeline. A
+transparent background lets it composite with HTML, CSS and SVG layers. See [docs/API.md](docs/API.md) and the agent
+skill [skills/rigo/SKILL.md](skills/rigo/SKILL.md).
+
+```ts
+import { scene } from '@usemosio/rigo/scene'
+import { createPlayer, connectMosio } from '@usemosio/rigo/player'
+const tea = scene({ duration: 12, character: arif, walks: [{ to: 'table', at: 0.5 }], table, objects,
+  actions: [{ gesture: 'wave', hand: 'R', start: 3.4, end: 5.6 }, { object: 'cup', hand: 'L', use: 'drink', start: 6.2, end: 11.2 }] })
+const player = await createPlayer(canvas, tea, { background: 'transparent' })
+connectMosio(player)            // or player.seek(seconds) from any host timeline
+```
+
+The rest of this page covers the shot API: several actors, other characters and styles.
+
 ```ts
 // scene.ts
 import { character, shot, performance, framing } from '@usemosio/rigo'

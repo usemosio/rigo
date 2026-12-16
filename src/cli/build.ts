@@ -9,13 +9,16 @@ import type * as Esbuild from 'esbuild'
 import { CATALOG, RENDERERS, byName } from '../actors/catalog.ts'
 import { EXT, SRC_DIR, outDir, rigoModule, selfSource } from './paths.ts'
 import type { Shot } from '../shot.ts'
+import { isScene, type Scene } from '../scene/index.ts'
 import { makeVariant } from './variant.ts'
 
 export type BuildOptions = {
   shot: string; cast?: string; size?: string; camera?: string; disable?: string; out?: string
   stage?: string; style?: string; minify?: string
 }
-export type BuiltPage = { dir: string; html: string; name: string; size: [number, number]; frames: number; fps: number; castIds: string[]; shot: Shot; shotModule: string
+export type BuiltPage = { dir: string; html: string; name: string; size: [number, number]; frames: number; fps: number; castIds: string[]
+  /** Exactly one of shot / scene: the file's default export. */
+  shot?: Shot; scene?: Scene; shotModule: string
   /** Absolute paths of every file bundled into the page (shot, its imports, adapters, framework, packages, assets). */
   pageInputs: string[]
   /** Absolute paths of the files evaluated in Node to produce the shot (shot module and its local imports). */
@@ -38,7 +41,7 @@ const actorAdapter = (name: string) => path.join(SRC_DIR, 'actors', name, `three
 const selfPlugin: Esbuild.Plugin = { name: 'rigo-self-source', setup(b) { b.onResolve({ filter: /^@usemosio\/rigo(\/.*)?$/ }, a => { const p = selfSource(a.path); return p ? { path: p } : undefined }) } }
 
 /** Load a shot file in Node: bundle it (bare imports stay external), import it, return the default export. */
-export async function loadShot(shotFile: string): Promise<{ shot: Shot; module: string; inputs: string[] }> {
+export async function loadShot(shotFile: string): Promise<{ shot?: Shot; scene?: Scene; module: string; inputs: string[] }> {
   const esbuild = loadEsbuild()
   const abs = path.resolve(shotFile)
   if (!fs.existsSync(abs)) throw new Error(`Shot file not found: ${abs}`)
@@ -47,15 +50,18 @@ export async function loadShot(shotFile: string): Promise<{ shot: Shot; module: 
   const r = await esbuild.build({ entryPoints: [abs], bundle: true, platform: 'node', format: 'esm', target: 'node18', outfile, packages: 'external', logLevel: 'silent', loader: { ...ASSET_LOADERS, '.json': 'json' }, metafile: true, absWorkingDir: process.cwd(), plugins: [selfPlugin] })
   const inputs = Object.keys(r.metafile!.inputs).map(p => path.resolve(process.cwd(), p.replace(/^[a-z-]+:/, '')))
   const mod = await import(pathToFileURL(outfile).href + `?t=${Date.now()}`)
+  if (isScene(mod.default)) return { scene: mod.default, module: abs, inputs }
   const shot = mod.default as Shot
-  if (!shot || typeof shot !== 'object' || !shot.cast) throw new Error(`${shotFile} must "export default shot({...})"`)
+  if (!shot || typeof shot !== 'object' || !shot.cast) throw new Error(`${shotFile} must "export default shot({...})" or "export default scene({...})"`)
   return { shot, module: abs, inputs }
 }
 
 export async function build(o: BuildOptions): Promise<BuiltPage> {
   const esbuild = loadEsbuild()
   const shotPath = path.resolve(o.shot)
-  const { shot: base, inputs: shotInputs } = await loadShot(shotPath)
+  const loaded = await loadShot(shotPath)
+  if (loaded.scene) return buildScene(o, shotPath, loaded.scene, loaded.inputs)
+  const base = loaded.shot!, shotInputs = loaded.inputs
   const overrides: Record<string, string> = {}
   for (const kv of (o.cast ?? '').split(',').filter(Boolean)) {
     const [role, name] = kv.split('=')
@@ -112,4 +118,30 @@ export async function build(o: BuildOptions): Promise<BuiltPage> {
   const pageInputs = Object.keys(result.metafile!.inputs).filter(p => !p.startsWith('<stdin>')).map(p => path.resolve(process.cwd(), p.replace(/^[a-z-]+:/, '')))
   return { dir, html: path.join(dir, 'index.html'), name, size, frames: shot.frames, fps: shot.fps / (shot.fpsDen ?? 1), castIds, shot, shotModule: shotPath,
     pageInputs, shotInputs, variant: { ...variant, disable: o.disable }, adapterModules }
+}
+
+/** A scene file (export default scene({...})): the page boots the scene player; no adapters or actor swaps. */
+async function buildScene(o: BuildOptions, shotPath: string, sc: Scene, shotInputs: string[]): Promise<BuiltPage> {
+  for (const k of ['cast', 'camera', 'stage', 'style', 'disable'] as const) if (o[k]) throw new Error(`--${k} applies to shot files; ${path.basename(shotPath)} is a scene (edit the scene instead)`)
+  const esbuild = loadEsbuild()
+  const size: [number, number] = o.size ? (o.size.split('x').map(Number) as [number, number]) : [sc.size[0], sc.size[1]]
+  const name = o.out ? path.basename(o.out) : `${sc.name ?? path.basename(shotPath).replace(/\.[^.]+$/, '')}-${size[0]}x${size[1]}`
+  const dir = path.resolve(o.out ?? outDir('pages', name))
+  fs.mkdirSync(dir, { recursive: true })
+  const q = (p: string) => JSON.stringify(p)
+  const entry = [`import base from ${q(shotPath)}`, `import { bootScene } from ${q(rigoModule('player/boot'))}`, `bootScene(base, { size: ${JSON.stringify(size)} })`].join('\n')
+  const result = await esbuild.build({
+    stdin: { contents: entry, resolveDir: path.dirname(shotPath), sourcefile: 'rigo-entry.ts', loader: 'ts' },
+    bundle: true, format: 'iife', target: 'es2022', outfile: path.join(dir, 'app.js'), write: true,
+    minify: o.minify === 'true', treeShaking: true, sourcemap: false, logLevel: 'silent', plugins: [selfPlugin], metafile: true, absWorkingDir: process.cwd(),
+    loader: { ...ASSET_LOADERS, '.json': 'json' },
+  })
+  fs.writeFileSync(path.join(dir, 'inputs.json'), JSON.stringify(Object.keys(result.metafile!.inputs), null, 1))
+  const html = `<!doctype html><html><head><meta charset=utf-8><title>${name}</title>
+<style>html,body{margin:0;background:#2a2320;height:100%}canvas{display:block;margin:0 auto;max-width:100vw;max-height:100vh;object-fit:contain;width:auto;height:100vh}</style></head>
+<body><canvas id=c width=${size[0]} height=${size[1]}></canvas><script src="./app.js"></script></body></html>`
+  fs.writeFileSync(path.join(dir, 'index.html'), html)
+  const pageInputs = Object.keys(result.metafile!.inputs).filter(p => !p.startsWith('<stdin>')).map(p => path.resolve(process.cwd(), p.replace(/^[a-z-]+:/, '')))
+  return { dir, html: path.join(dir, 'index.html'), name, size, frames: sc.frames, fps: sc.fps, castIds: ['rigo.player/articulated'], scene: sc, shotModule: shotPath,
+    pageInputs, shotInputs, variant: { cast: {}, size }, adapterModules: [] }
 }

@@ -8,7 +8,9 @@ import { outDir } from './paths.ts'
 import { FFMPEG, hasBinary } from './media.ts'
 
 export async function inspectCmd(shotFile: string, opt: Record<string, string>): Promise<number> {
-  const { shot } = await loadShot(shotFile)
+  const { shot: maybe, scene } = await loadShot(shotFile)
+  if (scene || !maybe) throw new Error('inspect supports shot files; for a scene use: rigo verify core <scene.ts> and review the stills')
+  const shot = maybe
   const size = opt.size ? (opt.size.split('x').map(Number) as [number, number]) : undefined
   const s = size ? { ...shot, size } : shot
   const name = `${s.name ?? path.basename(shotFile).replace(/\.[^.]+$/, '')}-${s.size[0]}x${s.size[1]}`

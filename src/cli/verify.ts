@@ -4,6 +4,7 @@
 //            where the evaluator says something moves (intentional holds are allowed).
 //   full   — core + render for every listed video + reference captures and expectation files must exist and match.
 // Every failure is a coded problem; the CLI exits non-zero when any problem is found.
+import { evaluateScene, type Scene } from '../scene/index.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -35,6 +36,22 @@ export function verifyCore(s: Shot): Report {
   }
   void seconds
   return report(problems, info)
+}
+
+/** Core checks for a scene file: it evaluates, has no error diagnostics, samples identically in any order, stays finite. */
+export function verifyScene(sc: Scene): Report {
+  const problems: Problem[] = []
+  let ev
+  try { ev = evaluateScene(sc) } catch (e) { return report([{ code: 'COMPILE_FAILED', detail: (e as Error).message }]) }
+  for (const d of ev.diagnostics) if (d.severity === 'error') problems.push({ code: `PLAN_${d.code}`, detail: `@${d.frame}: ${d.suggestion}` })
+  const rec = (f: number) => { const s = ev.sample(f); return JSON.stringify([s.pose.root, s.pose.local, s.pose.face, s.props]) }
+  const frames = [...new Set([0, ev.frames - 1, Math.floor(ev.frames / 2), ...Array.from({ length: 12 }, (_, i) => Math.floor(((i + 0.5) * ev.frames) / 12))])]
+  const forward = frames.map(rec), reverse = [...frames].reverse().map(rec).reverse()
+  if (forward.some((x, i) => x !== reverse[i])) problems.push({ code: 'NONDETERMINISTIC', detail: 'sampling order changed a pose' })
+  const fresh = evaluateScene(sc)
+  if (frames.some(f => JSON.stringify((({ pose, props }) => [pose.root, pose.local, pose.face, props])(fresh.sample(f))) !== rec(f))) problems.push({ code: 'NONDETERMINISTIC', detail: 'a second evaluation gave different poses' })
+  for (let f = 0; f < ev.frames; f++) if (rec(f).includes('null')) { problems.push({ code: 'NON_FINITE', detail: `frame ${f}` }); break }
+  return report(problems, { diagnostics: ev.diagnostics.map(d => `${d.severity}:${d.code}@${d.frame}`), frames: ev.frames, fps: ev.fps })
 }
 
 export type MediaOptions = { blankFraction?: number; frozenRun?: number; frozenFraction?: number; motionEpsilon?: number; requireReferences?: boolean }

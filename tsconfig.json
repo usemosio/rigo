@@ -28,6 +28,7 @@
     "tools"
   ],
   "exclude": [
-    "examples/handling/consumer-authoring"
+    "examples/handling/consumer-authoring",
+    "examples/consumers"
   ]
 }

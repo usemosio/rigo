@@ -19,6 +19,10 @@ export type HandlingPerformanceOptions = {
   readonly stand?: readonly [number, number] | 'auto'
   /** Frame the walk starts. Default 0. */
   readonly walkAt?: number
+  /** World yaw the actor faces at frame 0 (0 = +Z). Default: towards the stand point (or +Z when it stands still). */
+  readonly startHeading?: number
+  /** World yaw the actor faces at the stand point. Default: from the objects and the support, or the walk direction. */
+  readonly face?: number
   /** Extra walks and turns of the scene (after the walk to the stand point). */
   readonly walks?: readonly WalkSegment[]
   readonly objects: readonly HandledObject[]
@@ -63,9 +67,10 @@ export function handlingPerformance(rig: Rig, o: HandlingPerformanceOptions): Ha
   const stand = o.stand === undefined || o.stand === 'auto'
     ? standPoint(rig, o.objects, hand, o.start, o.supports?.[0])
     : { position: [o.stand[0], o.stand[1]] as [number, number], heading: Math.atan2(o.stand[0] - o.start[0], o.stand[1] - o.start[1]), deficit: 0 }
-  const heading = stand.heading
+  const moves = Math.hypot(stand.position[0] - o.start[0], stand.position[1] - o.start[1]) > 1e-6
+  const heading = o.face ?? (moves || o.stand === undefined || o.stand === 'auto' ? stand.heading : o.startHeading ?? 0)
   const objectOf = (a: HandleAction) => o.objects.filter(x => x.id === a.object)
-  const startHeading = Math.atan2(stand.position[0] - o.start[0], stand.position[1] - o.start[1])
+  const startHeading = o.startHeading ?? (moves ? Math.atan2(stand.position[0] - o.start[0], stand.position[1] - o.start[1]) : heading)
   // Corrective steps. An object out of reach from where the actor stands, or one the arm cannot reach without
   // passing through a neighbour, gets its own standing spot (the object in front of the handling shoulder),
   // reached with a short walk that starts as the previous action releases; the reach waits for the arrival.

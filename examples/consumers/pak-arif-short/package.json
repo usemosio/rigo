@@ -1,0 +1,12 @@
+{
+  "name": "rigo-consumer-pak-arif-short",
+  "private": true,
+  "type": "module",
+  "description": "Compatibility fixture: a 13 s Pak Arif short built only from the packed @usemosio/rigo (scene + player) and composed with HTML/CSS layers in a Mosio-style scene file. Keep this source unchanged across engine upgrades.",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node check.mjs",
+    "render": "node render.mjs",
+    "verify": "rigo verify core src/scene.ts"
+  }
+}

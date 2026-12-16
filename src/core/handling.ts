@@ -70,6 +70,8 @@ type ActionPlan = HandleAction & {
   readonly arcBack: number
   /** Arc height on the way back (may differ from the reach's). */
   readonly arcUpOut: number
+  /** On the way back, how much the hand also draws back towards the body as it leaves along the palm normal (0: straight out). */
+  readonly exitBack: number
   /** Distance the hand comes in along the palm normal at the end of the reach (pre-grasp), metres. */
   readonly pre: number
   /** 0: elbow down and out (default); 1: elbow raised and out, the forearm comes down onto the object. */
@@ -131,7 +133,9 @@ export type HandlingMetrics = {
   /** Active gestures per hand with their envelope. */
   readonly gesture: Readonly<Partial<Record<Side, { name: GestureName; weight: number }>>>
   /** Per hand: largest wrist bend (deg) and the IK miss, for every arm the layer drives. */
-  readonly arms: Readonly<Partial<Record<Side, { wristDeg: number; ikMiss: number; weight: number }>>>
+  /** Per arm: wrist bend (deg), IK miss (m), weight of the upper-body layer, and how far (m) the planned hand
+   *  went inside the clearance margin before the surface reflex corrected it (planning keeps this ≤ 0). */
+  readonly arms: Readonly<Partial<Record<Side, { wristDeg: number; ikMiss: number; weight: number; reflex: number }>>>
 }
 
 // --------------------------------------------------------------------------- timing
@@ -341,7 +345,7 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
     const grasp = graspFrame(obj.shape, objYaw, approach, hands[hand])
     const rel = wrap(approach - h)
     const yawBody = clamp(0.5 * rel - s * 0.1, -0.5, 0.5)
-    const draft: ActionPlan = { ...a, hand, t0, t1, k, warp, obj, grasp, lean: LEAN_BASE, yawBody, arcUp: 0.08 * sizeScale, arcBack: -0.041 * sizeScale, arcUpOut: 0.08 * sizeScale, pre: 0.035 * sizeScale, poleUp: 0, shortfall: 0, reachable: true, predictedMiss: 0, group: groupOf[ix] }
+    const draft: ActionPlan = { ...a, hand, t0, t1, k, warp, obj, grasp, lean: LEAN_BASE, yawBody, arcUp: 0.08 * sizeScale, arcBack: -0.041 * sizeScale, arcUpOut: 0.08 * sizeScale, exitBack: 0, pre: 0.035 * sizeScale, poleUp: 0, shortfall: 0, reachable: true, predictedMiss: 0, group: groupOf[ix] }
     // Lean only as much as the reach needs (never less than the attentive base lean).
     const missAt = (lean: number) => {
       const p = { ...draft, lean }
@@ -458,18 +462,26 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
     // The way back gets its own arc: raise it until the hand and sleeve clear everything on the retract.
     if (reachable && !blocked) {
       const retract = Array.from({ length: 16 }, (_, i) => 3.99 + i * 0.033)
+      // Hand first (its own path clear of everything, no reflex rescue), the sleeve second.
       const clearOut = (p: ActionPlan) => {
-        let m = Infinity
+        let hm = Infinity, sm = Infinity
         for (const u of retract) {
           const fr = (t0 + realTime(warp, u)) * fps, r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr, PLAN)
-          const pts = [...handPoints(hands[hand], r.world[`wrist.${hand}`], r.hands[hand], true), ...armPoints(r.world, hand, d)]
-          for (const o of input.objects) { const f = sdfFn(o.shape, r.props[o.id]), off = o.id === a.object ? -0.002 : 0.003; for (const q of pts) m = Math.min(m, f(q) - off) }
-          for (const sp of input.supports ?? []) for (const q of pts) m = Math.min(m, supportDistance(sp, q) - 0.003)
+          const hp = handPoints(hands[hand], r.world[`wrist.${hand}`], r.hands[hand], true), ap = armPoints(r.world, hand, d)
+          // The path itself must be clear: a hand the surface reflex has to pull out of something jerks.
+          hm = Math.min(hm, 0.003 - 2 * (r.metrics.arms[hand]?.reflex ?? 0))
+          for (const o of input.objects) { const f = sdfFn(o.shape, r.props[o.id]), off = o.id === a.object ? -0.002 : 0.003; for (const q of hp) hm = Math.min(hm, f(q) - off); for (const q of ap) sm = Math.min(sm, f(q) - off) }
+          for (const sp of input.supports ?? []) { for (const q of hp) hm = Math.min(hm, supportDistance(sp, q) - 0.003); for (const q of ap) sm = Math.min(sm, supportDistance(sp, q) - 0.003) }
         }
-        return m
+        return Math.min(hm, sm + 0.004)
       }
+      // Smallest change first: straight out with the reach's arc, then drawing back, then higher arcs.
       let best = { p: plan, m: clearOut(plan) }
-      if (best.m < 0) for (const f of [1.4, 1.8, 2.4, 3.0]) { const p = { ...plan, arcUpOut: plan.arcUp * f + 0.02 * sizeScale * (f - 1) }; const m = clearOut(p); if (m > best.m) best = { p, m }; if (m >= 0) break }
+      if (best.m < 0) search: for (const f of [1, 1.4, 1.8, 2.4]) for (const eb of [0, 0.7, 1.4]) {
+        if (f === 1 && eb === 0) continue
+        const p = { ...plan, arcUpOut: plan.arcUp * f + 0.02 * sizeScale * (f - 1), exitBack: eb }
+        const m = clearOut(p); if (m > best.m + 1e-4) best = { p, m }; if (m >= 0) break search
+      }
       plan = best.p
     }
     if (!chosen && bestRaw >= 0) diags.push({ code: 'APPROACH_MARGIN', actor: rig.id, frame: a.start, target: a.object, observed: +(bestRaw * 1000).toFixed(1), unit: 'mm', severity: 'info', suggestion: 'Clear of everything, but closer than the preferred margins (hand 8 mm from other objects, 5 mm from the support and for the sleeve).' })
@@ -602,7 +614,7 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
 
   // 2. Arms.
   let ikMiss = 0, offset = 0, wristDeg = 0, gripMin = 0, sip = 0
-  const arms: Partial<Record<Side, { wristDeg: number; ikMiss: number; weight: number }>> = {}
+  const arms: Partial<Record<Side, { wristDeg: number; ikMiss: number; weight: number; reflex: number }>> = {}
   const gestureOut: Partial<Record<Side, { name: GestureName; weight: number }>> = {}
   const swing = (q: Q, from: V3, to: V3) => qNorm(qMul(qFromTo(norm(from), norm(to)), q))
   for (const side of plan.handlingHands) {
@@ -666,9 +678,12 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
       // (and the same way back), so the palm never sweeps across the object.
       const leaving = mine && S.u > 2
       const pre = act.pre * (leaving ? 1.6 : 1), CP = 0.8
-      const PRE = add(reachGoal, scale(palmOut, pre))
+      // Leaving, the palm still separates along its normal, drawn back towards the body as much as planned.
+      const toHome = sub(home, reachGoal), backDir = norm([toHome[0], 0, toHome[2]], fwd)
+      const outDir = leaving && act.exitBack > 0 ? norm(add(palmOut, scale(backDir, act.exitBack))) : palmOut
+      const PRE = add(reachGoal, scale(outDir, pre))
       const Q1 = add(home, add(inHeading(h, [sd * 0.061 * hs * 1.3, (leaving ? act.arcUpOut : act.arcUp) * 1.3, act.arcBack * 1.3]), scale(sub(PRE, home), 0.2)))
-      const Q2 = add(PRE, scale(palmOut, (pre * CP) / (3 * (1 - CP))))
+      const Q2 = add(PRE, scale(outDir, (pre * CP) / (3 * (1 - CP))))
       // Anticipation: a slight draw-back before the reach.
       const ce = c < 0.2 ? c - 0.035 * Math.sin(Math.PI * c / 0.2) : c
       // Evenly in distance: the smoothed contact progress maps to arc length along the whole path (slow at
@@ -780,17 +795,22 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
       return { sol: sl, E: Ep, B: Bp, wq: q, turn: turnAll, fore }
     }
     let arm = solveArm(target)
+    let reflexRaw = 0
     // Surface reflex: away from contact, keep the drawn hand 3 mm above the support and clear of the other
     // objects by lifting the wrist (fingers hanging loose would otherwise brush the table edge).
     if (!(mine && act!.reachable && c > 0.9)) for (let it = 0; it < 4; it++) {
       const openNow = clamp(0.38 + 0.23 * ready + 0.38 * (mine ? Math.max(ph.open, ph.grip > 0 ? 0 : smoother((c - 0.3) / 0.45)) : 0) - 0.94 * (mine ? ph.grip : 0))
       const hpNow = solveHand(plan.hands[side], { p: arm.B, q: arm.wq }, openNow, i => (mine ? ph.finger(i) : 0), undefined, 0.001, mine ? ph.oppose : 0, relaxedHand(side, t, openNow))
-      const reflexObjs = plan.objects.filter(o => !(mine && o.id === act!.obj.id && (S.u > 2 ? ph.grip > 0 || c > 0.97 : c > 0.5)) && dist((props[o.id] ?? o.rest).p, arm.B) < 0.4).map(o => [o, sdfFn(o.shape, props[o.id] ?? o.rest)] as const)
+      // The object in hand is left out while held; around the hand-over its clearance margin ramps up from
+      // zero (switching it on at once would kick the hand away by the full margin in one frame).
+      const targetMargin = !(mine && act) ? 0.003 : S.u > 2 ? (ph.grip > 0 ? 0 : 0.003 * smoother((0.985 - c) / 0.2)) : 0.003 * (1 - smoother((c - 0.3) / 0.2))
+      const reflexObjs = plan.objects.filter(o => !(mine && o.id === act!.obj.id && targetMargin <= 0) && dist((props[o.id] ?? o.rest).p, arm.B) < 0.4).map(o => [sdfFn(o.shape, props[o.id] ?? o.rest), mine && o.id === act!.obj.id ? targetMargin : 0.003] as const)
       let need = 0, worstP: V3 | undefined, worstF: ((p: V3) => number) | undefined
       for (const q of handPoints(plan.hands[side], { p: arm.B, q: arm.wq }, shape ? mixHand(hpNow, shape, gw) : hpNow)) {
         for (const sp of plan.supports) { const f = supportFn(sp), v = 0.003 - f(q); if (v > need) { need = v; worstP = q; worstF = f } }
-        for (const [o, f] of reflexObjs) { const v = 0.003 - f(q); if (v > need) { need = v; worstP = q; worstF = f } }
+        for (const [f, mg] of reflexObjs) { const v = mg - f(q); if (v > need) { need = v; worstP = q; worstF = f } }
       }
+      if (it === 0) reflexRaw = need
       if (need <= 0 || !worstP || !worstF) break
       // Move the wrist straight away from the surface that is too close (its distance gradient).
       const e = 0.0005, gp = worstP, gf = worstF
@@ -823,7 +843,7 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
     face[`hand.${side}.open`] = open
     hands[side] = hp
     const deg = (Math.acos(clamp(dot(fore, qRotate(wq, [0, -1, 0])), -1, 1)) * 180) / Math.PI
-    arms[side] = { wristDeg: deg, ikMiss: sol.miss, weight }
+    arms[side] = { wristDeg: deg, ikMiss: sol.miss, weight, reflex: reflexRaw }
     if (mine) {
       ikMiss = sol.miss
       gripMin = Math.min(gripAt(0), gripAt(1), gripAt(2), gripAt(3))

@@ -198,6 +198,20 @@ test('no way to take an object without the hand entering a neighbour: reported a
   assert.ok(pen >= -0.00001 && table >= -0.00001, `hand ${pen} m into an object, ${table} m into the table`)
 })
 
+test('a table at shoulder height: reported, no reach, nothing lifted, hand clear of the table', () => {
+  const r = rigOf(merge(spec, { proportions: { height: 1.1 } }))
+  const P = run(scene.objects, scene.actions, scene.table, undefined, r)
+  for (const id of ['botol', 'jeruk', 'kotak']) assert.ok(P.diagnostics.some(d => d.code === 'SUPPORT_TOO_HIGH' && d.target === id), JSON.stringify(P.diagnostics.map(d => d.code)))
+  let held = 0, table = Infinity
+  for (let n = 0; n < 384; n += 2) {
+    const s = P.sample(n)
+    if (s.metrics.lift > 0) held++
+    table = Math.min(table, ...handPoints(P.plan.hands.L, s.world['wrist.L'], s.hands.L).map((q: any) => supportDistance(scene.table, q)))
+  }
+  assert.equal(held, 0)
+  assert.ok(table >= 0, `hand ${table} m into the table`)
+})
+
 test('gestures and drinking with the right hand: shapes, no penetration, head clear', () => {
   const sc = JSON.parse(fs.readFileSync(new URL('../examples/handling/pak-arif-benchmark/scene.json', import.meta.url), 'utf8'))
   const P = handlingPerformance(rig, { fps: 24, frames: sc.frames, start: sc.start, walkAt: sc.walkAt, objects: sc.objects, actions: sc.actions, supports: [sc.table], looks: sc.looks })

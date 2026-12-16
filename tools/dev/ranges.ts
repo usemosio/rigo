@@ -4,7 +4,7 @@ import { character, evaluateShot, shot, performance, shopCamera, sdfWorld, handP
 import { handlingPerformance } from '../../src/locomotion/index.ts'
 const scene = JSON.parse(fs.readFileSync('examples/handling/pak-arif/scene.json', 'utf8'))
 const merge = (a: any, b: any): any => (b && typeof b === 'object' && !Array.isArray(b) ? Object.fromEntries([...new Set([...Object.keys(a ?? {}), ...Object.keys(b)])].map(k => [k, k in b ? merge(a?.[k], b[k]) : a[k]])) : b === undefined ? a : b)
-const sweeps: [string, number[]][] = [['height', [1.0, 1.1, 1.2, 1.25, 1.28, 1.4, 1.6, 1.77, 1.9, 2.0]], ['headRatio', [0.18, 0.22, 0.3, 0.38, 0.42, 0.45, 0.5]], ['armRatio', [0.22, 0.24, 0.26, 0.28, 0.32, 0.36, 0.4]], ['shoulders', [0, 0.5, 1]], ['belly', [0, 0.42, 0.8]], ['build', [0, 0.44, 1]], ['legRatio', [0.3, 0.38, 0.45, 0.55]]]
+const sweeps: [string, number[]][] = [...(process.env.ONLY ? JSON.parse(process.env.ONLY) : [['height', [1.0, 1.1, 1.2, 1.25, 1.28, 1.4, 1.6, 1.77, 1.9, 2.0]], ['headRatio', [0.18, 0.22, 0.3, 0.38, 0.42, 0.45, 0.5]], ['armRatio', [0.22, 0.24, 0.26, 0.28, 0.32, 0.36, 0.4]], ['shoulders', [0, 0.5, 1]], ['belly', [0, 0.42, 0.8]], ['build', [0, 0.44, 1]], ['legRatio', [0.3, 0.38, 0.45, 0.55]]])]
 const out: any[] = []
 for (const [key, values] of sweeps) for (const v of values) {
   const spec = merge(scene.character, { proportions: { [key]: v } })
@@ -19,7 +19,7 @@ for (const [key, values] of sweeps) for (const v of values) {
       for (const o of scene.objects) { const d = Math.min(...pts.map((q: any) => sdfWorld(o.shape, s.props[o.id], q))); minHand = Math.min(minHand, d); minArm = Math.min(minArm, ...ap.map((q: any) => sdfWorld(o.shape, s.props[o.id], q))); if (m.object === o.id) { if (m.lift > 0) { held++; gap = Math.max(gap, d); ik = Math.max(ik, m.ikMiss) } fin = Math.max(fin, n === 383 ? m.offset : 0) } }
       table = Math.min(table, ...pts.map((q: any) => supportDistance(scene.table, q)))
     }
-    const unreachable = P.diagnostics.filter(d => d.code === 'UNREACHABLE_TARGET' || d.code === 'BLOCKED_APPROACH').map(d => d.target)
+    const unreachable = P.diagnostics.filter(d => d.code === 'UNREACHABLE_TARGET' || d.code === 'BLOCKED_APPROACH' || d.code === 'SUPPORT_TOO_HIGH').map(d => d.target)
     row = { ...row, armLength: +(rig.dims.upperArm + rig.dims.forearm).toFixed(3), headRadius: +rig.dims.headRadius.toFixed(3), shoulderY: +(rig.dims.pelvisHeight + rig.dims.spine + rig.dims.chest + rig.dims.shoulderHeight).toFixed(3), minHand_mm: +(minHand * 1000).toFixed(3), table_mm: +(table * 1000).toFixed(2), heldGap_mm: +(gap * 1000).toFixed(3), ik_mm: +(ik * 1000).toFixed(3), heldFrames: held, minSleeve_mm: +(minArm * 1000).toFixed(2), steps: P.steps.length, unreachable, warnings: P.diagnostics.filter(d => d.severity !== 'info').map(d => d.code + ':' + d.target), seconds: (Date.now() - t0) / 1000 }
     row.handGate = unreachable.length ? 'partial' : minHand >= -0.00001 && table >= -0.00001 && gap <= 0.001 && ik <= 0.001 ? 'pass' : 'fail'
   } catch (e) { row.error = String(e).slice(0, 200) }

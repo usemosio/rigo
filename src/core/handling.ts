@@ -363,23 +363,38 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
       let lo = LEAN_BASE, hi = LEAN_MAX
       if (missAt(hi) <= IK_TOL) { for (let i = 0; i < 12; i++) { const mid = (lo + hi) / 2; if (missAt(mid) <= IK_TOL) hi = mid; else lo = mid } lean = Math.min(LEAN_MAX, hi + 0.01); miss = missAt(lean) } else { lean = LEAN_BASE + 0.06; miss = missAt(LEAN_MAX) }
     }
+    // A support at or above shoulder height (a very short actor at a tall table): no natural reach exists
+    // over its edge. Reported; the actor looks at the object and keeps the hand at its side.
+    const top = Math.max(-Infinity, ...(input.supports ?? []).map(sp => sp.center[1] + sp.size[1] / 2))
+    if (sh[1] < top + 0.04 * sizeScale) {
+      diags.push({ code: 'SUPPORT_TOO_HIGH', actor: rig.id, frame: a.start, target: a.object, observed: +((sh[1] - top) * 1000).toFixed(0), unit: 'mm', severity: 'warning', suggestion: `The ${hand} shoulder is ${((sh[1] - top) * 1000).toFixed(0)} mm from the top of the support; reaching over its edge is not supported. The actor looks at "${a.object}" and does not reach; the object is not moved. Use a lower support or a taller actor.` })
+      actions.push({ ...draft, reachable: false, shortfall: Infinity, lean: LEAN_BASE, predictedMiss: miss })
+      return
+    }
     const reachable = miss <= IK_TOL
-    if (!reachable) diags.push({ code: 'UNREACHABLE_TARGET', actor: rig.id, frame: a.start, target: a.object, observed: +(miss * 1000).toFixed(1), limit: 0.02, unit: 'mm', severity: 'warning', suggestion: `"${a.object}" is ${(miss * 1000).toFixed(0)} mm beyond the ${hand} hand even leaning ${LEAN_MAX.toFixed(2)} rad from where the actor stands. The actor reaches towards it, stops short with a relaxed wrist and withdraws; the object is not moved. Move the actor or the object closer (handlingPerformance steps closer on its own when the floor allows).` })
+    if (!reachable) diags.push({ code: 'UNREACHABLE_TARGET', actor: rig.id, frame: a.start, target: a.object, observed: +(miss * 1000).toFixed(1), limit: 0.02, unit: 'mm', severity: 'warning', suggestion: `"${a.object}" is ${(miss * 1000).toFixed(0)} mm beyond the ${hand} hand even leaning ${LEAN_MAX.toFixed(2)} rad from where the actor stands. The actor reaches towards it only as far as the hand stays clear of everything (not at all if no reach is clear), with a relaxed wrist, and withdraws; the object is not moved. Move the actor or the object closer (handlingPerformance steps closer on its own when the floor allows).` })
     let plan: ActionPlan = { ...draft, lean, reachable, predictedMiss: miss }
     if (!reachable) {
       // Measured fallback: the open hand reaches towards the object and stops 10 mm short of its surface.
+      let clear = -Infinity
       for (let sf = 0; sf <= 0.3; sf += 0.005) {
         const p = { ...plan, shortfall: sf * sizeScale }
-        let clear = Infinity
-        for (const u of [0.7, 0.85, 0.93, 1.2, 1.5]) {
+        clear = Infinity
+        for (const u of [0.3, 0.5, 0.7, 0.85, 0.93, 1.2, 1.5]) {
           const fr = (t0 + realTime(warp, u)) * fps
           const r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr, PLAN)
+          const pts = handPoints(hands[hand], r.world[`wrist.${hand}`], r.hands[hand], true)
           const f = sdfFn(obj.shape, obj.rest)
-          for (const q of handPoints(hands[hand], r.world[`wrist.${hand}`], r.hands[hand], true)) clear = Math.min(clear, f(q))
+          for (const q of pts) clear = Math.min(clear, f(q))
+          // Neighbours and the support must stay clear too (no margin: only the target gets the 12 mm).
+          for (const o of input.objects) if (o.id !== a.object) { const g = sdfFn(o.shape, r.props[o.id]); for (const q of pts) clear = Math.min(clear, g(q) + 0.012) }
+          for (const sp of input.supports ?? []) for (const q of pts) clear = Math.min(clear, supportDistance(sp, q) + 0.012)
         }
         plan = p
         if (clear >= 0.012) break
       }
+      // No reach towards it stays clear of everything: the hand stays at the actor's side.
+      if (clear < 0) plan = { ...plan, shortfall: Infinity }
     }
     // Approach and carry: the first candidate (in order of preference) along which the open hand and the
     // sleeve clear the neighbouring objects (8 mm hand, 5 mm sleeve), the hand clears the support by 5 mm, and
@@ -443,9 +458,10 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
     // nothing is lifted (a corrective step may still make it possible: handlingPerformance tries one).
     const blocked = reachable && !chosen && bestHand < 0
     if (blocked) {
-      diags.push({ code: 'BLOCKED_APPROACH', actor: rig.id, frame: a.start, target: a.object, observed: +(bestHand * 1000).toFixed(1), unit: 'mm', severity: 'warning', suggestion: `Every way to take "${a.object}" puts the ${hand} hand ${(-bestHand * 1000).toFixed(1)} mm into a neighbouring object or the support. The actor reaches towards it, stops clear and withdraws; the object is not moved. Give the objects more room or place the actor elsewhere.` })
+      diags.push({ code: 'BLOCKED_APPROACH', actor: rig.id, frame: a.start, target: a.object, observed: +(bestHand * 1000).toFixed(1), unit: 'mm', severity: 'warning', suggestion: `Every way to take "${a.object}" puts the ${hand} hand ${(-bestHand * 1000).toFixed(1)} mm into a neighbouring object or the support. The actor reaches towards it only as far as the hand stays clear (not at all if no reach is clear) and withdraws; the object is not moved. Give the objects more room or place the actor elsewhere.` })
       plan = { ...plan, reachable: false, lean: LEAN_BASE + 0.06 }
       const attempt = Array.from({ length: 16 }, (_, i) => 0.3 + i * 0.13)
+      let lastClear = -Infinity
       for (let sf = 0.02; sf <= 0.4; sf += 0.01) {
         const p = { ...plan, shortfall: sf * sizeScale }
         let clear = Infinity
@@ -455,9 +471,11 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
           for (const o of input.objects) { const f = sdfFn(o.shape, r.props[o.id]); for (const q of pts) clear = Math.min(clear, f(q)) }
           for (const sp of input.supports ?? []) for (const q of pts) clear = Math.min(clear, supportDistance(sp, q))
         }
+        lastClear = clear
         plan = p
         if (clear >= 0.012) break
       }
+      if (lastClear < 0) plan = { ...plan, shortfall: Infinity }
     }
     // The way back gets its own arc: raise it until the hand and sleeve clear everything on the retract.
     if (reachable && !blocked) {
@@ -671,7 +689,7 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
       const home = lerp3(B0.p, homeT, ready)
       // Reach path: lift out of the ready pose, come in along the palm normal for the last few centimetres.
       const palmOut = qRotate(frameQ, [sd, 0, 0])
-      const reachGoal = act.reachable ? grab : (() => { const v = sub(grab, sh0.p), L = len(v); return add(sh0.p, scale(v, Math.max(0.3 * armLen, Math.min(L, 0.9 * armLen) - act.shortfall) / L)) })()
+      const reachGoal = act.reachable ? grab : !Number.isFinite(act.shortfall) ? home : (() => { const v = sub(grab, sh0.p), L = len(v); return add(sh0.p, scale(v, Math.max(0.3 * armLen, Math.min(L, 0.9 * armLen) - act.shortfall) / L)) })()
       const P1 = add(home, add(inHeading(h, [sd * 0.061 * hs * 1.3, act.arcUp * 1.3, act.arcBack * 1.3]), scale(sub(reachGoal, home), 0.2)))
       // Reach path in two parts joined with matching velocity: a curve out of the ready pose that ends moving
       // along the palm normal at the pre-grasp point, then a straight move in along that normal to the grasp

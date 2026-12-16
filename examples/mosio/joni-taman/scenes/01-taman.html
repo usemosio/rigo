@@ -33,9 +33,10 @@
 // The 3D park: low-poly hills, trees that sway, a turning windmill, drifting clouds, a slow camera push.
 import * as THREE from "three";
 import { createStage } from "/_lib/mosio-three@0.1.0/mosio-three.js";
+import { cameraAt, FOV } from "/shared/camera.js";
 const toon = (c) => new THREE.MeshToonMaterial({ color: c });
 await createStage({
-  THREE, canvas: document.getElementById("world"), backend: "webgl", shadows: true, background: "#9fd4ee", fov: 32, width: 1280, height: 720,
+  THREE, canvas: document.getElementById("world"), backend: "webgl", shadows: true, background: "#9fd4ee", fov: FOV, width: 1280, height: 720,
   async setup(ctx) {
     const S = ctx.scene, R = ctx.rng("park"), rng = R.next;
     S.fog = new THREE.Fog("#cfe9f5", 18, 60);
@@ -76,9 +77,9 @@ await createStage({
     for (const tr of ctx.parts.trees) tr.crown.rotation.z = tr.amp * Math.sin(1.6 * t + tr.phase);
     ctx.parts.blades.rotation.z = -0.9 * t;
     for (const cl of ctx.parts.clouds) cl.c.position.x = cl.x0 + cl.speed * t;
-    const u = t / 9, e = u * u * (3 - 2 * u);
-    ctx.camera.position.set(-0.6 + 1.2 * e, 1.7 - 0.15 * e, 9.5 - 1.3 * e);
-    ctx.camera.lookAt(0.2 * e, 1.15, 0);
+    const c = cameraAt(t);                      // the same camera Rigo draws Joni with
+    ctx.camera.position.set(...c.position);
+    ctx.camera.lookAt(...c.target);
   },
 });
 </script>

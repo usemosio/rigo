@@ -19,7 +19,16 @@ export type PlayerOptions = {
   /** Overrides the scene's floor: a CSS colour, or false. Default: shown unless the background is transparent. */
   readonly floor?: string | false
   readonly antialias?: boolean
+  /**
+   * Experimental. The host's own camera, as a pure function of scene seconds: a perspective camera in the same world
+   * units (metres, y up). Use the same function in the host's 3D layer and the character stands in that world,
+   * with matching perspective and camera moves. Replaces the scene's camera keys while set.
+   */
+  readonly camera?: (seconds: number) => HostCamera
 }
+
+/** A perspective camera: position, the point it looks at, vertical field of view (degrees). */
+export type HostCamera = { readonly position: readonly [number, number, number]; readonly target: readonly [number, number, number]; readonly fov: number; readonly up?: readonly [number, number, number]; readonly near?: number; readonly far?: number }
 
 export type RenderInfo = { readonly frame: number; readonly t: number; readonly drawCalls: number; readonly triangles: number; readonly renderer: 'rigo.player/articulated' }
 
@@ -135,11 +144,22 @@ export async function createPlayer(canvas: HTMLCanvasElement, input: SceneSpec |
   const figure: ActorAdapter = createFigure(ev.recipe, ev.rig)
   world.add(figure.object)
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 80)
+  const persp = new THREE.PerspectiveCamera(35, W / H, 0.05, 200)
   let adjust: ViewAdjust | null = null
   let disposed = false
 
   const draw = (s: SceneFrame): RenderInfo => {
     setProps(s.props)
+    if (o.camera) {
+      // Host camera: the same perspective camera as the host's 3D layer.
+      const c = o.camera(s.t)
+      persp.fov = c.fov; persp.aspect = W / H; persp.near = c.near ?? 0.05; persp.far = c.far ?? 200
+      persp.position.set(...c.position); persp.up.set(...(c.up ?? [0, 1, 0])); persp.lookAt(...c.target); persp.updateProjectionMatrix(); persp.updateMatrixWorld()
+      if (world.fog) { const d = Math.hypot(c.position[0] - c.target[0], c.position[1] - c.target[1], c.position[2] - c.target[2]); (world.fog as THREE.Fog).near = d + 2.6; (world.fog as THREE.Fog).far = d + 10 }
+      figure.apply(s.pose, { camera: persp, t: s.t, frame: s.frame, world: s.world, sockets: s.sockets })
+      renderer.render(world, persp)
+      return { frame: s.frame, t: s.t, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, renderer: 'rigo.player/articulated' }
+    }
     const v = ev.view(s.frame, W / H, adjust ?? undefined)
     camera.left = (-v.height * (W / H)) / 2; camera.right = -camera.left; camera.top = v.height / 2; camera.bottom = -v.height / 2
     camera.position.set(...v.position); camera.up.set(0, 1, 0); camera.lookAt(...v.target); camera.updateProjectionMatrix(); camera.updateMatrixWorld()

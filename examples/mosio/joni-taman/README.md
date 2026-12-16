@@ -7,6 +7,9 @@ A Mosio project (9 s, 1280×720) rendered by the Mosio engine with three layers:
   - Joni is an original character, made to look 2D: flat shading, an ink outline (on the body, the sleeves and the
     hands) and a locked-off orthographic camera.
   - He walks to the table, waves, says "Hai! Aku Joni!", picks up his soda, says "Segar!" and puts it back.
+  - **One camera for both layers:** `shared/camera.js` (`cameraAt(t)`) is used by the 3D layer and passed to Rigo as
+    `mountMosio(..., { camera: cameraAt })`. Joni therefore stands in the park's world coordinates with the same
+    perspective and camera move.
 - **Text:** title, episode tag and speech bubbles as HTML on a paused GSAP timeline.
 
 Rigo joins Mosio's frame-ready barrier (`__mosio.delayFrame`) and draws from `__mosio.onSeek`, so stills and renders

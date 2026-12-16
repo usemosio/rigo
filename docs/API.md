@@ -20,6 +20,7 @@ This page lists what consumer code may rely on. Anything not listed is internal 
 | `@usemosio/rigo/scene` | Node and browser; no DOM | Stable (v1) | Describe a scene and evaluate it as a pure function of time |
 | `@usemosio/rigo/player` | Browser (WebGL) | Stable (v1) | Draw a scene into a canvas the host provides; follow a host timeline |
 | `@usemosio/rigo` → `character()` | Node and browser | Stable (v1) | The character description used by scenes |
+| `@usemosio/rigo` → character system (`validateCharacter`, `saveCharacter`, `loadCharacter`, `generateCharacter`, `capabilities`, …) | Node and browser | Stable (v1), new in V5.3 | Versioned character JSON `rigo.character/1`, foundations, seeded generation, capability discovery |
 | `rigo` CLI on a scene file | Node + Playwright + ffmpeg | Stable (v1) | `verify core`, `still`, `render`, `verify full`, `preview` |
 | `@usemosio/rigo` → `shot()`, `performance()`, verbs; `@usemosio/rigo/render` → `mount()` | as before | Stable (as before) | The multi-actor, multi-style shot API (stickman, grandpa, bean card, custom anatomies) |
 | `@usemosio/rigo/locomotion`, `@usemosio/rigo/figure`, `@usemosio/rigo/model` | | Experimental | Building blocks under the scene path |
@@ -39,6 +40,7 @@ This page lists what consumer code may rely on. Anything not listed is internal 
   `CameraAim`, `View`, `SceneFrame`, `SceneEvaluation`.
 - **Experimental:** `SceneFrame.metrics`, `SceneEvaluation.steps`, `SceneEvaluation.diagnostics` (the codes are
   stable; the messages are not), and `phonesFromText` accuracy.
+- **Experimental:** `SceneEvaluation.motionPath` (`'handling'` or `'basic'`) and the basic motion path itself.
 - **Internal:** `SceneEvaluation.performance`.
 
 `SceneSpec` v1 fields. Times are in seconds, lengths in metres, angles in radians. World axes: x to the right in the
@@ -52,9 +54,9 @@ default camera, y up, z towards the default camera; the floor is y = 0.
 | `size` | `[1080, 1920]` | Pixels for rendering and export |
 | `seed` | `1` | Gait variation and auto blinks |
 | `name` | file name | Output names |
-| `character` | required | `character()` spec. Articulated hands are always used; another `hands` value is refused |
+| `character` | required | Character JSON (`character()` spec). A missing `hands` means `'articulated'` (the handling path). Other hands take the basic motion path (Experimental); actions the character cannot do are refused, see `capabilities()` |
 | `start` | `{ at: [0, 0], facing: 0 }` | |
-| `walks` | none | `{ to: [x, z] \| 'table', at, face? }`. `'table'` (first walk only) picks the spot every object is reachable from |
+| `walks` | none | `{ to: [x, z] \| 'table', at, face? }`. `'table'` (first walk only) picks the spot every object is reachable from (on the basic path: the spot in front of the table) |
 | `table` | none | `{ center, size: [width, thickness, depth], yaw?, color? }` |
 | `objects` | none | `{ id, shape, at, yaw?, look?, color? }`. Shapes: box, cylinder, sphere |
 | `actions` | none | Handle `{ object, hand?, start, end, use?: 'show' \| 'drink', present? }` or gesture `{ gesture: wave \| point \| palm \| fist, hand?, start, end, target?, cycles? }` |
@@ -62,23 +64,36 @@ default camera, y up, z towards the default camera; the floor is y = 0.
 | `expressions` | none | `{ name, amount?, start, end }`; names: neutral, happy, joy, surprise, sad, angry, laugh |
 | `blinks` | `'auto'` | Or times, or `false` |
 | `speech` | none | `{ start, end?, text?, phones? }`. The mouth only; the audio belongs to the host |
-| `camera` | `'follow'` | Orthographic keys `{ at, aim: body \| chest \| head \| hand \| table \| [x, y, z], size, angle?, lift? }` |
+| `camera` | `'follow'` | Orthographic keys (replaced by the player's `camera` option while set) `{ at, aim: body \| chest \| head \| hand \| table \| [x, y, z], size, angle?, lift? }` |
 | `stage` | opaque warm background and floor | `{ background?: color \| 'transparent', floor?: color \| false, floorRadius?, floorCenter? }` |
 
 ## `@usemosio/rigo/player` (Stable v1)
 
 - `createPlayer(canvas, scene | spec | evaluation, options?): Promise<Player>` resolves when the first frame has been
   drawn. Options: `width`, `height`, `pixelRatio` (default 1), `background` (a colour or `'transparent'`), `floor`,
-  `antialias`.
+  `antialias`, and **Experimental** `camera: (seconds) => { position, target, fov, up?, near?, far? }` (see below).
 - The `Player` has these members:
   - `seek(seconds)` and `renderFrame(frame)` draw that moment; they are pure, and work in any order and at any rate;
   - `fps`, `frames`, `duration`, `width`, `height`, `canvas`, `evaluation`;
   - `setView(adjust | null)` (preview: orbit, zoom, aim);
   - `resize(width, height, pixelRatio?)`;
   - `resources()`;
-  - `dispose()`: idempotent; it releases the GPU memory and the WebGL context, and later use throws;
+  - `dispose()`: idempotent; it removes the player's host subscriptions, releases the GPU memory and the WebGL
+    context, and later use throws. A disposed canvas cannot hold a new player (browsers refuse to restore a released
+    context): use a new `<canvas>`;
   - `disposed`.
-- `connectMosio(player, { host?, offset? })` subscribes to `window.__mosio.onSeek((t) => …)` (see below).
+- Creating a player on a canvas that already has one retires the old player (its subscriptions and GPU memory) and
+  reuses the context. A failed setup cleans up after itself and leaves the canvas usable.
+- `connectMosio(player, { host?, offset? })` draws from `window.__mosio.onSeek((t) => …)` and returns `stop()`.
+  Mosio's `onSeek` has no unsubscribe: the listener goes inert on `stop()` or `dispose()`; a host whose `onSeek`
+  returns a function is unsubscribed for real. Mounting again never adds a second live listener.
+- `mountMosio(canvas, scene, options & { host?, offset? })`: `createPlayer` + `connectMosio` under Mosio's
+  frame-ready barrier (`__mosio.delayFrame('rigo:setup')`), so the first captured frame waits for the character.
+  A setup failure is reported as `__mosio.fail('E_RIGO_SETUP', message)` instead of an empty layer.
+- **Host camera (Experimental).** With `camera`, the player draws with the host's perspective camera instead of the
+  scene's orthographic keys. Units are the scene's world units (metres, y up, floor y = 0). Pass the same pure
+  function to the host's 3D layer (for example `mosio-three`) and the character stands in that world: same
+  perspective, same camera moves, shared coordinates. Place the character with `start`/`walks` in those coordinates.
 - The renderer never starts a loop, never reads the clock and keeps no history. A transparent player is a
   premultiplied-alpha canvas; place it in the page like any other layer.
 - WebGL missing: it throws. It never falls back to another renderer, and exports refuse frames that were not drawn by
@@ -86,27 +101,51 @@ default camera, y up, z towards the default camera; the floor is y = 0.
 
 ## Mosio integration
 
-The contract followed is the one in Mosio's composition guide (`get_composition_guide`, Format section):
+The contract followed is the one in Mosio's composition guide and its runtime (`window.__mosio`):
 - a scene file is an HTML page the size of the video;
 - motion lives on a paused GSAP timeline registered with `window.__mosio.timeline(tl)`;
-- other libraries "pause their own loop and draw from `window.__mosio.onSeek((t) => ...)` (t in seconds)";
-- no `requestAnimationFrame`, timers, `Date` or `Math.random` in the scene;
-- the default scene rate is 30 fps.
+- other libraries pause their own loop and draw from `window.__mosio.onSeek((t) => ...)` (t in seconds);
+- frames wait for `__mosio.delayFrame(label).done()`; `__mosio.fail(code)` marks a frame as failed;
+- no `requestAnimationFrame`, timers, `Date` or unseeded `Math.random` in the scene; the default rate is 30 fps.
 
-`connectMosio()` implements exactly this.
+`mountMosio()` implements all of this. The Rigo layer is an esbuild bundle that ships with the Mosio project as a
+shared asset (`shared/rigo-*.js`); no CDN is needed. It carries its own three.js, independent of the version Mosio
+pins for `mosio-three`.
 
-Verified so far:
-- the contract, locally, through `examples/consumers/pak-arif-short/host/mosio-contract-host.js` (a stand-in that
-  implements those two calls);
-- preview and MP4 export through that host.
+**Transparency.** `background: 'transparent'` gives a premultiplied-alpha canvas; the layers behind it (HTML, CSS,
+SVG, a 3D canvas) show wherever Rigo draws nothing. **Deterministic seeking.** `seek(t)` depends only on `t`, so
+`"seek": "direct"` is safe: frames requested out of order are pixel-identical to a sequential replay.
+
+Verified (V5.2.1, `node tools/joni-clean.ts` with `MOSIO_BIN` set, against the Mosio CLI built from source):
+- `examples/mosio/joni-taman` installed from the packed tarball in a clean folder, then `mosio check`, `mosio frames`,
+  `mosio stills` and `mosio render` all pass;
+- frame hashes of a replayed sequence equal those of the same frames requested in scrambled order (direct seek);
+- the shared perspective camera between `mosio-three` and Rigo (visual inspection of stills and the render).
 
 **Not yet verified:**
-- a render on Mosio's own servers. The library bundle (~2 MB) is not published to a CDN yet, so a Mosio project
-  cannot load it;
-- Mosio's handling of WebGL canvases on its CPU renderer. The guide advises against heavy custom WebGL; Rigo uses
-  three.js, which the guide pins as an allowed library;
-- how Mosio waits for asynchronous library initialisation. Rigo's `createPlayer` is effectively synchronous after the
-  bundle loads: it yields one microtask and then computes and draws frame 0.
+- a render on Mosio's hosted (cloud) renderer: only the local CLI was run;
+- WebGL behaviour on a CPU-only (software) renderer in Mosio's cloud; locally Chromium uses its own GL;
+- `camera` combined with the scene's orthographic framing helpers (`view()` is orthographic only).
+
+## Character system (`@usemosio/rigo`, new in V5.3)
+
+A character is plain, versioned JSON (`"schema": "rigo.character/1"`); existing definitions without the field stay
+valid. The parameter table `CHARACTER_PARAMS` is the single source for validation, documentation
+([CHARACTER-SCHEMA.md](CHARACTER-SCHEMA.md), [character.schema.json](character.schema.json)) and UIs.
+
+| Function | Tier | What it does |
+|---|---|---|
+| `validateCharacter(json)` | Stable | `{ ok, diagnostics }`; each diagnostic has `code`, `severity`, `path`, `message`, `fix?` |
+| `saveCharacter(spec)` / `loadCharacter(json)` | Stable | Stable, sorted JSON text; load validates and throws on errors |
+| `characterSchema()`, `CHARACTER_PARAMS`, `CHARACTER_RULES`, `paramAt(path)` | Stable | Names, labels, types, defaults, options, min/max, tested ranges, groups, dependencies |
+| `FOUNDATIONS`, `fromFoundation(name, fields)` | Stable | `stylized`, `cartoon`, `stickman`, `blocky` starting definitions |
+| `generateCharacter({ foundation, seed, overrides?, id? })` | Stable | Seeded (no `Math.random`); the same seed and `GENERATOR.version` give the same JSON; overrides win; invalid results throw |
+| `capabilities(spec)` | Stable (fields); Experimental (notes) | Motion path, hands, per-action support (`full`, `simplified`, `unsupported`), objects, expressions, lip-sync, attachments, customization |
+
+Motion: characters with articulated hands use the V5.1 handling path (adopted locomotion, grasp, upper body).
+Others use the basic path (Experimental): the scene's walks, gestures, looks, expressions and speech are mapped to the
+existing `shot()` verbs. `scene()` refuses any action the character cannot do, naming the action, the motion path and
+the reason; nothing is substituted. The matrix for the four foundations: `examples/foundations/CAPABILITIES.md`.
 
 ## Changing the contract
 

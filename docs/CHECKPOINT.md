@@ -72,3 +72,19 @@ An opt-in object-handling path:
 
 The default path is unchanged: byte-identical stills against cf58cfb. It is not enabled by default and awaits visual
 review. Report, measurements and limitations are in `docs/v5/REPORT.md`.
+
+### V5.1 (same branch, local commits only, not pushed)
+
+V5.1 adds:
+- the six-case matrix on the new engine;
+- the upper-body work: clavicle, sleeve continuity, elbow lift, soft reach, wrist range, thumb opposition, and
+  finger release and recovery;
+- natural movement and the fallback cases: `UNREACHABLE_TARGET`, `BLOCKED_APPROACH`, `SUPPORT_TOO_HIGH`;
+- corrective steps;
+- the 36 s benchmark `examples/handling/pak-arif-benchmark/`, with gestures, drinking, the right hand and lip-sync;
+- the clean consumer example `examples/handling/consumer-authoring/`, with two agent edits;
+- the range sweep `tools/dev/ranges.ts`.
+
+The report, with the evidence per gate and the limitations, is `docs/v51/REPORT.md`. Still opt-in, not default, and
+awaiting Ujang's visual review.
+

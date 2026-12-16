@@ -1,0 +1,570 @@
+{
+  "frames": 384,
+  "fault": null,
+  "pageErrors": [],
+  "diagnostics": [
+    {
+      "code": "APPROACH_MARGIN",
+      "actor": "arif",
+      "frame": 152.4,
+      "target": "jeruk",
+      "observed": 3.1,
+      "unit": "mm",
+      "severity": "info",
+      "suggestion": "Clear of everything, but closer than the preferred margins (hand 8 mm from other objects, 5 mm from the support and for the sleeve)."
+    },
+    {
+      "code": "APPROACH_MARGIN",
+      "actor": "arif",
+      "frame": 260.4,
+      "target": "kotak",
+      "observed": 0,
+      "unit": "mm",
+      "severity": "info",
+      "suggestion": "Clear of everything, but closer than the preferred margins (hand 8 mm from other objects, 5 mm from the support and for the sleeve)."
+    },
+    {
+      "code": "CORRECTIVE_STEP",
+      "actor": "arif",
+      "frame": 260.4,
+      "target": "kotak",
+      "observed": 0.404,
+      "unit": "m",
+      "severity": "info",
+      "suggestion": "Stepped to [-0.403, 1.489] to bring \"kotak\" within reach; the reach starts after the step."
+    }
+  ],
+  "stand": {
+    "position": [
+      -0.0009,
+      1.4436
+    ],
+    "heading": -0.0006234413157358512,
+    "deficit": 0
+  },
+  "steps": [
+    {
+      "action": 2,
+      "to": [
+        -0.40289289561171004,
+        1.4885558258399991
+      ],
+      "at": 249.59999999999997,
+      "from": [
+        -0.0009,
+        1.4436
+      ],
+      "arrived": 284.1575389372181
+    }
+  ],
+  "plan": [
+    {
+      "object": "botol",
+      "yaw": 0.06747049197009702,
+      "lean": 0.129,
+      "yawBody": 0.08258528071659085,
+      "arcUp": 0.07999552162849873,
+      "arcBack": -0.040997704834605596,
+      "reachable": true,
+      "miss": 5.551115123125783e-17
+    },
+    {
+      "object": "jeruk",
+      "yaw": -0.423120910765335,
+      "lean": 0.129,
+      "yawBody": -0.1627104248924395,
+      "arcUp": 0.17998992366412214,
+      "arcBack": 0.04299759287531806,
+      "reachable": true,
+      "miss": 0
+    },
+    {
+      "object": "kotak",
+      "yaw": -0.8798874137786159,
+      "lean": 0.129,
+      "yawBody": -0.17258239089874797,
+      "arcUp": 0.17998992366412214,
+      "arcBack": -0.040997704834605596,
+      "reachable": true,
+      "miss": 1.3877787807814457e-17
+    }
+  ],
+  "bakeMs": 7625,
+  "gate": {
+    "botol": {
+      "reachable": true,
+      "heldFrames": 55,
+      "rest_offset_before_grip_mm": 0,
+      "lift_before_fingers_closed_frames": [],
+      "slide_while_held_mm": 0,
+      "offset_when_release_starts_mm": 0,
+      "final_offset_mm": 0,
+      "max_grip_target_error_mm": 0,
+      "hand": "L",
+      "max_nearest_hand_point_held_mm": 0.143,
+      "min_hand_signed_distance_mm": 0.1429,
+      "worst_hand_frame": {
+        "frame": 74,
+        "mm": 0.1429
+      },
+      "peak_wrist_deg": 29.19,
+      "worst_wrist_frames": [
+        {
+          "frame": 145,
+          "deg": 29.1914
+        },
+        {
+          "frame": 146,
+          "deg": 28.4176
+        },
+        {
+          "frame": 144,
+          "deg": 27.4283
+        }
+      ],
+      "contact_fraction_while_held": {
+        "palm": 1,
+        "f0": 1,
+        "f1": 1,
+        "f2": 1,
+        "f3": 1,
+        "thumb": 1
+      },
+      "pass": true
+    },
+    "jeruk": {
+      "reachable": true,
+      "heldFrames": 55,
+      "rest_offset_before_grip_mm": 0,
+      "lift_before_fingers_closed_frames": [],
+      "slide_while_held_mm": 0,
+      "offset_when_release_starts_mm": 0,
+      "final_offset_mm": 0,
+      "max_grip_target_error_mm": 0,
+      "hand": "L",
+      "max_nearest_hand_point_held_mm": 0.1438,
+      "min_hand_signed_distance_mm": 0.1429,
+      "worst_hand_frame": {
+        "frame": 180,
+        "mm": 0.1429
+      },
+      "peak_wrist_deg": 39.54,
+      "worst_wrist_frames": [
+        {
+          "frame": 255,
+          "deg": 39.5425
+        },
+        {
+          "frame": 254,
+          "deg": 35.573
+        },
+        {
+          "frame": 253,
+          "deg": 27.6827
+        }
+      ],
+      "contact_fraction_while_held": {
+        "palm": 1,
+        "f0": 1,
+        "f1": 1,
+        "f2": 1,
+        "f3": 1,
+        "thumb": 1
+      },
+      "pass": true
+    },
+    "kotak": {
+      "reachable": true,
+      "heldFrames": 29,
+      "rest_offset_before_grip_mm": 0,
+      "lift_before_fingers_closed_frames": [],
+      "slide_while_held_mm": 0,
+      "offset_when_release_starts_mm": 0,
+      "final_offset_mm": 0,
+      "max_grip_target_error_mm": 0,
+      "hand": "L",
+      "max_nearest_hand_point_held_mm": 0.1431,
+      "min_hand_signed_distance_mm": 0.1431,
+      "worst_hand_frame": {
+        "frame": 323,
+        "mm": 0.1431
+      },
+      "peak_wrist_deg": 55.99,
+      "worst_wrist_frames": [
+        {
+          "frame": 303,
+          "deg": 55.9937
+        },
+        {
+          "frame": 304,
+          "deg": 55.5947
+        },
+        {
+          "frame": 305,
+          "deg": 50.6428
+        }
+      ],
+      "contact_fraction_while_held": {
+        "palm": 1,
+        "f0": 1,
+        "f1": 1,
+        "f2": 1,
+        "f3": 1,
+        "thumb": 1
+      },
+      "pass": true
+    },
+    "table": {
+      "min_hand_signed_distance_mm": 10.4842,
+      "worst": {
+        "frame": 370,
+        "mm": 10.4842
+      },
+      "pass": true
+    },
+    "leftHandAll": {
+      "min_signed_distance_mm": 0.1429,
+      "pass": true
+    },
+    "rightHandAll": {
+      "min_signed_distance_mm": 198.3036,
+      "pass": true
+    }
+  },
+  "extra": {
+    "L:hand>torso": {
+      "min_mm": 10.0003,
+      "worst": [
+        {
+          "frame": 299,
+          "mm": 10.0003
+        },
+        {
+          "frame": 233,
+          "mm": 10.0009
+        }
+      ]
+    },
+    "L:sleeve>botol": {
+      "min_mm": 19.6888,
+      "worst": [
+        {
+          "frame": 81,
+          "mm": 19.6888
+        },
+        {
+          "frame": 80,
+          "mm": 19.7199
+        }
+      ]
+    },
+    "L:sleeve>jeruk": {
+      "min_mm": 11.1179,
+      "worst": [
+        {
+          "frame": 235,
+          "mm": 11.1179
+        },
+        {
+          "frame": 190,
+          "mm": 11.1398
+        }
+      ]
+    },
+    "L:sleeve>kotak": {
+      "min_mm": -1.6263,
+      "worst": [
+        {
+          "frame": 309,
+          "mm": -1.6263
+        },
+        {
+          "frame": 310,
+          "mm": -1.5942
+        }
+      ]
+    },
+    "L:sleeve>table": {
+      "min_mm": -1.5782,
+      "worst": [
+        {
+          "frame": 172,
+          "mm": -1.5782
+        },
+        {
+          "frame": 179,
+          "mm": -1.0761
+        }
+      ]
+    },
+    "L:forearm>torso": {
+      "min_mm": -2.3038,
+      "worst": [
+        {
+          "frame": 18,
+          "mm": -2.3038
+        },
+        {
+          "frame": 17,
+          "mm": -1.9169
+        }
+      ]
+    },
+    "L:cuff>botol": {
+      "min_mm": 19.6774,
+      "worst": [
+        {
+          "frame": 81,
+          "mm": 19.6774
+        },
+        {
+          "frame": 80,
+          "mm": 19.7009
+        }
+      ]
+    },
+    "L:cuff>jeruk": {
+      "min_mm": 11.5799,
+      "worst": [
+        {
+          "frame": 236,
+          "mm": 11.5799
+        },
+        {
+          "frame": 235,
+          "mm": 11.5817
+        }
+      ]
+    },
+    "L:cuff>kotak": {
+      "min_mm": -3.1825,
+      "worst": [
+        {
+          "frame": 320,
+          "mm": -3.1825
+        },
+        {
+          "frame": 321,
+          "mm": -3.1802
+        }
+      ]
+    },
+    "L:cuff>table": {
+      "min_mm": 23.829,
+      "worst": [
+        {
+          "frame": 179,
+          "mm": 23.829
+        },
+        {
+          "frame": 178,
+          "mm": 23.8291
+        }
+      ]
+    },
+    "L:cuff>torso": {
+      "min_mm": 10.001,
+      "worst": [
+        {
+          "frame": 84,
+          "mm": 10.001
+        },
+        {
+          "frame": 299,
+          "mm": 10.0214
+        }
+      ]
+    },
+    "R:hand>torso": {
+      "min_mm": 30.4895,
+      "worst": [
+        {
+          "frame": 28,
+          "mm": 30.4895
+        },
+        {
+          "frame": 29,
+          "mm": 33.5879
+        }
+      ]
+    },
+    "R:sleeve>botol": {
+      "min_mm": 371.625,
+      "worst": [
+        {
+          "frame": 96,
+          "mm": 371.625
+        },
+        {
+          "frame": 97,
+          "mm": 371.9743
+        }
+      ]
+    },
+    "R:sleeve>jeruk": {
+      "min_mm": 293.9423,
+      "worst": [
+        {
+          "frame": 136,
+          "mm": 293.9423
+        },
+        {
+          "frame": 135,
+          "mm": 293.978
+        }
+      ]
+    },
+    "R:sleeve>kotak": {
+      "min_mm": 389.6956,
+      "worst": [
+        {
+          "frame": 340,
+          "mm": 389.6956
+        },
+        {
+          "frame": 339,
+          "mm": 393.9867
+        }
+      ]
+    },
+    "R:sleeve>table": {
+      "min_mm": 166.4221,
+      "worst": [
+        {
+          "frame": 305,
+          "mm": 166.4221
+        },
+        {
+          "frame": 304,
+          "mm": 166.4621
+        }
+      ]
+    },
+    "R:forearm>torso": {
+      "min_mm": -2.2744,
+      "worst": [
+        {
+          "frame": 9,
+          "mm": -2.2744
+        },
+        {
+          "frame": 34,
+          "mm": -0.2585
+        }
+      ]
+    },
+    "R:cuff>botol": {
+      "min_mm": 687.1972,
+      "worst": [
+        {
+          "frame": 95,
+          "mm": 687.1972
+        },
+        {
+          "frame": 94,
+          "mm": 687.6201
+        }
+      ]
+    },
+    "R:cuff>jeruk": {
+      "min_mm": 522.0801,
+      "worst": [
+        {
+          "frame": 59,
+          "mm": 522.0801
+        },
+        {
+          "frame": 68,
+          "mm": 524.9881
+        }
+      ]
+    },
+    "R:cuff>kotak": {
+      "min_mm": 516.2617,
+      "worst": [
+        {
+          "frame": 95,
+          "mm": 516.2617
+        },
+        {
+          "frame": 94,
+          "mm": 516.2669
+        }
+      ]
+    },
+    "R:cuff>table": {
+      "min_mm": 231.1705,
+      "worst": [
+        {
+          "frame": 268,
+          "mm": 231.1705
+        },
+        {
+          "frame": 269,
+          "mm": 232.5393
+        }
+      ]
+    },
+    "R:cuff>torso": {
+      "min_mm": 30.6628,
+      "worst": [
+        {
+          "frame": 27,
+          "mm": 30.6628
+        },
+        {
+          "frame": 28,
+          "mm": 30.7153
+        }
+      ]
+    }
+  },
+  "motion": {
+    "wrist.L": {
+      "max_speed_ms": 2.711,
+      "at": 344,
+      "max_accel_ms2": 59.91,
+      "accel_at": 343
+    },
+    "elbow.L": {
+      "max_speed_ms": 3.029,
+      "at": 362,
+      "max_accel_ms2": 52.88,
+      "accel_at": 361
+    },
+    "shoulder.L": {
+      "max_speed_ms": 1.41,
+      "at": 29,
+      "max_accel_ms2": 18.23,
+      "accel_at": 19
+    },
+    "head": {
+      "max_speed_ms": 1.467,
+      "at": 29,
+      "max_accel_ms2": 22.53,
+      "accel_at": 19
+    },
+    "pelvis": {
+      "max_speed_ms": 1.068,
+      "at": 19,
+      "max_accel_ms2": 11.89,
+      "accel_at": 19
+    }
+  },
+  "contact": {
+    "L:upperarm>torso": {
+      "min_mm": -13.2833
+    },
+    "R:upperarm>torso": {
+      "min_mm": -12.6694
+    }
+  },
+  "extraPenetrations": [
+    "L:sleeve>kotak -1.6263 mm @309",
+    "L:sleeve>table -1.5782 mm @172",
+    "L:forearm>torso -2.3038 mm @18",
+    "L:cuff>kotak -3.1825 mm @320",
+    "R:forearm>torso -2.2744 mm @9"
+  ],
+  "pass": true
+}

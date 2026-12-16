@@ -9,7 +9,7 @@
 import * as THREE from 'three'
 import type { Rig, Side } from '../core/types.ts'
 import { type HandModel, type HandPose, handModel, handPoseFromChannels, relaxedHand, sleeveRadius } from '../core/handmodel.ts'
-import { TaperedTube } from '../model/index.ts'
+import { TaperedTube, addOutline, outlineMaterial } from '../model/index.ts'
 
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
 const W = (a: readonly number[]) => v3(a[0], a[1], a[2])
@@ -29,6 +29,8 @@ export type ClothedArmOptions = {
   readonly skin: THREE.Material
   readonly handLength: number
   readonly detail?: number
+  /** Ink outline (inverted hull) for the sleeve and, thinner, for the hand; undefined = none. */
+  readonly outline?: { readonly color: string; readonly width: number }
 }
 
 /** Radius of the drawn torso at a height (linear between profile points). */
@@ -52,13 +54,17 @@ export function clothedArm(o: ClothedArmOptions) {
     mesh.scale.set(radii[0], radii[1], radii[2]); mesh.position.set(c[0], c[1], c[2]); parent.add(mesh); return mesh
   }
   const tube = new TaperedTube(seg(58), seg(24, 6), sr.at)
+  const ink = o.outline ? outlineMaterial(o.outline.color, o.outline.width) : undefined
+  const inkHand = o.outline ? outlineMaterial(o.outline.color, Math.min(o.outline.width * 0.3, 0.004)) : undefined
   const sleeve = new THREE.Mesh(tube.geometry, cloth); sleeve.frustumCulled = false; sleeve.name = `sleeve.${side}`; sleeve.userData = { samples: tube.samples, radial: tube.radial }; o.root.add(sleeve)
+  if (ink) addOutline(sleeve, ink).frustumCulled = false
   const cuff = ball(o.root, cloth, [0, 0, 0], [sr.wrist * 1.04, r * 0.3, sr.wrist * 1.04]); cuff.name = `cuff.${side}`
+  if (ink) addOutline(cuff, ink)
 
   // Hand: palm, phalanges, thumb, from the shared model.
   const m: HandModel = handModel(d, side, o.handLength)
   const hand = new THREE.Group(); hand.name = `hand-mesh.${side}`; o.wrist.add(hand)
-  m.palm.forEach((e, k) => { ball(hand, skin, e.center, e.radii).name = `palm.${side}.${k}` })
+  m.palm.forEach((e, k) => { const b = ball(hand, skin, e.center, e.radii); b.name = `palm.${side}.${k}`; if (inkHand) addOutline(b, inkHand) })
   const fingers = m.fingers.map(f => {
     const group = new THREE.Group(); group.position.set(f.base[0], f.base[1], f.base[2]); hand.add(group)
     let parent: THREE.Object3D = group
@@ -66,6 +72,7 @@ export function clothedArm(o: ClothedArmOptions) {
       const joint = new THREE.Group(); parent.add(joint)
       const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(sec.radius, sec.length, seg(6, 2), seg(14, 6)), skin)
       mesh.name = `finger.${side}.${f.index}`
+      if (inkHand) addOutline(mesh, inkHand)
       mesh.position.y = -sec.length / 2; joint.add(mesh)
       const end = new THREE.Group(); end.position.y = -sec.length; joint.add(end); parent = end
       return joint
@@ -73,9 +80,9 @@ export function clothedArm(o: ClothedArmOptions) {
     return { f, group, joints }
   })
   const thumb = new THREE.Group(); thumb.position.set(m.thumb.base[0], m.thumb.base[1], m.thumb.base[2]); hand.add(thumb)
-  ball(thumb, skin, m.thumb.proximal.center, m.thumb.proximal.radii).name = `thumb.${side}`
+  const tp = ball(thumb, skin, m.thumb.proximal.center, m.thumb.proximal.radii); tp.name = `thumb.${side}`; if (inkHand) addOutline(tp, inkHand)
   const thumbTip = new THREE.Group(); thumbTip.position.set(m.thumb.tipJoint[0], m.thumb.tipJoint[1], m.thumb.tipJoint[2]); thumb.add(thumbTip)
-  ball(thumbTip, skin, m.thumb.distal.center, m.thumb.distal.radii).name = `thumb.${side}`
+  const td = ball(thumbTip, skin, m.thumb.distal.center, m.thumb.distal.radii); td.name = `thumb.${side}`; if (inkHand) addOutline(td, inkHand)
 
   const up = v3(0, 1, 0)
   // Rest position of the shoulder joint in the chest frame (to show the girdle's elevation on the sleeve).

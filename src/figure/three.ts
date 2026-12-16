@@ -386,7 +386,7 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
   const clothed: ReturnType<typeof clothedArm>[] = []
   for (const side of ['L', 'R'] as const) {
     if (!rig.joints.some(j => j.id === `shoulder.${side}`)) continue
-    if (articulated) { clothed.push(clothedArm({ root, wrist: anchors[`wrist.${side}`], side, rig, torsoRadius: tr, profile: torsoShape, torsoBottom: bottomY - (d.pelvisHeight + d.spine), torsoHeight: th, cloth: matOf(fig.arms.material, [1, 2]), skin, handLength: fig.arms.handSize, detail })); continue }
+    if (articulated) { clothed.push(clothedArm({ root, wrist: anchors[`wrist.${side}`], side, rig, torsoRadius: tr, profile: torsoShape, torsoBottom: bottomY - (d.pelvisHeight + d.spine), torsoHeight: th, cloth: matOf(fig.arms.material, [1, 2]), skin, handLength: fig.arms.handSize, detail, outline: fig.outline ? { color: fig.outline.color, width: fig.outline.width } : undefined })); continue }
     const s = side === 'L' ? 1 : -1
     const cloth = matOf(fig.arms.material, [1, 2])
     const tubes: Arm['tubes'] = []

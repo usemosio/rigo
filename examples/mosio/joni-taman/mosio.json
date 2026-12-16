@@ -1,0 +1,16 @@
+{
+  "mosio": 1,
+  "name": "joni-di-taman",
+  "width": 1280,
+  "height": 720,
+  "fps": 30,
+  "seed": 7,
+  "background": "#9fd4ee",
+  "libraries": ["gsap@3.15.1", "mosio-three@0.1.0", "three@0.187.0"],
+  "shared": ["shared/rigo-joni.js"],
+  "assets": [],
+  "requires": ["webgl2"],
+  "scenes": [{ "id": "taman", "src": "scenes/01-taman.html", "frames": 270, "seek": "direct" }],
+  "transitions": [],
+  "audio": []
+}

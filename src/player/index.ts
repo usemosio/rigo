@@ -177,7 +177,13 @@ export async function createPlayer(canvas: HTMLCanvasElement, input: SceneSpec |
  * character's clock (it starts `offset` seconds into the host scene). Returns a function that stops listening
  * when the host's onSeek returns one.
  */
-export type MosioHost = { onSeek(cb: (t: number) => void): unknown }
+export type MosioHost = {
+  onSeek(cb: (t: number, frame?: number) => void): unknown
+  /** Mosio's frame-ready barrier: frames wait until done() (runtime.js). Optional in other hosts. */
+  delayFrame?(label: string): { done(): void }
+  /** Mosio's typed failure for the current frame. */
+  fail?(code: string, detail?: string): void
+}
 export function connectMosio(player: Player, o: { host?: MosioHost; offset?: number } = {}): () => void {
   const host = o.host ?? (globalThis as unknown as { __mosio?: MosioHost }).__mosio
   if (!host || typeof host.onSeek !== 'function') throw new Error('connectMosio: window.__mosio.onSeek is not available. Run inside a Mosio scene, or pass { host } (e.g. a test host).')
@@ -186,3 +192,23 @@ export function connectMosio(player: Player, o: { host?: MosioHost; offset?: num
 }
 
 export type { Scene, SceneSpec, SceneEvaluation, ViewAdjust } from '../scene/index.ts'
+
+/**
+ * Create a player and connect it to the Mosio scene host in one step, under Mosio's frame-ready barrier
+ * (`__mosio.delayFrame`), so the first captured frame waits for the character; a failure becomes a typed
+ * frame failure (`E_RIGO_SETUP`) instead of an empty canvas.
+ */
+export async function mountMosio(canvas: HTMLCanvasElement, input: SceneSpec | Scene | SceneEvaluation, o: PlayerOptions & { host?: MosioHost; offset?: number } = {}): Promise<Player> {
+  const host = o.host ?? (globalThis as unknown as { __mosio?: MosioHost }).__mosio
+  const hold = host?.delayFrame?.('rigo:setup')
+  try {
+    const player = await createPlayer(canvas, input, o)
+    connectMosio(player, { host, offset: o.offset })
+    return player
+  } catch (e) {
+    host?.fail?.('E_RIGO_SETUP', String((e as Error)?.message ?? e))
+    throw e
+  } finally {
+    hold?.done()
+  }
+}

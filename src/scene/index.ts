@@ -13,6 +13,10 @@ import type { Diagnostic, Pose, Recipe, Rig } from '../core/types.ts'
 import type { Shape } from '../core/grasp.ts'
 import type { ArmAction, GestureName, HandledObject, Presentation, Support } from '../core/handling.ts'
 import { handlingPerformance, type HandlingPerformance, type HandlingSample } from '../locomotion/performance.ts'
+import { capabilities, type SceneActionName } from '../characters/capabilities.ts'
+import { evaluateShot, performance as shotPerformance, shot, fixedCamera } from '../shot.ts'
+import { sample as sampleShot } from '../core/sample.ts'
+import type { TrackTuple } from '../core/score.ts'
 import type { WalkSegment } from '../locomotion/index.ts'
 
 export const SCENE_VERSION = 1 as const
@@ -132,6 +136,8 @@ export type SceneSpec = {
 export type Scene = SceneSpec & { readonly kind: 'rigo.scene'; readonly version: typeof SCENE_VERSION; readonly fps: number; readonly size: readonly [number, number]; readonly frames: number }
 
 const isGestureAction = (a: SceneAction): a is Gesture => 'gesture' in a
+/** Scenes default to articulated hands (contract v1): a character without `hands` keeps the V5.1 handling path. */
+const withDefaults = (c: CharacterSpec): CharacterSpec => ({ ...c, hands: c.hands ?? 'articulated' })
 
 /** Validate a scene description and fill the defaults. Throws with a precise message on a mistake. */
 export function scene(spec: SceneSpec): Scene {
@@ -143,20 +149,24 @@ export function scene(spec: SceneSpec): Scene {
   const size = spec.size ?? [1080, 1920]
   if (!(size[0] > 0 && size[1] > 0)) fail('size must be [width, height] in pixels')
   if (!spec.character) fail('character is required (a character() spec)')
-  if (spec.character.hands && spec.character.hands !== 'articulated') fail(`character.hands "${spec.character.hands}" is not drawn by the scene path; leave it out (articulated hands are used) or render with shot()/mount()`)
+  const caps = capabilities(withDefaults(spec.character))
   const ids = new Set<string>()
   for (const o of spec.objects ?? []) { if (ids.has(o.id)) fail(`object id "${o.id}" is used twice`); ids.add(o.id) }
   const inTime = (what: string, a: number, b: number) => { if (!(a >= 0 && b > a && b <= spec.duration + 1e-9)) fail(`${what}: start ${a} / end ${b} must satisfy 0 ≤ start < end ≤ duration (${spec.duration} s)`) }
   for (const [i, a] of (spec.actions ?? []).entries()) {
     inTime(`actions[${i}]`, a.start, a.end)
+    const name: SceneActionName = isGestureAction(a) ? a.gesture : a.use === 'drink' ? 'drink' : 'show'
+    const cap = caps.actions[name]
+    if (cap?.support === 'unsupported') fail(`actions[${i}] "${name}" is not supported by character "${spec.character.id}" (${caps.motionPath} motion, hands "${caps.hands.kind}"): ${cap.note}. See capabilities(character).`)
     if (!isGestureAction(a)) { if (!ids.has(a.object)) fail(`actions[${i}] takes "${a.object}", which is not in objects (${[...ids].join(', ') || 'none'})`); if (!spec.table) fail(`actions[${i}]: objects are taken from a table; add scene.table`) }
     else if (!['wave', 'point', 'palm', 'fist'].includes(a.gesture)) fail(`actions[${i}]: unknown gesture "${a.gesture}" (wave, point, palm, fist)`)
   }
   for (const [i, e] of (spec.expressions ?? []).entries()) { inTime(`expressions[${i}]`, e.start, e.end); if (!(e.name in EXPRESSIONS)) fail(`expressions[${i}]: unknown expression "${e.name}" (${Object.keys(EXPRESSIONS).join(', ')})`) }
   for (const [i, l] of (spec.looks ?? []).entries()) inTime(`looks[${i}]`, l.start, l.end)
+  if ((spec.walks ?? []).length && caps.actions.walk.support === 'unsupported') fail(`walks: character "${spec.character.id}" cannot walk (${caps.actions.walk.note})`)
   for (const [i, w] of (spec.walks ?? []).entries()) {
     if (!(w.at >= 0 && w.at < spec.duration)) fail(`walks[${i}].at must be inside the scene`)
-    if (w.to === 'table' && (i > 0 || !spec.table || !(spec.objects ?? []).length)) fail(`walks[${i}].to = 'table' needs a table with objects and must be the first walk; give a floor point [x, z] otherwise`)
+    if (w.to === 'table' && (i > 0 || !spec.table || (caps.motionPath === 'handling' && !(spec.objects ?? []).length))) fail(`walks[${i}].to = 'table' needs a table with objects and must be the first walk; give a floor point [x, z] otherwise`)
   }
   if (Array.isArray(spec.camera)) { if (!spec.camera.length) fail('camera needs at least one key (or "follow")'); for (const [i, k] of spec.camera.entries()) if (!(k.size > 0)) fail(`camera[${i}].size must be positive (visible height in metres)`) }
   return Object.freeze({ ...spec, kind: 'rigo.scene' as const, version: SCENE_VERSION, fps, size: [size[0], size[1]] as const, frames: Math.max(1, Math.round(spec.duration * fps)) })
@@ -198,7 +208,10 @@ export type SceneEvaluation = {
   /** The scene camera for a frame at an aspect ratio (width / height); `adjust` overrides it (preview orbit). */
   view(frame: number, aspect: number, adjust?: ViewAdjust): View
   /** Internal layer, for audits. Not part of the stable contract. */
+  /** Internal layer, for audits: the handling performance (articulated hands only). Not part of the stable contract. */
   readonly performance: HandlingPerformance
+  /** Which motion system drives this character: 'handling' (articulated hands) or 'basic' (semantic verbs). */
+  readonly motionPath: 'handling' | 'basic'
 }
 export type ViewAdjust = { readonly aim?: CameraAim; readonly size?: number; readonly angle?: number; readonly orbit?: number; readonly zoom?: number }
 
@@ -249,7 +262,9 @@ function autoBlinks(seed: number, duration: number): number[] {
 export function evaluateScene(input: SceneSpec | Scene): SceneEvaluation {
   const sc = isScene(input) ? input : scene(input)
   const { fps, frames } = sc
-  const recipe = character({ ...sc.character, hands: 'articulated' })
+  const spec = withDefaults(sc.character)
+  const caps = capabilities(spec)
+  const recipe = character(spec)
   const rig = rigFromRecipe(recipe)
   const viewer = (x = 0): Point => [x, 1.45, 6.5]
   const objects: HandledObject[] = (sc.objects ?? []).map(o => ({ id: o.id, shape: o.shape, rest: { p: [o.at[0], o.at[1], o.at[2]], q: qY(o.yaw ?? 0) } }))
@@ -266,7 +281,8 @@ export function evaluateScene(input: SceneSpec | Scene): SceneEvaluation {
   const walks = sc.walks ?? []
   const first = walks[0]
   const extra: WalkSegment[] = walks.slice(1).map(w => ({ to: w.to === 'table' ? undefined : w.to, at: w.at * fps, face: w.face }))
-  const perf = handlingPerformance(rig, {
+  const basic = caps.motionPath === 'basic'
+  const perf = basic ? basicMotion(sc, rig, recipe, viewer, pointOf) : handlingPerformance(rig, {
     fps, frames, seed: sc.seed ?? 1, start, startHeading: sc.start?.facing,
     stand: first ? (first.to === 'table' ? 'auto' : first.to) : start,
     walkAt: first ? first.at * fps : 0, face: first?.face, walks: extra,
@@ -286,7 +302,9 @@ export function evaluateScene(input: SceneSpec | Scene): SceneEvaluation {
       if (w > 0) for (const k in e) f[k] = (f[k] ?? 0) + e[k] * w
     }
     for (const at of blinks) for (const s of ['L', 'R']) f['lid.' + s] += gate(t, at, at + 0.065, at + 0.088, at + 0.18)
-    for (const [k, v] of Object.entries(engine)) f[k] = v
+    // Engine channels: gaze and hands (the handling layer); on the basic path only gaze and hands too, so faces
+    // (expressions, blinks, lip-sync) come from the same composition for every character.
+    for (const [k, v] of Object.entries(engine)) if (!basic || /^(eye\.|hand\.|pupil)/.test(k)) f[k] = v
     if (m.sip > 0) { f['lid.L'] += 0.45 * m.sip; f['lid.R'] += 0.45 * m.sip; f['mouth.round'] = Math.max(f['mouth.round'], 0.55 * m.sip); f['mouth.open'] = Math.max(f['mouth.open'], 0.12 * m.sip); f.smile *= 1 - 0.7 * m.sip }
     f['brow.L'] += 0.3 * (m.lean ?? 0)
     if (phones.length) lipSync(f, t, phones)
@@ -329,7 +347,62 @@ export function evaluateScene(input: SceneSpec | Scene): SceneEvaluation {
     return { position: [target[0] + 12 * Math.sin(angle), target[1] + (0.8 + lift) * 2.4, target[2] + 12 * Math.cos(angle)], target, height }
   }
   return {
-    scene: sc, recipe, rig, fps, frames, duration: sc.duration, diagnostics: perf.diagnostics, steps: perf.steps, performance: perf,
+    scene: sc, recipe, rig, fps, frames, duration: sc.duration, diagnostics: perf.diagnostics, steps: perf.steps, performance: perf, motionPath: caps.motionPath,
     sample, sampleAt: (sec: number) => sample(sec * fps), view,
   }
+}
+
+// ---------------------------------------------------------------- basic motion path (characters without articulated hands)
+const NEUTRAL_METRICS = { frame: 0, action: -1, contact: 0, grip: 0, gripMin: 0, lift: 0, ikMiss: 0, offset: 0, wristDeg: 0, reachable: true, lean: 0, sip: 0, gesture: {}, arms: {} } as unknown as HandlingSample['metrics']
+const VISEME_OF: Record<string, string> = { a: 'A', e: 'E', ɛ: 'E', ə: 'E', i: 'I', o: 'O', u: 'U', w: 'U', m: 'M', b: 'M', p: 'M', f: 'F', t: 'F', s: 'F', d: 'L', l: 'L', n: 'L', k: 'L', g: 'L', ɡ: 'L', h: 'A' }
+
+/**
+ * The same scene on the shot system's semantic verbs (walkTo, turn, wave, point, present, glanceAt, speak): for
+ * stickman, blocky and other characters without articulated hands. Objects are drawn but not handled (scene()
+ * refuses handling actions for these characters).
+ */
+function basicMotion(sc: Scene, rig: Rig, recipe: Recipe, viewer: () => Point, pointOf: (x: Point | string | undefined) => Point): HandlingPerformance {
+  const fps = sc.fps, F = (t: number) => Math.round(t * fps)
+  const world: Record<string, V3> = { camera: viewer() }
+  const tracks: TrackTuple[] = []
+  let here: FloorPoint = sc.start?.at ?? [0, 0]
+  const speed = 1.05
+  for (const [i, w] of (sc.walks ?? []).entries()) {
+    const to: FloorPoint = w.to === 'table' ? [sc.table!.center[0], sc.table!.center[2] - sc.table!.size[2] / 2 - 0.4] : w.to
+    const d = Math.hypot(to[0] - here[0], to[1] - here[1])
+    const a = F(w.at), b = Math.min(sc.frames, a + Math.max(F(0.8), F(d / speed + 0.3)))
+    world[`walk${i}`] = [to[0], 0, to[1]]
+    tracks.push(['walkTo', a, b, { target: `walk${i}` }])
+    const face = w.face ?? (w.to === 'table' ? 0 : undefined)
+    if (face !== undefined && b + F(0.7) <= sc.frames) tracks.push(['turn', b, b + F(0.7), { face }])
+    here = to
+  }
+  let k = 0
+  const target = (x: Point | string | undefined) => { const n = `pt${k++}`; world[n] = pointOf(x); return n }
+  for (const a of sc.actions ?? []) {
+    if (!isGestureAction(a)) continue // refused by scene() for these characters
+    const hand = a.hand === 'L' ? 'left' : 'right'
+    if (a.gesture === 'wave') tracks.push(['wave', F(a.start), F(a.end), { hand, gaze: 'camera' }])
+    else if (a.gesture === 'point') tracks.push(['point', F(a.start), F(a.end), { hand, target: target(a.target) }])
+    else if (a.gesture === 'palm') tracks.push(['present', F(a.start), F(a.end), { hand, target: target(a.target) }])
+  }
+  for (const l of sc.looks ?? []) tracks.push(['glanceAt', F(l.start), F(l.end), { target: target(l.at) }])
+  for (const line of sc.speech ?? []) {
+    const end = line.end ?? line.start + 0.068 * (line.text?.length ?? 10)
+    const phones = line.phones ?? (line.text ? phonesFromText(line.text, line.start, end) : [])
+    tracks.push(['speak', F(line.start), F(end), { gestures: true, hand: 'right', visemes: phones.map(([t, , p]) => ({ t: t - line.start, v: VISEME_OF[p] ?? 'rest' })) }])
+  }
+  const start = sc.start?.at ?? [0, 0]
+  const s = shot({
+    fps, frames: sc.frames, size: [sc.size[0], sc.size[1]], seed: sc.seed ?? 1, cast: { lead: recipe }, camera: fixedCamera(), stage: { kind: 'studio' },
+    performance: shotPerformance('lead', tracks, { fps, frames: sc.frames, world, start: { p: [start[0], 0, start[1]], yaw: sc.start?.facing ?? 0 } }),
+  })
+  const plan = evaluateShot(s).plans.lead
+  const props = Object.fromEntries((sc.objects ?? []).map(o => [o.id, { p: [o.at[0], o.at[1], o.at[2]] as V3, q: qY(o.yaw ?? 0) }]))
+  const diagnostics = plan.diagnostics.filter(d => d.code !== 'PROCEDURAL_MOUTH') // the scene composes the mouth itself
+  void rig
+  return {
+    rig, diagnostics, steps: [], stand: { position: start, heading: sc.start?.facing ?? 0 },
+    sample: (frame: number) => { const x = sampleShot(plan, frame); return { pose: x.pose, world: x.world, sockets: x.sockets, props, metrics: NEUTRAL_METRICS, owners: {}, hands: undefined } },
+  } as unknown as HandlingPerformance
 }

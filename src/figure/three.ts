@@ -363,6 +363,7 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
   const torso = new THREE.Mesh(fig.torso.shape === 'box' && !fig.torso.profile ? roundedBox(tr * 2, th, tr * 2 * fig.torso.depth, tr * 0.35) : lathe(torsoShape, seg(64, 6), fig.torso.depth), matOf(fig.torso.material, [3, 2]))
   if (fig.torso.shape === 'box' && !fig.torso.profile) torso.position.y = th / 2
   torso.position.y += bottomY - (d.pelvisHeight + d.spine)
+  torso.name = 'torso'; torso.userData = { depth: fig.torso.depth, lathe: !(fig.torso.shape === 'box' && !fig.torso.profile) }
   if (solidTorso) { anchors.spine.add(torso); outline(torso) }
   // Garment details (opt-in): a rolled collar at the neckline, buttons down the front.
   if (solidTorso && fig.torso.collar) { const collar = new THREE.Mesh(new THREE.TorusGeometry(tr * 0.49, tr * 0.098, seg(14, 4), seg(48, 8)), flatMaterial(fig.torso.collar)); collar.rotation.x = P / 2; collar.position.y = d.neck * 0.51; anchors.chest.add(collar) }

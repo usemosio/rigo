@@ -12,7 +12,7 @@ import { solveTwoBone } from './ik.ts'
 import { sideSign } from './rig.ts'
 import type { Diagnostic, Rig, Side } from './types.ts'
 import { type HandModel, type HandPose, handModel, handPoseToChannels, handShape, handSurface, qEulerXYZ, relaxedHand, sleeveRadius } from './handmodel.ts'
-import { type GraspFrame, type Shape, graspFrame, graspFrameQ, halfHeight, mixHand, sdfWorld, solveHand, wristFromFrame, wristTarget } from './grasp.ts'
+import { type GraspFrame, type Shape, graspFrame, graspFrameQ, halfHeight, mixHand, sdfFn, sdfWorld, solveHand, wristFromFrame, wristTarget } from './grasp.ts'
 
 export type World = Readonly<Record<string, Anchor>>
 export type HandledObject = { readonly id: string; readonly shape: Shape; /** Centre of the solid at rest, world space. */ readonly rest: Anchor }
@@ -191,22 +191,35 @@ function swivelClear(plan: HandlingPlan, world: Record<string, Anchor>, props: R
   const d = plan.rig.dims, margin = 0.003
   const axis = norm(sub(B, A))
   const rot = (phi: number): V3 => { const v = sub(E0, A); const c = Math.cos(phi), s = Math.sin(phi); const k = axis; const kv = cross(k, v), kd = dot(k, v); return add(A, add(add(scale(v, c), scale(kv, s)), scale(k, kd * (1 - c)))) }
+  // Only what could touch the arm: objects within reach of the shoulder, supports as given.
+  const reachR = d.upperArm + d.forearm + 0.15
+  const nearF = [...plan.objects.filter(o => dist((props[o.id] ?? o.rest).p, A) < reachR).map(o => sdfFn(o.shape, props[o.id] ?? o.rest)), ...plan.supports.map(supportFn)]
   const clearance = (E: V3) => {
     const w = { ...world, [`shoulder.${side}`]: { p: A, q: world[`shoulder.${side}`].q }, [`elbow.${side}`]: { p: E, q: world[`elbow.${side}`].q }, [`wrist.${side}`]: { p: B, q: world[`wrist.${side}`].q } }
     let m = Infinity
-    for (const q of armPoints(w, side, d)) {
-      for (const o of plan.objects) m = Math.min(m, sdfWorld(o.shape, props[o.id] ?? o.rest, q))
-      for (const sp of plan.supports) m = Math.min(m, supportDistance(sp, q))
-    }
+    const pts = armPoints(w, side, d)
+    for (const f of nearF) for (const q of pts) m = Math.min(m, f(q))
     return m
   }
-  if (clearance(E0) >= margin) return E0
-  // Turn towards whichever side lifts the elbow.
-  const sign = rot(0.1)[1] >= rot(-0.1)[1] ? 1 : -1
-  let lo = 0, hi = 0.9
-  if (clearance(rot(sign * hi)) < margin) return rot(sign * hi)
-  for (let i = 0; i < 12; i++) { const mid = (lo + hi) / 2; if (clearance(rot(sign * mid)) >= margin) hi = mid; else lo = mid }
-  return rot(sign * hi)
+  const c0 = clearance(E0)
+  if (c0 >= margin) return E0
+  // Prefer the side that lifts the elbow; try the other side if that does not clear; keep the smallest turn.
+  const up = rot(0.1)[1] >= rot(-0.1)[1] ? 1 : -1
+  const solve = (sign: number) => {
+    const steps = [0.15, 0.3, 0.45, 0.6, 0.75, 0.9]
+    let prev = 0
+    for (const s of steps) {
+      if (clearance(rot(sign * s)) >= margin) { let lo = prev, hi = s; for (let i = 0; i < 10; i++) { const mid = (lo + hi) / 2; if (clearance(rot(sign * mid)) >= margin) hi = mid; else lo = mid } return hi }
+      prev = s
+    }
+    return Infinity
+  }
+  const a = solve(up), b = a <= 0.45 ? Infinity : solve(-up)
+  if (a === Infinity && b === Infinity) {
+    // Nothing clears: take the best of the two extremes.
+    return clearance(rot(up * 0.9)) >= clearance(rot(-up * 0.9)) ? rot(up * 0.9) : rot(-up * 0.9)
+  }
+  return a <= b ? rot(up * a) : rot(-up * b)
 }
 
 /** Lift clear first, then carry: the height leads the horizontal travel (and trails it on the way back). */
@@ -218,6 +231,7 @@ const UPPER = ['spine', 'chest', 'neck', 'head', 'shoulder.L', 'shoulder.R', 'el
 const LEAN_BASE = 0.129, LEAN_MAX = 0.3
 export const LEAN_LIMITS = { base: LEAN_BASE, max: LEAN_MAX } as const
 const IK_TOL = 0.00002
+const PLAN: PoseOptions = { planning: true }
 
 // --------------------------------------------------------------------------- plan
 export function planHandling(rig: Rig, input: HandlingInput, base: (frame: number) => World): HandlingPlan {
@@ -263,7 +277,7 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
       // Every few frames of the contact, carry and return (breathing and posture move the shoulder).
       for (let u = 0.93; u <= 4.0; u += 0.11) {
         const fr = (t0 + u * k) * fps
-        const r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr)
+        const r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr, PLAN)
         worst = Math.max(worst, r.metrics.ikMiss)
       }
       return worst
@@ -283,8 +297,9 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
         let clear = Infinity
         for (const u of [0.7, 0.85, 0.93, 1.2, 1.5]) {
           const fr = (t0 + u * k) * fps
-          const r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr)
-          for (const q of handPoints(hands[hand], r.world[`wrist.${hand}`], r.hands[hand], true)) clear = Math.min(clear, sdfWorld(obj.shape, obj.rest, q))
+          const r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr, PLAN)
+          const f = sdfFn(obj.shape, obj.rest)
+          for (const q of handPoints(hands[hand], r.world[`wrist.${hand}`], r.hands[hand], true)) clear = Math.min(clear, f(q))
         }
         plan = p
         if (clear >= 0.012) break
@@ -297,22 +312,24 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
     const sides: GraspFrame[] = []
     for (const bias of [0.31, 0.0, 0.62, -0.3, 0.95]) { const gf = graspFrame(obj.shape, objYaw, approach, hands[hand], bias); if (!sides.some(x => Math.abs(wrap(x.yaw - gf.yaw)) < 0.05)) sides.push(gf) }
     const arcs: [number, number, number][] = []
-    for (const up of [0.08, 0.1, 0.124, 0.15, 0.18, 0.22]) for (const back of [-0.041, 0.043]) for (const pre of [0.035, 0.05, 0.02]) arcs.push([up * sizeScale, back * sizeScale, pre * sizeScale])
+    for (const up of [0.08, 0.124, 0.18, 0.24]) for (const back of [-0.041, 0.043]) for (const pre of [0.035, 0.055]) arcs.push([up * sizeScale, back * sizeScale, pre * sizeScale])
     const us = reachable
-      ? [...Array.from({ length: 20 }, (_, i) => 0.05 + i * 0.044), ...Array.from({ length: 12 }, (_, i) => 1.3 + i * 0.2), ...Array.from({ length: 14 }, (_, i) => 3.99 + i * 0.037)]
+      ? [...Array.from({ length: 14 }, (_, i) => 0.05 + i * 0.063), ...Array.from({ length: 8 }, (_, i) => 1.3 + i * 0.3), ...Array.from({ length: 10 }, (_, i) => 3.99 + i * 0.05)]
       : Array.from({ length: 30 }, (_, i) => 0.05 + i * 0.08)
-    const score = (p: ActionPlan) => {
+    const score = (p: ActionPlan, bound = -Infinity) => {
       let other = Infinity, self = Infinity, surface = Infinity, sleeve = Infinity
       for (const u of us) {
+        // Stop as soon as this candidate cannot beat the best one so far.
+        if (Math.min(other - 0.008, self - (reachable ? 0 : 0.01), surface - 0.005, sleeve - 0.005) < bound) break
         const fr = (t0 + u * k) * fps
-        const r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr)
+        const r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr, PLAN)
         const touching = reachable && u > 0.9 && u < 4.02
         const pts = handPoints(hands[hand], r.world[`wrist.${hand}`], r.hands[hand], true)
         const arm = armPoints(r.world, hand, d)
         for (const o of input.objects) {
-          const pose = r.props[o.id]
-          for (const q of pts) { const v = sdfWorld(o.shape, pose, q); if (o.id === a.object) { if (!touching) self = Math.min(self, v) } else other = Math.min(other, v) }
-          for (const q of arm) sleeve = Math.min(sleeve, sdfWorld(o.shape, pose, q))
+          const f = sdfFn(o.shape, r.props[o.id])
+          for (const q of pts) { const v = f(q); if (o.id === a.object) { if (!touching) self = Math.min(self, v) } else other = Math.min(other, v) }
+          for (const q of arm) sleeve = Math.min(sleeve, f(q))
         }
         for (const sp of input.supports ?? []) { for (const q of pts) surface = Math.min(surface, supportDistance(sp, q)); for (const q of arm) surface = Math.min(surface, supportDistance(sp, q) + 0.003) }
       }
@@ -325,15 +342,15 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
       if (Math.abs(wrap(gf.yaw - draft.grasp.yaw)) < 1e-6) return true
       const p = { ...plan, grasp: gf }
       for (const u of [1.0, 1.3, 2.4, 3.66]) {
-        const fr = (t0 + u * k) * fps, r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr)
+        const fr = (t0 + u * k) * fps, r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr, PLAN)
         if (r.metrics.ikMiss > IK_TOL || r.metrics.wristDeg > 50) return false
       }
       return true
     }
-    search: for (const gf of reachable ? sides.filter(sideOk) : [draft.grasp]) for (const poleUp of [0, 0.6, 1]) for (const [up, back, pre] of arcs) {
+    search: for (const gf of reachable ? sides.slice(0, 3).filter(sideOk) : [draft.grasp]) for (const poleUp of [0, 1]) for (const [up, back, pre] of arcs) {
       const p = { ...plan, grasp: gf, poleUp, arcUp: up, arcUpOut: up, arcBack: back, pre }
       // A different grasp side may need a different lean.
-      const sc = score(p)
+      const sc = score(p, bestScore)
       if (sc >= 0) { chosen = p; break search }
       if (sc > bestScore) { bestScore = sc; bestPlan = p; bestRaw = lastRaw }
     }
@@ -344,9 +361,9 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
       const clearOut = (p: ActionPlan) => {
         let m = Infinity
         for (const u of retract) {
-          const fr = (t0 + u * k) * fps, r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr)
+          const fr = (t0 + u * k) * fps, r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr, PLAN)
           const pts = [...handPoints(hands[hand], r.world[`wrist.${hand}`], r.hands[hand], true), ...armPoints(r.world, hand, d)]
-          for (const o of input.objects) for (const q of pts) m = Math.min(m, sdfWorld(o.shape, r.props[o.id], q) - (o.id === a.object ? -0.002 : 0.003))
+          for (const o of input.objects) { const f = sdfFn(o.shape, r.props[o.id]), off = o.id === a.object ? -0.002 : 0.003; for (const q of pts) m = Math.min(m, f(q) - off) }
           for (const sp of input.supports ?? []) for (const q of pts) m = Math.min(m, supportDistance(sp, q) - 0.003)
         }
         return m
@@ -365,7 +382,14 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
 
 /** Signed distance from a world point to a support slab. */
 export function supportDistance(sp: Support, p: V3): number {
-  return sdfWorld({ kind: 'box', size: sp.size, round: 0.0001 }, { p: sp.center, q: qY(sp.yaw ?? 0) }, p)
+  return supportFn(sp)(p)
+}
+const supportCache = new WeakMap<Support, (p: V3) => number>()
+/** Cached signed-distance function of a support slab. */
+export function supportFn(sp: Support): (p: V3) => number {
+  let f = supportCache.get(sp)
+  if (!f) { f = sdfFn({ kind: 'box', size: sp.size, round: 0.0001 }, { p: sp.center, q: qY(sp.yaw ?? 0) }); supportCache.set(sp, f) }
+  return f
 }
 
 /** World-space surface samples of a posed hand. */
@@ -390,7 +414,7 @@ export function armPoints(w: World, side: Side, d: Rig['dims'], coarse = false):
 }
 
 // --------------------------------------------------------------------------- per frame
-export type PoseOptions = { /** Horizontal speed of the base body (m/s): idle motion fades out while walking. */ readonly speed?: number }
+export type PoseOptions = { /** Horizontal speed of the base body (m/s): idle motion fades out while walking. */ readonly speed?: number; /** Planning searches: coarser contact sampling. */ readonly planning?: boolean }
 export function poseHandling(plan: HandlingPlan, base: World, frame: number, opt: PoseOptions = {}): HandlingFrame {
   return poseHandlingWith(plan, base, frame, opt)
 }
@@ -623,10 +647,11 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
     if (!(mine && act!.reachable && c > 0.9)) for (let it = 0; it < 4; it++) {
       const openNow = clamp(0.38 + 0.23 * ready + 0.38 * (mine ? Math.max(ph.open, ph.grip > 0 ? 0 : smoother((c - 0.3) / 0.45)) : 0) - 0.94 * (mine ? ph.grip : 0))
       const hpNow = solveHand(plan.hands[side], { p: arm.B, q: arm.wq }, openNow, i => (mine ? ph.finger(i) : 0), undefined, 0.001, mine ? ph.oppose : 0, relaxedHand(side, t, openNow))
+      const reflexObjs = plan.objects.filter(o => !(mine && o.id === act!.obj.id && (S.u > 2 ? ph.grip > 0 || c > 0.97 : c > 0.5)) && dist((props[o.id] ?? o.rest).p, arm.B) < 0.4).map(o => [o, sdfFn(o.shape, props[o.id] ?? o.rest)] as const)
       let need = 0, worstP: V3 | undefined, worstF: ((p: V3) => number) | undefined
       for (const q of handPoints(plan.hands[side], { p: arm.B, q: arm.wq }, shape ? mixHand(hpNow, shape, gw) : hpNow)) {
-        for (const sp of plan.supports) { const v = 0.003 - supportDistance(sp, q); if (v > need) { need = v; worstP = q; worstF = (x: V3) => supportDistance(sp, x) } }
-        for (const o of plan.objects) if (!(mine && o.id === act!.obj.id && (S.u > 2 ? ph.grip > 0 || c > 0.97 : c > 0.5))) { const pose = props[o.id] ?? o.rest, v = 0.003 - sdfWorld(o.shape, pose, q); if (v > need) { need = v; worstP = q; worstF = (x: V3) => sdfWorld(o.shape, pose, x) } }
+        for (const sp of plan.supports) { const f = supportFn(sp), v = 0.003 - f(q); if (v > need) { need = v; worstP = q; worstF = f } }
+        for (const [o, f] of reflexObjs) { const v = 0.003 - f(q); if (v > need) { need = v; worstP = q; worstF = f } }
       }
       if (need <= 0 || !worstP || !worstF) break
       // Move the wrist straight away from the surface that is too close (its distance gradient).
@@ -652,7 +677,7 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
     const gripAt = (i: number) => (mine ? ph.finger(i) : 0)
     near = mine && act!.reachable && c > 0.5 ? { shape: act!.obj.shape, pose: props[act!.obj.id] } : undefined
     const rel = relaxedHand(side, t, open)
-    let hp = solveHand(plan.hands[side], world[`wrist.${side}`], open, gripAt, near, 0.001 * plan.hands[side].length, mine ? ph.oppose : 0, rel)
+    let hp = solveHand(plan.hands[side], world[`wrist.${side}`], open, gripAt, near, 0.001 * plan.hands[side].length, mine ? ph.oppose : 0, rel, !!opt.planning)
     if (shape) hp = mixHand(hp, shape, gw)
     face[`hand.${side}.open`] = open
     hands[side] = hp

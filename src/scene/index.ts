@@ -13,7 +13,7 @@ import type { Diagnostic, Pose, Recipe, Rig } from '../core/types.ts'
 import type { Shape } from '../core/grasp.ts'
 import type { ArmAction, GestureName, HandledObject, Presentation, Support } from '../core/handling.ts'
 import { handlingPerformance, type HandlingPerformance, type HandlingSample } from '../locomotion/performance.ts'
-import { capabilities, type SceneActionName } from '../characters/capabilities.ts'
+import { capabilities, withSceneDefaults, type SceneActionName } from '../characters/capabilities.ts'
 import { evaluateShot, performance as shotPerformance, shot, fixedCamera } from '../shot.ts'
 import { sample as sampleShot } from '../core/sample.ts'
 import type { TrackTuple } from '../core/score.ts'
@@ -137,7 +137,6 @@ export type Scene = SceneSpec & { readonly kind: 'rigo.scene'; readonly version:
 
 const isGestureAction = (a: SceneAction): a is Gesture => 'gesture' in a
 /** Scenes default to articulated hands (contract v1): a character without `hands` keeps the V5.1 handling path. */
-const withDefaults = (c: CharacterSpec): CharacterSpec => ({ ...c, hands: c.hands ?? 'articulated' })
 
 /** Validate a scene description and fill the defaults. Throws with a precise message on a mistake. */
 export function scene(spec: SceneSpec): Scene {
@@ -149,7 +148,7 @@ export function scene(spec: SceneSpec): Scene {
   const size = spec.size ?? [1080, 1920]
   if (!(size[0] > 0 && size[1] > 0)) fail('size must be [width, height] in pixels')
   if (!spec.character) fail('character is required (a character() spec)')
-  const caps = capabilities(withDefaults(spec.character))
+  const caps = capabilities(withSceneDefaults(spec.character))
   const ids = new Set<string>()
   for (const o of spec.objects ?? []) { if (ids.has(o.id)) fail(`object id "${o.id}" is used twice`); ids.add(o.id) }
   const inTime = (what: string, a: number, b: number) => { if (!(a >= 0 && b > a && b <= spec.duration + 1e-9)) fail(`${what}: start ${a} / end ${b} must satisfy 0 ≤ start < end ≤ duration (${spec.duration} s)`) }
@@ -262,7 +261,7 @@ function autoBlinks(seed: number, duration: number): number[] {
 export function evaluateScene(input: SceneSpec | Scene): SceneEvaluation {
   const sc = isScene(input) ? input : scene(input)
   const { fps, frames } = sc
-  const spec = withDefaults(sc.character)
+  const spec = withSceneDefaults(sc.character)
   const caps = capabilities(spec)
   const recipe = character(spec)
   const rig = rigFromRecipe(recipe)

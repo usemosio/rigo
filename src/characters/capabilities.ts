@@ -25,8 +25,12 @@ export type Capabilities = {
   readonly customization: Readonly<Record<ParamGroup, readonly string[]>>
 }
 
-/** Describe what a character supports. */
-export function capabilities(spec: CharacterSpec): Capabilities {
+/** The defaults scene() applies: a missing `hands` means 'articulated' (the V5.2 scene contract). */
+export const withSceneDefaults = (c: CharacterSpec): CharacterSpec => ({ ...c, hands: c.hands ?? 'articulated' })
+
+/** Describe what a character supports in a scene (scene() defaults applied). */
+export function capabilities(input: CharacterSpec): Capabilities {
+  const spec = withSceneDefaults(input)
   const recipe = character(spec)
   const rig = rigFromRecipe(recipe)
   const handKind = spec.hands ?? 'cartoon'

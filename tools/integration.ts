@@ -168,9 +168,9 @@ if (!opt['skip-render']) {
   const privateImports = exFiles.filter(f => /from '(\.\.\/)+src\//.test(fs.readFileSync(f, 'utf8')))
   steps.push({ step: 'shipped examples use public imports only', ok: exFiles.length > 0 && privateImports.length === 0, ms: 0, detail: privateImports.join(', ') }); console.log(`${privateImports.length || !exFiles.length ? 'FAIL' : 'PASS'} shipped examples use public imports only (${exFiles.length} files)`)
   const exCopy = path.join(consumer, 'examples-check'); fs.cpSync(exRoot, exCopy, { recursive: true })
-  fs.writeFileSync(path.join(consumer, 'tsconfig.examples.json'), JSON.stringify({ extends: './tsconfig.json', include: ['examples-check'] }, null, 2))
+  fs.writeFileSync(path.join(consumer, 'tsconfig.examples.json'), JSON.stringify({ extends: './tsconfig.json', compilerOptions: { resolveJsonModule: true }, include: ['examples-check'] }, null, 2))
   step('shipped examples typecheck in the consumer', npx, ['tsc', '-p', 'tsconfig.examples.json'], consumer)
-  for (const f of exFiles.filter(f => /export default (shot|showcase)\(/.test(fs.readFileSync(f, 'utf8')))) {
+  for (const f of exFiles.filter(f => f.endsWith('.scene.ts') || /export default (shot|showcase|scene)\(/.test(fs.readFileSync(f, 'utf8')))) {
     const rel = path.relative(consumer, f)
     step(`example ${path.relative(exRoot, f)}: verify core + still`, process.execPath, ['-e', `const {execFileSync:x}=require('node:child_process');x(process.execPath,[${JSON.stringify(bin)},'verify','core',${JSON.stringify(rel)}],{stdio:'inherit'});x(process.execPath,[${JSON.stringify(bin)},'still',${JSON.stringify(rel)},'--size','180x320','--frames','0'],{stdio:'inherit'})`], consumer)
   }

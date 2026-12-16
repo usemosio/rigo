@@ -39,6 +39,9 @@ const back = loadCharacter(readFileSync('bu-sri.character.json', 'utf8')).spec  
 - `b.diagnostics` holds the warnings and info that are left, for example `OUTSIDE_RECOMMENDED` when a value is outside
   the tested range. Such a value still renders, but its motion quality is not proven.
 
+To import a saved JSON file in TypeScript (`import def from './bu-sri.character.json' with { type: 'json' }`),
+turn on `"resolveJsonModule": true` in your tsconfig. Then use `loadCharacter(def).spec`, which validates it.
+
 ## 3. Ask what it can do, then direct
 
 ```ts

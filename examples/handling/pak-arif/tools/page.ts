@@ -7,7 +7,7 @@ export async function openPage(html: string, width: number, height: number, quer
   const page = await browser.newPage({ viewport: { width, height: height + 140 } })
   const errors: string[] = []
   page.on('pageerror', e => errors.push(String(e).slice(0, 300)))
-  await page.goto('file://' + path.resolve(html) + query)
+  await page.goto('file://' + path.resolve(html) + query, { timeout: 180000 })
   await page.evaluate(h => { document.querySelector('main')!.setAttribute('style', `flex:none;height:${h}px`); (window as any).onresize() }, height)
   await page.waitForTimeout(250)
   return { browser, page, errors }

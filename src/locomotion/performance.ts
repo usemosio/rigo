@@ -108,7 +108,6 @@ export function handlingPerformance(rig: Rig, o: HandlingPerformanceOptions): Ha
       // Keep the steps only if they made things better.
       // Severity: an unreachable target counts as 1 m of shortfall; clearance shortfalls in metres.
       const bad = (b: typeof built) => b.plan.diagnostics.reduce((acc, dg) => acc + (dg.code === 'UNREACHABLE_TARGET' ? 1 : dg.code === 'APPROACH_CLEARANCE' ? Math.max(0, -(dg.observed ?? 0)) / 1000 : 0), 0)
-      if (process.env.RIGO_DEBUG_STEPS) console.error('corrective', JSON.stringify(corrective), bad(built), '->', bad(next), next.plan.diagnostics.map(dg => dg.code + ':' + dg.target + ':' + dg.observed).join(' '))
       if (bad(next) < bad(built)) built = next
       else { corrective.length = 0; for (const st of built.steps) corrective.push({ action: st.action, to: st.to, at: st.at, from: st.from }); break }
     }

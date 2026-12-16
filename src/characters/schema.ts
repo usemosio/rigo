@@ -128,6 +128,30 @@ const closest = (k: string, keys: readonly string[]) => {
   return bd <= Math.max(2, k.length / 3) ? best : undefined
 }
 
+/** A dependency or incompatibility between parameters (metadata for agents and UIs; validateCharacter applies them). */
+export type CharacterRule = {
+  readonly code: 'INCOMPATIBLE' | 'HIDDEN' | 'IGNORED' | 'NO_LIP_SYNC'
+  readonly severity: 'error' | 'warning' | 'info'
+  /** The parameter the diagnostic is reported on. */
+  readonly path: string
+  /** Every parameter the rule reads. */
+  readonly involves: readonly string[]
+  /** Plain-language statement of the rule. */
+  readonly rule: string
+  readonly message: string | ((spec: object) => string)
+  readonly fix?: string
+  readonly applies: (spec: object) => boolean
+}
+const at = (spec: object, path: string) => get(spec, path)
+export const CHARACTER_RULES: readonly CharacterRule[] = [
+  { code: 'INCOMPATIBLE', severity: 'warning', path: 'top.sleeves', involves: ['hands', 'top.sleeves'], rule: 'Articulated hands are always drawn with a long sleeve.', message: 'Articulated hands are drawn with a long sleeve; the sleeve setting is ignored.', applies: s => at(s, 'hands') === 'articulated' && at(s, 'top.sleeves') !== undefined && at(s, 'top.sleeves') !== 'long' },
+  { code: 'INCOMPATIBLE', severity: 'error', path: 'limbs.arms', involves: ['hands', 'limbs.arms'], rule: 'Articulated hands need tube arms.', message: s => `Articulated hands need tube arms (got "${String(at(s, 'limbs.arms'))}").`, fix: 'remove limbs.arms, or use hands "cartoon"/"mitten"/"none"', applies: s => at(s, 'hands') === 'articulated' && at(s, 'limbs.arms') !== undefined && at(s, 'limbs.arms') !== 'tube' },
+  { code: 'INCOMPATIBLE', severity: 'warning', path: 'limbs.arms', involves: ['proportions.torsoShape', 'limbs.arms'], rule: 'A stroke torso goes with stroke arms and legs.', message: 'A stroke torso reads best with stroke arms and legs.', applies: s => at(s, 'proportions.torsoShape') === 'stroke' && at(s, 'limbs.arms') !== 'stroke' },
+  { code: 'HIDDEN', severity: 'info', path: 'hair.style', involves: ['headwear.kind', 'hair.style'], rule: 'A hijab hides the hair (a bun shows as a covered bump).', message: 'Hair is hidden under a hijab (a bun shows as a covered bump).', applies: s => at(s, 'headwear.kind') === 'hijab' && !!at(s, 'hair.style') && at(s, 'hair.style') !== 'bun' },
+  { code: 'IGNORED', severity: 'info', path: 'headwear.side', involves: ['headwear.kind', 'headwear.side'], rule: 'headwear.side applies to a beret only.', message: 'headwear.side only applies to a beret.', applies: s => at(s, 'headwear.side') !== undefined && at(s, 'headwear.kind') !== 'beret' },
+  { code: 'NO_LIP_SYNC', severity: 'info', path: 'face.mouth.style', involves: ['face.mouth.style'], rule: 'Without a mouth there is no lip-sync.', message: 'Without a mouth, speech has no lip-sync.', applies: s => at(s, 'face.mouth.style') === 'none' },
+]
+
 /** Check a character definition against the schema: types, ranges, options, unknown fields, incompatibilities. */
 export function validateCharacter(input: unknown): CharacterValidation {
   const out: CharacterDiagnostic[] = []
@@ -168,14 +192,8 @@ export function validateCharacter(input: unknown): CharacterValidation {
     }
   }
   walk(spec, '')
-  // Dependencies and incompatibilities.
-  const hands = get(spec, 'hands'), sleeves = get(spec, 'top.sleeves'), arms = get(spec, 'limbs.arms')
-  if (hands === 'articulated' && sleeves !== undefined && sleeves !== 'long') add({ code: 'INCOMPATIBLE', severity: 'warning', path: 'top.sleeves', message: 'Articulated hands are drawn with a long sleeve; the sleeve setting is ignored.' })
-  if (hands === 'articulated' && arms !== undefined && arms !== 'tube') add({ code: 'INCOMPATIBLE', severity: 'error', path: 'limbs.arms', message: `Articulated hands need tube arms (got "${String(arms)}").`, fix: 'remove limbs.arms, or use hands "cartoon"/"mitten"/"none"' })
-  if (get(spec, 'proportions.torsoShape') === 'stroke' && get(spec, 'limbs.arms') !== 'stroke') add({ code: 'INCOMPATIBLE', severity: 'warning', path: 'limbs.arms', message: 'A stroke torso reads best with stroke arms and legs.' })
-  if (get(spec, 'headwear.kind') === 'hijab' && get(spec, 'hair.style') && get(spec, 'hair.style') !== 'bun') add({ code: 'HIDDEN', severity: 'info', path: 'hair.style', message: 'Hair is hidden under a hijab (a bun shows as a covered bump).' })
-  if (get(spec, 'headwear.side') !== undefined && get(spec, 'headwear.kind') !== 'beret') add({ code: 'IGNORED', severity: 'info', path: 'headwear.side', message: 'headwear.side only applies to a beret.' })
-  if (get(spec, 'face.mouth.style') === 'none') add({ code: 'NO_LIP_SYNC', severity: 'info', path: 'face.mouth.style', message: 'Without a mouth, speech has no lip-sync.' })
+  // Dependencies and incompatibilities (the CHARACTER_RULES table).
+  for (const r of CHARACTER_RULES) if (r.applies(spec)) add({ code: r.code, severity: r.severity, path: r.path, message: typeof r.message === 'function' ? r.message(spec) : r.message, ...(r.fix ? { fix: r.fix } : {}) })
   const pers = get(spec, 'personality')
   if (pers && typeof pers === 'object') for (const [k, v] of Object.entries(pers as Record<string, unknown>)) if (!['energy', 'tension', 'confidence', 'age', 'expressiveness'].includes(k)) add({ code: 'UNKNOWN_FIELD', severity: 'warning', path: `personality.${k}`, message: `"${k}" is not a personality trait.` }); else if (typeof v !== 'number' || v < 0 || v > 1) add({ code: 'VALUE_INVALID', severity: 'error', path: `personality.${k}`, message: `${k} must be a number 0…1.` })
   return { ok: !out.some(d => d.severity === 'error'), diagnostics: out }
@@ -201,6 +219,6 @@ export function loadCharacter(json: string | object): { spec: CharacterSpec; dia
 export function characterSchema() {
   const groups: Record<ParamGroup, CharacterParam[]> = { identity: [], body: [], appearance: [], face: [], clothing: [], style: [], motion: [] }
   for (const p of CHARACTER_PARAMS) groups[p.group].push(p)
-  return { id: CHARACTER_SCHEMA_ID, foundations: FOUNDATION_NAMES, expressions: Object.keys(EXPRESSIONS), groups, parameters: CHARACTER_PARAMS }
+  return { id: CHARACTER_SCHEMA_ID, foundations: FOUNDATION_NAMES, expressions: Object.keys(EXPRESSIONS), groups, parameters: CHARACTER_PARAMS, rules: CHARACTER_RULES.map(({ applies, message, ...r }) => r) }
 }
 export const paramAt = (path: string) => byPath.get(path)

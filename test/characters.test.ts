@@ -111,3 +111,8 @@ test('a definition written as a JSON file loads through the public API', () => {
   const txt = readFileSync(new URL('../examples/scenes/joni.character.json', import.meta.url), 'utf8')
   assert.equal(loadCharacter(txt).spec.id, (joni as CharacterSpec).id)
 })
+
+test('generated character docs are up to date with the parameter table', async () => {
+  const { execFileSync } = await import('node:child_process')
+  assert.doesNotThrow(() => execFileSync(process.execPath, [new URL('../tools/character-docs.ts', import.meta.url).pathname, '--check'], { stdio: 'pipe' }))
+})

@@ -249,6 +249,19 @@ function swivelClear(plan: HandlingPlan, world: Record<string, Anchor>, props: R
  * the spine (radius from the actor's torso), the arm swings out about the shoulder by the smallest angle that
  * clears it. Returns the new elbow and wrist, or undefined when nothing is needed.
  */
+/** Approximate signed distance (metres, < 0 inside) from a point with radius r to the trunk around the spine. */
+export function trunkDistance(d: Rig['dims'], world: Readonly<Record<string, Anchor>>, p: V3, r = 0): number {
+  const pel = world.pelvis?.p, top = world.neck?.p
+  if (!pel || !top) return Infinity
+  const axis = norm(sub(top, pel)), H = len(sub(top, pel))
+  const fwdT = norm(qRotate(world.chest?.q ?? world.pelvis.q, [0, 0, 1])), lat = norm(cross(axis, fwdT))
+  const rx = d.torsoDepth ?? 0.15, rz = rx * 0.88
+  const v = sub(p, pel), h = dot(v, axis)
+  if (h < 0.15 * H || h > 0.95 * H) return Infinity
+  const x = dot(v, lat), z = dot(v, fwdT), e = Math.hypot(x / rx, z / rz)
+  return (e - 1) * Math.min(rx, rz) - r
+}
+
 function torsoClear(d: Rig['dims'], world: Record<string, Anchor>, side: Side, A: V3, E: V3, B: V3, wq: Q, handLen: number): { E: V3; B: V3; wq: Q } | undefined {
   const pel = world.pelvis?.p, top = world.neck?.p
   if (!pel || !top) return undefined
@@ -389,6 +402,9 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
           for (const q of arm) sleeve = Math.min(sleeve, f(q))
         }
         for (const sp of input.supports ?? []) { for (const q of pts) surface = Math.min(surface, supportDistance(sp, q)); for (const q of arm) surface = Math.min(surface, supportDistance(sp, q) + 0.003) }
+        // The forearm and the hand must not cross through the trunk to get there.
+        const E = r.world[`elbow.${hand}`].p, B = r.world[`wrist.${hand}`].p, sr = sleeveRadius(d)
+        for (const f of [0.35, 0.65, 0.95]) sleeve = Math.min(sleeve, trunkDistance(d, r.world, lerp3(E, B, f), sr.at(0.55 + 0.45 * f)) + 0.005)
       }
       lastRaw = Math.min(other, self - (reachable ? 0 : 0.01), surface, sleeve)
       return Math.min(other - 0.008, self - (reachable ? 0 : 0.01), surface - 0.005, sleeve - 0.005)

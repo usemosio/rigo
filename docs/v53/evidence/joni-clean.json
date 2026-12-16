@@ -1,0 +1,69 @@
+{
+  "tarball": "usemosio-rigo-0.1.0.tgz",
+  "mosio": "/home/user/mosio/target/release/mosio",
+  "seekHashesEqual": true,
+  "frameHashes": {
+    "replay": {
+      "0": "3e259aaaddb7d7df17d90477a71b41835311c442a0288174f28790a972b00412",
+      "45": "853142b96ff72f2d41b75338d6d80bd6a89fb1db6fbb001d3a4e5548c4a4f2d0",
+      "120": "561e371bbfae9f622947e81dce20643cf3432e9afa486a387d4ccc50d9480b11",
+      "200": "a5682f74a5f4dfd47c6e7daa3483917716196ceac8d05efe47ce9328684bd1fa",
+      "269": "4fd8a96b5763013ded656bb74cd3e11327642d8269e3474f254f53ad30343a71"
+    },
+    "direct": {
+      "0": "3e259aaaddb7d7df17d90477a71b41835311c442a0288174f28790a972b00412",
+      "45": "853142b96ff72f2d41b75338d6d80bd6a89fb1db6fbb001d3a4e5548c4a4f2d0",
+      "120": "561e371bbfae9f622947e81dce20643cf3432e9afa486a387d4ccc50d9480b11",
+      "200": "a5682f74a5f4dfd47c6e7daa3483917716196ceac8d05efe47ce9328684bd1fa",
+      "269": "4fd8a96b5763013ded656bb74cd3e11327642d8269e3474f254f53ad30343a71"
+    }
+  },
+  "results": [
+    {
+      "step": "build library",
+      "ok": true,
+      "ms": 5082
+    },
+    {
+      "step": "npm pack",
+      "ok": true,
+      "ms": 6250
+    },
+    {
+      "step": "install tarball",
+      "ok": true,
+      "ms": 2392
+    },
+    {
+      "step": "build Rigo layer",
+      "ok": true,
+      "ms": 171
+    },
+    {
+      "step": "mosio check",
+      "ok": true,
+      "ms": 83
+    },
+    {
+      "step": "mosio frames (replayed, as a render)",
+      "ok": true,
+      "ms": 4187
+    },
+    {
+      "step": "mosio frames (direct, scrambled order)",
+      "ok": true,
+      "ms": 5619
+    },
+    {
+      "step": "mosio stills",
+      "ok": true,
+      "ms": 3534
+    },
+    {
+      "step": "mosio render",
+      "ok": true,
+      "ms": 47516
+    }
+  ],
+  "pass": true
+}

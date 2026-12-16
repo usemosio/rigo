@@ -1,0 +1,69 @@
+{
+  "pass": true,
+  "checks": [
+    {
+      "name": "four foundations",
+      "ok": true,
+      "detail": [
+        "stylized",
+        "cartoon",
+        "stickman",
+        "blocky"
+      ]
+    },
+    {
+      "name": "schema metadata",
+      "ok": true
+    },
+    {
+      "name": "deterministic generation",
+      "ok": true
+    },
+    {
+      "name": "overrides win",
+      "ok": true
+    },
+    {
+      "name": "generator version recorded",
+      "ok": true
+    },
+    {
+      "name": "save/load round trip",
+      "ok": true
+    },
+    {
+      "name": "validation diagnostic with fix",
+      "ok": true,
+      "detail": [
+        {
+          "code": "VALUE_INVALID",
+          "severity": "error",
+          "path": "hair.style",
+          "message": "Hair: \"spikey\" is not one of none, short, bun, bob, spiky, long",
+          "fix": "did you mean \"spiky\"?"
+        }
+      ]
+    },
+    {
+      "name": "stylized handles objects",
+      "ok": true
+    },
+    {
+      "name": "stickman: objects unsupported, gestures supported",
+      "ok": true
+    },
+    {
+      "name": "scene refuses an unsupported action with a clear message",
+      "ok": true,
+      "detail": "scene: actions[0] \"show\" is not supported by character \"stickman-ujang\" (basic motion, hands \"none\"): object handling needs articulated hands (hands: \"articulated\"). See capabilities(character)."
+    },
+    {
+      "name": "bu-sri: seek is order-independent",
+      "ok": true
+    },
+    {
+      "name": "ujang: seek is order-independent",
+      "ok": true
+    }
+  ]
+}

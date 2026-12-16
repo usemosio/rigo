@@ -8,7 +8,7 @@
 // with scene-specific timing, object indices and contact maths moved out of the renderer.
 import * as THREE from 'three'
 import type { Rig, Side } from '../core/types.ts'
-import { type HandModel, type HandPose, handModel, handPoseFromChannels, relaxedHand } from '../core/handmodel.ts'
+import { type HandModel, type HandPose, handModel, handPoseFromChannels, relaxedHand, sleeveRadius } from '../core/handmodel.ts'
 import { TaperedTube } from '../model/index.ts'
 
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
@@ -44,16 +44,16 @@ export function clothedArm(o: ClothedArmOptions) {
   const { side, rig, cloth, skin } = o
   const s = side === 'L' ? 1 : -1, d = rig.dims, H = d.height, tr = o.torsoRadius, L = d.upperArm + d.forearm
   const det = o.detail ?? 1, seg = (n: number, min = 6) => Math.max(min, Math.round(n * det))
-  const r = Math.min(0.134 * L, Math.max(0.034 * H, 0.26 * tr))
+  const sr = sleeveRadius(d, tr), r = sr.base
   const bottom = o.torsoBottom, h = o.torsoHeight
   const seatY = (14 / 18) * h, seatR = profileAt(o.profile, seatY)
   const ball = (parent: THREE.Object3D, m: THREE.Material, c: readonly number[], radii: readonly number[]) => {
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, seg(22), seg(16, 4)), m)
     mesh.scale.set(radii[0], radii[1], radii[2]); mesh.position.set(c[0], c[1], c[2]); parent.add(mesh); return mesh
   }
-  const tube = new TaperedTube(seg(58), seg(24, 6), u => r * (1.22 - 0.56 * u + 0.084 * Math.sin(Math.PI * u * 2) ** 2))
+  const tube = new TaperedTube(seg(58), seg(24, 6), sr.at)
   const sleeve = new THREE.Mesh(tube.geometry, cloth); sleeve.frustumCulled = false; sleeve.name = `sleeve.${side}`; o.root.add(sleeve)
-  const cuff = ball(o.root, cloth, [0, 0, 0], [r * 0.692, r * 0.3, r * 0.692])
+  const cuff = ball(o.root, cloth, [0, 0, 0], [sr.wrist * 1.04, r * 0.3, sr.wrist * 1.04])
 
   // Hand: palm, phalanges, thumb, from the shared model.
   const m: HandModel = handModel(d, side, o.handLength)

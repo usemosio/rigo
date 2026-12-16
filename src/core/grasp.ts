@@ -61,7 +61,27 @@ export function graspFrame(shape: Shape, objectYaw: number, approachYaw: number,
     }
   }
   const b = m.length
-  return { yaw, reach, wristOffset: [m.s * (0.155 * b + reach + PALM_GAP), 0, -0.325 * b] }
+  const g: GraspFrame = { yaw, reach, wristOffset: [m.s * (0.155 * b + reach + PALM_GAP), 0, -0.325 * b] }
+  return refineGrasp(g, shape, m, objectYaw)
+}
+
+/**
+ * Sets the palm's stand-off from the actual palm surface: the open hand is placed at the grasp, the closest
+ * palm sample is measured against the object, and the wrist is moved along the palm normal until that
+ * distance is exactly PALM_GAP.
+ */
+export function refineGrasp(g: GraspFrame, shape: Shape, m: HandModel, objectYaw = g.yaw): GraspFrame {
+  const frameQ = qY(g.yaw), wq = wristFromFrame(frameQ)
+  const palm = m.palm.flatMap(e => ellipsoidPoints(e))
+  const pose = { p: [0, 0, 0] as V3, q: qY(objectYaw) }
+  let off = g.wristOffset
+  for (let it = 0; it < 3; it++) {
+    const wrist = { p: qRotate(frameQ, off), q: wq }
+    let min = Infinity
+    for (const v of palm) min = Math.min(min, sdfWorld(shape, pose, transformPoint(wrist, v)))
+    off = [off[0] + m.s * (PALM_GAP - min), off[1], off[2]]
+  }
+  return { ...g, wristOffset: off }
 }
 
 /** World orientation of the grasp frame for a presentation rotation `show` (applied in world space). */
@@ -77,7 +97,7 @@ export type FingerTiming = { readonly grip: number; readonly gripAt: (finger: nu
  * (sequential closing and release come from the caller's timing). When an object is given, every phalanx is
  * closed only until the remaining finger, held straight, would come within `clearance` of the surface.
  */
-export function solveHand(m: HandModel, wrist: Anchor, open: number, gripAt: (finger: number) => number, object?: { shape: Shape; pose: Anchor }, clearance = 0.001 * m.length): HandPose {
+export function solveHand(m: HandModel, wrist: Anchor, open: number, gripAt: (finger: number) => number, object?: { shape: Shape; pose: Anchor }, clearance = 0.001 * m.length, oppose = 1, relaxed?: HandPose): HandPose {
   const s = m.s, gripMean = (gripAt(0) + gripAt(1) + gripAt(2) + gripAt(3)) / 4
   const toObj = (pLocal: V3) => object ? sdfWorld(object.shape, object.pose, transformPoint(wrist, pLocal)) : Infinity
   const curls: [number, number, number][] = []
@@ -106,18 +126,21 @@ export function solveHand(m: HandModel, wrist: Anchor, open: number, gripAt: (fi
     }
     curls.push(c)
   }
-  // Thumb: wraps over the top of the grip; closes until it touches, like the fingers.
+  // Thumb: opposes (swings from alongside the palm to over the grip) as the hand prepares, then closes
+  // until it touches, like the fingers. `oppose` 0 keeps the relaxed thumb.
   const close = clamp(1 - open)
-  const pose = (w: number) => ({ x: -2.84, z: -s * w * (0.19 + 0.52 * close), tip: -s * w * 0.64 * close })
+  const rest = relaxed?.thumb ?? { x: -0.48 - 0.48 * open, z: -s * (0.25 + 0.44 * (1 - open)), tip: -s * (0.16 + 0.51 * (1 - open)) }
+  const k = smooth(oppose)
+  const pose = (w: number) => ({ x: lerp(rest.x, -2.84, k), z: lerp(rest.z, -s * w * (0.19 + 0.52 * close), k), tip: lerp(rest.tip, -s * w * 0.64 * close, k) })
   let w = 1
-  if (object && close > 0) {
-    const proxPts = ellipsoidPoints(m.thumb.proximal, 14, 10), distPts = ellipsoidPoints(m.thumb.distal, 14, 10)
+  if (object && close > 0 && k > 0) {
+    const proxPts = ellipsoidPoints(m.thumb.proximal), distPts = ellipsoidPoints(m.thumb.distal)
     const ok = (ww: number) => {
       const th = thumbFrames(m, pose(ww))
       for (const [fr, pts] of [[th.proximal, proxPts], [th.distal, distPts]] as const) for (const v of pts) if (toObj(add(fr.origin, qRotate(fr.q, v))) < clearance) return false
       return true
     }
-    if (!ok(1)) { let lo = 0, hi = 1; for (let k = 0; k < 12; k++) { const mid = (lo + hi) / 2; if (ok(mid)) lo = mid; else hi = mid } w = lo }
+    if (!ok(1)) { let lo = 0, hi = 1; for (let it = 0; it < 14; it++) { const mid = (lo + hi) / 2; if (ok(mid)) lo = mid; else hi = mid } w = lo }
   }
   return { spread, curls, thumb: pose(w) }
 }

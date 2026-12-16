@@ -1,0 +1,13 @@
+{
+  "note": "Ganti dua warna baju (#b83926→#1e5858, #cc4528→#368575). Hanya input karakter yang berubah (matriks V5.1 audit/probe.py); scene, kamera, seed, timing, meja dan benda sama.",
+  "character": {
+    "top": {
+      "color": "#1e5858",
+      "colors": [
+        "#368575",
+        "#772721",
+        "#f8b355"
+      ]
+    }
+  }
+}

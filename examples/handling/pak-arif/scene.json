@@ -1,5 +1,5 @@
 {
-  "_comment": "Pak Arif · three objects. Scene data only: character, table, objects (solids the engine grips), choreography (frames at 24 fps, presentation turns). The head rests low on the collar: rig.headCenter is 3.2 cm below the default for these proportions.",
+  "_comment": "Pak Arif · three objects. Scene data only: character, table, objects (solids the engine grips), choreography (frames at 24 fps, presentation turns). The head rests low on the collar (proportions.headDrop, in head radii).",
   "fps": 24,
   "frames": 384,
   "size": [
@@ -49,7 +49,8 @@
       "shoulders": 0.745,
       "belly": 0.42,
       "build": 0.44,
-      "legRatio": 0.45
+      "legRatio": 0.45,
+      "headDrop": 0.142
     },
     "top": {
       "kind": "shirt",
@@ -69,10 +70,7 @@
       "color": "#283f53"
     },
     "shoes": "#472d26",
-    "hands": "articulated",
-    "rig": {
-      "headCenter": 0.1225
-    }
+    "hands": "articulated"
   },
   "table": {
     "id": "table",

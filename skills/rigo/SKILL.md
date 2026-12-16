@@ -14,8 +14,8 @@ grasping, fingers, gaze, blinking and lip-sync. Never set bones, IK, finger angl
 ## 1. Install
 
 ```bash
-npm install ./usemosio-rigo-<version>.tgz three@0.172.0 esbuild playwright
-npx playwright install chromium   # skip if Chromium is already available
+npm install ./usemosio-rigo-<version>.tgz three@0.172.0 esbuild playwright@1.63.0
+npx playwright install chromium   # the Chromium that matches this Playwright; skip if already installed
 npx rigo doctor
 ```
 
@@ -48,7 +48,7 @@ export default scene({
 ```
 
 ```bash
-npx rigo verify core scene.ts                       # validates and evaluates, prints diagnostics
+npx rigo verify core scene.ts                       # validates, evaluates, lists diagnostics; FAILS if an action cannot happen
 npx rigo still scene.ts --frames 0,100,170,250      # → out/stills/tea-1080x1920-f000.png …
 npx rigo preview scene.ts                           # http://127.0.0.1:5173/?ui=1 (scrub, play, orbit)
 npx rigo render scene.ts [--size 1920x1080]         # → out/video/tea-<W>x<H>.mp4 (+ provenance)
@@ -79,7 +79,8 @@ local preview/render without Mosio: [mosio.md](mosio.md).
 | `BLOCKED_APPROACH` | No path for the hand without touching a neighbour: space the objects ≥ 0.15 m apart |
 | `SUPPORT_TOO_HIGH` | Table top at shoulder height: lower the table or make the character taller |
 | `CORRECTIVE_STEP` (info) | The character sidesteps before reaching; fine. Give it ~0.6 s before the action |
-| Character cut off | Raise camera `size` (visible height, m) or aim `body`; portrait needs ~1.3 × height |
+| Character cut off | Raise camera `size` (metres across the frame's SHORT side: the width in portrait); full body in portrait ≈ 1.1 × height |
+| `Cannot find package '@usemosio/rigo'` from still/render | Keep `RIGO_OUT` inside your project (the page bundle is built there and resolves packages from it) |
 | Hand at the face during a wave | Character still turning when the wave starts: start gestures ≥ 0.5 s after a walk ends |
 | Black or empty frames | WebGL missing: headless Chromium needs `--use-angle=swiftshader --enable-unsafe-swiftshader` (the CLI does this) |
 
@@ -93,7 +94,7 @@ the shot API below.
 
 # Shot API (multi-actor, other characters and styles)
 
-Work loop (always): **write shot file → `rigo verify core` → `rigo inspect` → `rigo still` key frames → look at them → fix → `rigo render` → `rigo verify full`**.
+Work loop for shot files (always): **write shot file → `rigo verify core` → `rigo inspect` (shot files only) → `rigo still` key frames → look at them → fix → `rigo render` → `rigo verify full`**.
 Never claim a video is good without looking at stills (Read the PNGs) and a passing `verify full`.
 
 ```bash

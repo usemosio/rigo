@@ -319,7 +319,9 @@ export function evaluateScene(input: SceneSpec | Scene): SceneEvaluation {
     }
     const pa = aimAt(adjust.aim ?? a.aim), pb = aimAt(adjust.aim ?? b.aim)
     const target: V3 = [pa[0] + (pb[0] - pa[0]) * u, pa[1] + (pb[1] - pa[1]) * u, pa[2] + (pb[2] - pa[2]) * u]
-    const size = (adjust.size ?? a.size + (b.size - a.size) * u) / (adjust.zoom ?? 1)
+    // 'follow' (no keys): full body with margin, whatever the aspect (visible height ≈ 1.35 × the character).
+    const keyed = adjust.size ?? (Array.isArray(sc.camera) ? a.size + (b.size - a.size) * u : 1.35 * rig.height * Math.min(1, aspect))
+    const size = keyed / (adjust.zoom ?? 1)
     const angle = (adjust.angle ?? (a.angle ?? 0) + ((b.angle ?? 0) - (a.angle ?? 0)) * u) + (adjust.orbit ?? 0)
     const lift = (a.lift ?? 0) + ((b.lift ?? 0) - (a.lift ?? 0)) * u
     const height = Math.max(size, size / aspect)

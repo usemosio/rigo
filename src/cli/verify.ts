@@ -13,7 +13,7 @@ import { evaluateShot, type Shot } from '../shot.ts'
 import type { Expectation } from './expect.ts'
 import { FFMPEG, FFPROBE, decodeGray, run } from './media.ts'
 
-export type Problem = { code: string; detail: string; file?: string }
+export type Problem = { code: string; detail: string; file?: string; severity?: 'error' | 'warning' | 'info' }
 export type Report = { ok: boolean; problems: Problem[]; info: Record<string, unknown> }
 const report = (problems: Problem[], info: Record<string, unknown> = {}): Report => ({ ok: problems.length === 0, problems, info })
 
@@ -43,7 +43,10 @@ export function verifyScene(sc: Scene): Report {
   const problems: Problem[] = []
   let ev
   try { ev = evaluateScene(sc) } catch (e) { return report([{ code: 'COMPILE_FAILED', detail: (e as Error).message }]) }
-  for (const d of ev.diagnostics) if (d.severity === 'error') problems.push({ code: `PLAN_${d.code}`, detail: `@${d.frame}: ${d.suggestion}` })
+  // An authored action that will not happen (out of reach, blocked, table at shoulder height) fails the check;
+  // other warnings are printed but do not fail it; info diagnostics (a corrective step) are listed in info.
+  const FAILS = ['UNREACHABLE_TARGET', 'BLOCKED_APPROACH', 'SUPPORT_TOO_HIGH']
+  for (const d of ev.diagnostics) problems.push({ code: `PLAN_${d.code}`, severity: d.severity === 'error' || FAILS.includes(d.code) ? 'error' : d.severity === 'info' ? 'info' : 'warning', detail: `${(d.frame / ev.fps).toFixed(2)} s${d.target ? ` (${d.target})` : ''}: ${d.suggestion}` })
   const rec = (f: number) => { const s = ev.sample(f); return JSON.stringify([s.pose.root, s.pose.local, s.pose.face, s.props]) }
   const frames = [...new Set([0, ev.frames - 1, Math.floor(ev.frames / 2), ...Array.from({ length: 12 }, (_, i) => Math.floor(((i + 0.5) * ev.frames) / 12))])]
   const forward = frames.map(rec), reverse = [...frames].reverse().map(rec).reverse()
@@ -51,7 +54,7 @@ export function verifyScene(sc: Scene): Report {
   const fresh = evaluateScene(sc)
   if (frames.some(f => JSON.stringify((({ pose, props }) => [pose.root, pose.local, pose.face, props])(fresh.sample(f))) !== rec(f))) problems.push({ code: 'NONDETERMINISTIC', detail: 'a second evaluation gave different poses' })
   for (let f = 0; f < ev.frames; f++) if (rec(f).includes('null')) { problems.push({ code: 'NON_FINITE', detail: `frame ${f}` }); break }
-  return report(problems, { diagnostics: ev.diagnostics.map(d => `${d.severity}:${d.code}@${d.frame}`), frames: ev.frames, fps: ev.fps })
+  return { ok: !problems.some(p => (p.severity ?? 'error') === 'error'), problems, info: { diagnostics: ev.diagnostics.map(d => `${d.severity}:${d.code}@${(d.frame / ev.fps).toFixed(2)}s`), frames: ev.frames, fps: ev.fps } }
 }
 
 export type MediaOptions = { blankFraction?: number; frozenRun?: number; frozenFraction?: number; motionEpsilon?: number; requireReferences?: boolean }

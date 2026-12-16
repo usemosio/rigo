@@ -181,6 +181,23 @@ for (const name of ['control', 'short', 'shortArm']) test(`V5.1 matrix "${name}"
   for (const [id, k] of Object.entries<any>(a)) assert.ok(k.pen >= -0.00001 && k.gap <= 0.001 && k.ik <= 0.001 && k.ret <= 0.001, `${name}/${id} ${JSON.stringify(k)}`)
 })
 
+test('no way to take an object without the hand entering a neighbour: reported as blocked, not lifted, hand clear', () => {
+  // A very large head (outside the supported range) leaves no clean path to the box past the orange.
+  const r = rigOf(merge(spec, { proportions: { headRatio: 0.45 } }))
+  const P = run(scene.objects, scene.actions, scene.table, undefined, r)
+  const d = P.diagnostics.find(x => x.code === 'BLOCKED_APPROACH')
+  assert.ok(d && d.target === 'kotak' && d.severity === 'warning', JSON.stringify(P.diagnostics))
+  let held = 0, pen = Infinity, table = Infinity
+  for (let n = 0; n < 384; n++) {
+    const s = P.sample(n), pts = handPoints(P.plan.hands.L, s.world['wrist.L'], s.hands.L)
+    if (s.metrics.object === 'kotak' && s.metrics.lift > 0) held++
+    for (const o of scene.objects) pen = Math.min(pen, ...pts.map((q: any) => sdfWorld(o.shape, s.props[o.id], q)))
+    table = Math.min(table, ...pts.map((q: any) => supportDistance(scene.table, q)))
+  }
+  assert.equal(held, 0)
+  assert.ok(pen >= -0.00001 && table >= -0.00001, `hand ${pen} m into an object, ${table} m into the table`)
+})
+
 test('gestures and drinking with the right hand: shapes, no penetration, head clear', () => {
   const sc = JSON.parse(fs.readFileSync(new URL('../examples/handling/pak-arif-benchmark/scene.json', import.meta.url), 'utf8'))
   const P = handlingPerformance(rig, { fps: 24, frames: sc.frames, start: sc.start, walkAt: sc.walkAt, objects: sc.objects, actions: sc.actions, supports: [sc.table], looks: sc.looks })

@@ -1,0 +1,133 @@
+{
+ "_comment": "Fixed test scene (Pak Arif trio): table, three objects, choreography. The consumer does not edit it.",
+ "table": {
+  "id": "table",
+  "center": [
+   0.153,
+   0.735,
+   1.904
+  ],
+  "size": [
+   0.89,
+   0.046,
+   0.318
+  ]
+ },
+ "objects": [
+  {
+   "id": "botol",
+   "shape": {
+    "kind": "cylinder",
+    "radius": 0.026,
+    "height": 0.126
+   },
+   "rest": {
+    "p": [
+     0.376,
+     0.821,
+     1.877
+    ],
+    "q": [
+     0,
+     0,
+     0,
+     1
+    ]
+   }
+  },
+  {
+   "id": "jeruk",
+   "shape": {
+    "kind": "sphere",
+    "radius": 0.054
+   },
+   "rest": {
+    "p": [
+     0.162,
+     0.812,
+     1.825
+    ],
+    "q": [
+     0,
+     0,
+     0,
+     1
+    ]
+   }
+  },
+  {
+   "id": "kotak",
+   "shape": {
+    "kind": "box",
+    "size": [
+     0.084,
+     0.12,
+     0.074
+    ]
+   },
+   "rest": {
+    "p": [
+     -0.052,
+     0.818,
+     1.934
+    ],
+    "q": [
+     0,
+     -0.425939,
+     0,
+     0.904752
+    ]
+   }
+  }
+ ],
+ "actions": [
+  {
+   "object": "botol",
+   "hand": "L",
+   "start": 44.4,
+   "end": 152.4,
+   "present": {
+    "pitch": -0.37,
+    "yaw": -0.39,
+    "roll": -0.16,
+    "offset": [
+     -0.008,
+     0.014,
+     0
+    ]
+   }
+  },
+  {
+   "object": "jeruk",
+   "hand": "L",
+   "start": 152.4,
+   "end": 260.4,
+   "present": {
+    "pitch": -0.37,
+    "yaw": 0.46,
+    "roll": 0.22,
+    "offset": [
+     0.016,
+     -0.019,
+     0
+    ]
+   }
+  },
+  {
+   "object": "kotak",
+   "hand": "L",
+   "start": 260.4,
+   "end": 368.4,
+   "present": {
+    "pitch": -0.37,
+    "yaw": 0.7,
+    "roll": -0.13,
+    "offset": [
+     0.04,
+     -0.031,
+     0
+    ]
+   }
+  }
+ ]
+}

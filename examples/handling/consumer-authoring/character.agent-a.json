@@ -1,0 +1,64 @@
+{
+ "_comment": "Agent edit A (untested values, fixed after the implementation freeze): taller, smaller head, narrower shoulders, longer arms, rounder belly; navy check shirt with six buttons.",
+ "id": "arif",
+ "skin": "#e6995c",
+ "hair": {
+  "style": "short",
+  "color": "#c7bab0"
+ },
+ "face": {
+  "eyes": {
+   "size": 0.209,
+   "height": 0.107,
+   "spacing": 0.365
+  },
+  "brows": {
+   "color": "#583528"
+  },
+  "mouth": {
+   "drop": 0.49
+  }
+ },
+ "headwear": {
+  "kind": "beret",
+  "color": "#184e49"
+ },
+ "accessories": [
+  {
+   "kind": "glasses",
+   "shape": "round",
+   "color": "#42251d",
+   "size": 1.45
+  }
+ ],
+ "outline": false,
+ "proportions": {
+  "height": 1.63,
+  "headRatio": 0.26,
+  "shoulders": 0.5,
+  "belly": 0.62,
+  "build": 0.55,
+  "legRatio": 0.48,
+  "headDrop": 0.142,
+  "armRatio": 0.34
+ },
+ "top": {
+  "kind": "shirt",
+  "sleeves": "long",
+  "color": "#2b3f73",
+  "pattern": "check",
+  "colors": [
+   "#3c568f",
+   "#1e2a4d",
+   "#e8c46a"
+  ],
+  "collar": "#1a2547",
+  "buttons": 6
+ },
+ "bottom": {
+  "kind": "pants",
+  "color": "#5a4632"
+ },
+ "shoes": "#472d26",
+ "hands": "articulated"
+}

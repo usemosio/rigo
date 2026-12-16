@@ -90,26 +90,27 @@ export function handlingPerformance(rig: Rig, o: HandlingPerformanceOptions): Ha
   }
   let built = build()
   if (o.corrective !== false && o.supports?.[0]) {
-    for (let iter = 0; iter < 3; iter++) {
-      const failing = handles.map((a, i) => ({ a, i })).filter(({ a, i }) => !corrective.some(c => c.action === i) && built.plan.diagnostics.some(dg => (dg.code === 'UNREACHABLE_TARGET' || dg.code === 'APPROACH_CLEARANCE') && dg.target === a.object && Math.abs(dg.frame - a.start) < 1e-6))
+    // Severity: an unreachable target counts as 1 m of shortfall; clearance shortfalls in metres.
+    const bad = (b: typeof built) => b.plan.diagnostics.reduce((acc, dg) => acc + (dg.code === 'UNREACHABLE_TARGET' || dg.code === 'BLOCKED_APPROACH' ? 1 : dg.code === 'APPROACH_CLEARANCE' ? Math.max(0, -(dg.observed ?? 0)) / 1000 : 0), 0)
+    const tried = new Set<number>()
+    // Greedy, in action order: a step is kept only if the whole performance gets better with it.
+    for (let iter = 0; iter < 6; iter++) {
+      const failing = handles.map((a, i) => ({ a, i })).filter(({ a, i }) => !tried.has(i) && built.plan.diagnostics.some(dg => (dg.code === 'UNREACHABLE_TARGET' || dg.code === 'BLOCKED_APPROACH' || dg.code === 'APPROACH_CLEARANCE') && dg.target === a.object && Math.abs(dg.frame - a.start) < 1e-6))
       if (!failing.length) break
-      let added = false
-      for (const { a, i } of failing) {
-        const here = [...corrective].filter(c => c.action < i).at(-1)?.to ?? stand.position
-        const alt = standPoint(rig, objectOf(a), a.hand ?? 'L', here, o.supports![0])
-        if (Math.hypot(alt.position[0] - here[0], alt.position[1] - here[1]) < 0.03) continue
-        const prev = handles.slice(0, i).filter(x => (x.hand ?? 'L') === (a.hand ?? 'L')).at(-1)
-        const at = prev ? Math.min(a.start, prev.start + (4.05 / 4.5) * (prev.end - prev.start)) : a.start
-        corrective.push({ action: i, to: alt.position, at, from: here })
-        added = true
-      }
-      if (!added) break
+      const { a, i } = failing[0]
+      tried.add(i)
+      const here = [...corrective].filter(c => c.action < i).at(-1)?.to ?? stand.position
+      const alt = standPoint(rig, objectOf(a), a.hand ?? 'L', here, o.supports![0])
+      if (Math.hypot(alt.position[0] - here[0], alt.position[1] - here[1]) < 0.03) continue
+      const prev = handles.slice(0, i).filter(x => (x.hand ?? 'L') === (a.hand ?? 'L')).at(-1)
+      const at = prev ? Math.min(a.start, prev.start + (4.05 / 4.5) * (prev.end - prev.start)) : a.start
+      corrective.push({ action: i, to: alt.position, at, from: here })
+      corrective.sort((x, y) => x.action - y.action)
+      // A later step started from where an earlier one stood; re-anchor them on the new chain.
+      for (let k = 0; k < corrective.length; k++) corrective[k] = { ...corrective[k], from: k ? corrective[k - 1].to : stand.position }
       const next = build()
-      // Keep the steps only if they made things better.
-      // Severity: an unreachable target counts as 1 m of shortfall; clearance shortfalls in metres.
-      const bad = (b: typeof built) => b.plan.diagnostics.reduce((acc, dg) => acc + (dg.code === 'UNREACHABLE_TARGET' ? 1 : dg.code === 'APPROACH_CLEARANCE' ? Math.max(0, -(dg.observed ?? 0)) / 1000 : 0), 0)
       if (bad(next) < bad(built)) built = next
-      else { corrective.length = 0; for (const st of built.steps) corrective.push({ action: st.action, to: st.to, at: st.at, from: st.from }); break }
+      else { const k = corrective.findIndex(c => c.action === i); corrective.splice(k, 1); for (let m = 0; m < corrective.length; m++) corrective[m] = { ...corrective[m], from: m ? corrective[m - 1].to : stand.position } }
     }
   }
   const { track, plan, steps, baseAt, shuffles } = built

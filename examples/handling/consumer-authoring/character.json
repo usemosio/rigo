@@ -1,0 +1,12 @@
+{
+  "_comment": "The only file an agent edits. Pak Arif's identity (face, beret, glasses, plaid shirt) stays; proportions and clothing may change. Ranges: see RANGES.md.",
+  "id": "arif", "skin": "#e6995c", "hair": { "style": "short", "color": "#c7bab0" },
+  "face": { "eyes": { "size": 0.209, "height": 0.107, "spacing": 0.365 }, "brows": { "color": "#583528" }, "mouth": { "drop": 0.49 } },
+  "headwear": { "kind": "beret", "color": "#184e49" },
+  "accessories": [{ "kind": "glasses", "shape": "round", "color": "#42251d", "size": 1.45 }],
+  "outline": false,
+  "proportions": { "height": 1.5, "headRatio": 0.3, "shoulders": 0.745, "belly": 0.42, "build": 0.44, "legRatio": 0.45, "headDrop": 0.142 },
+  "top": { "kind": "shirt", "sleeves": "long", "color": "#b83926", "pattern": "plaid", "colors": ["#cc4528", "#772721", "#f8b355"], "collar": "#882d21", "buttons": 5 },
+  "bottom": { "kind": "pants", "color": "#283f53" }, "shoes": "#472d26",
+  "hands": "articulated"
+}

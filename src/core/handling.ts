@@ -806,7 +806,7 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
       // Natural wrist range: away from contact the bend stays within 40°; while carrying within 45° (the
       // object turns with the hand); gripping an object at rest the grasp frame is kept as it is.
       // The grasp frame takes over gradually as the palm arrives (lifting the limit at once snaps the hand).
-      const pinW = mine && act!.reachable && carry <= 0 ? smoother((c - 0.8) / 0.14) : 0
+      const pinW = mine && act!.reachable && carry <= 0 ? (back ? smoother((c - 0.95) / 0.04) : smoother((c - 0.8) / 0.14)) : 0
       const limit = (carry > 0 ? 0.785 : 0.7) + 3 * pinW
       const fdir = qRotate(q, [0, -1, 0]), bend = Math.acos(clamp(dot(fdir, fore), -1, 1))
       if (bend > limit) { const extra = qSlerp([0, 0, 0, 1], qFromTo(fdir, fore), 1 - limit / bend); q = qNorm(qMul(extra, q)); turnAll = qNorm(qMul(extra, trn)) }

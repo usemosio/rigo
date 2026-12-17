@@ -1,0 +1,59 @@
+{
+  "project": "kopi-terakhir",
+  "tarball": "usemosio-rigo-0.1.0.tgz",
+  "mosio": "/home/user/mosio/target/release/mosio",
+  "seekHashesEqual": true,
+  "results": [
+    {
+      "step": "build library",
+      "ok": true,
+      "ms": 6454
+    },
+    {
+      "step": "npm pack",
+      "ok": true,
+      "ms": 7201
+    },
+    {
+      "step": "install tarball",
+      "ok": true,
+      "ms": 3191
+    },
+    {
+      "step": "build Rigo layer",
+      "ok": true,
+      "ms": 151
+    },
+    {
+      "step": "generate audio (tools/audio.mjs)",
+      "ok": true,
+      "ms": 888
+    },
+    {
+      "step": "mosio check",
+      "ok": true,
+      "ms": 58
+    },
+    {
+      "step": "mosio frames (replayed, as a render)",
+      "ok": true,
+      "ms": 23964
+    },
+    {
+      "step": "mosio frames (direct, scrambled order)",
+      "ok": true,
+      "ms": 34205
+    },
+    {
+      "step": "mosio stills",
+      "ok": true,
+      "ms": 22708
+    },
+    {
+      "step": "mosio render",
+      "ok": true,
+      "ms": 276749
+    }
+  ],
+  "pass": true
+}

@@ -1,0 +1,54 @@
+{
+  "project": "warung-kopi",
+  "tarball": "usemosio-rigo-0.1.0.tgz",
+  "mosio": "/home/user/mosio/target/release/mosio",
+  "seekHashesEqual": true,
+  "results": [
+    {
+      "step": "build library",
+      "ok": true,
+      "ms": 6275
+    },
+    {
+      "step": "npm pack",
+      "ok": true,
+      "ms": 6905
+    },
+    {
+      "step": "install tarball",
+      "ok": true,
+      "ms": 2733
+    },
+    {
+      "step": "build Rigo layer",
+      "ok": true,
+      "ms": 122
+    },
+    {
+      "step": "mosio check",
+      "ok": true,
+      "ms": 49
+    },
+    {
+      "step": "mosio frames (replayed, as a render)",
+      "ok": true,
+      "ms": 10008
+    },
+    {
+      "step": "mosio frames (direct, scrambled order)",
+      "ok": true,
+      "ms": 14569
+    },
+    {
+      "step": "mosio stills",
+      "ok": true,
+      "ms": 12413
+    },
+    {
+      "step": "mosio render",
+      "ok": true,
+      "ms": 170695
+    }
+  ],
+  "pass": true
+}

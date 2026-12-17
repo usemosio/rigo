@@ -1,0 +1,68 @@
+{
+  "schema": "rigo.character/1",
+  "bottom": {
+    "color": "#7a5c44",
+    "kind": "pants"
+  },
+  "face": {
+    "brows": {
+      "style": "thick"
+    },
+    "cheeks": {
+      "blush": false
+    },
+    "ears": false,
+    "eyes": {
+      "height": 0.1,
+      "size": 0.176,
+      "spacing": 0.461,
+      "style": "dot"
+    },
+    "mouth": {
+      "style": "line"
+    },
+    "nose": {
+      "style": "none"
+    }
+  },
+  "foundation": "blocky",
+  "generator": {
+    "foundation": "blocky",
+    "name": "rigo.generate",
+    "seed": "ujang",
+    "version": 1
+  },
+  "hands": "mitten",
+  "id": "blok",
+  "limbs": {
+    "arms": "segments",
+    "legs": "segments"
+  },
+  "look": {
+    "headMaterial": "skin",
+    "shading": "flat"
+  },
+  "outline": {
+    "color": "#1b1d24",
+    "width": 0.012
+  },
+  "personality": "nervous",
+  "proportions": {
+    "belly": 0.135,
+    "build": 0.588,
+    "headRatio": 0.244,
+    "headShape": "box",
+    "headWidth": 1.191,
+    "height": 1.623,
+    "legRatio": 0.478,
+    "shoulders": 0.42,
+    "torsoShape": "box"
+  },
+  "shoes": "#2b2b33",
+  "skin": "#6b4127",
+  "top": {
+    "color": "#c0392b",
+    "kind": "shirt",
+    "sleeves": "long"
+  }
+}

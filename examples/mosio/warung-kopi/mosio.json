@@ -1,0 +1,16 @@
+{
+  "assets": [],
+  "audio": [],
+  "background": "#2b2420",
+  "fps": 30,
+  "height": 720,
+  "libraries": ["gsap@3.15.1", "mosio-three@0.1.0", "three@0.187.0"],
+  "mosio": 1,
+  "name": "kopi-siapa",
+  "requires": ["webgl2"],
+  "scenes": [{ "frames": 600, "id": "warung", "seek": "direct", "src": "scenes/01-warung.html" }],
+  "seed": 11,
+  "shared": ["shared/rigo-warung.js", "shared/shots.js"],
+  "transitions": [],
+  "width": 1280
+}

@@ -62,23 +62,30 @@ export type Gesture = {
   readonly hand?: Hand
   readonly start: number
   readonly end: number
-  /** What it is aimed at: a world point, an object id, or 'camera' (the viewer). Default: the viewer. */
-  readonly target?: Point | string
+  /** What it is aimed at: a world point, an object id, 'camera' (the viewer) or another actor. Default: the viewer. */
+  readonly target?: Point | string | ActorRef
   /** Waves, or fist closings, during the hold. */
   readonly cycles?: number
 }
 export type SceneAction = HandleObject | Gesture
 
+/** Another actor of a multi-actor scene, as a target. `part` defaults to 'head' for looks and gestures. */
+export type ActorRef = { readonly actor: string; readonly part?: 'head' | 'chest' | 'body' | 'hand.L' | 'hand.R' }
+/** Walk towards another actor and stop `distance` metres from them (default 0.9), facing them. */
+export type WalkToActor = { readonly actor: string; readonly distance?: number }
+const isActorRef = (x: unknown): x is ActorRef => !!x && typeof x === 'object' && !Array.isArray(x) && typeof (x as ActorRef).actor === 'string'
+
 export type Walk = {
-  /** Where to walk: a floor point, or 'table' (the spot in front of the table the arm reaches every object from). */
-  readonly to: FloorPoint | 'table'
+  /** Where to walk: a floor point, 'table' (the spot in front of the table the arm reaches every object from) or another actor (multi-actor scenes). */
+  readonly to: FloorPoint | 'table' | WalkToActor
   /** When the walk starts (seconds). */
   readonly at: number
   /** Which way to face after arriving (world yaw, radians; 0 = towards the default camera). */
   readonly face?: number
 }
 
-export type Look = { readonly at: Point | string; readonly start: number; readonly end: number }
+/** Look at a point, an object id, 'camera', or another actor (multi-actor scenes; the gaze follows them as they move). */
+export type Look = { readonly at: Point | string | ActorRef; readonly start: number; readonly end: number }
 
 export type ExpressionName = 'neutral' | 'happy' | 'joy' | 'surprise' | 'sad' | 'angry' | 'laugh'
 export type ExpressionCue = { readonly name: ExpressionName; readonly amount?: number; readonly start: number; readonly end: number }
@@ -94,7 +101,7 @@ export type SpeechLine = { readonly start: number; readonly end?: number; readon
 
 export type CameraAim = 'body' | 'chest' | 'head' | 'hand' | 'table' | Point
 /** Orthographic camera key: aim, visible height (metres), angle around the actor (radians, 0 = front). */
-export type CameraKey = { readonly at: number; readonly aim: CameraAim; readonly size: number; readonly angle?: number; readonly lift?: number }
+export type CameraKey = { readonly at: number; readonly aim: CameraAim; readonly size: number; readonly angle?: number; readonly lift?: number; /** Multi-actor scenes: whose body/chest/head/hand the aim refers to (default: the first actor). */ readonly actor?: string }
 
 export type SceneSpec = {
   readonly version?: typeof SCENE_VERSION
@@ -106,8 +113,14 @@ export type SceneSpec = {
   readonly size?: readonly [number, number]
   readonly seed?: number
   readonly name?: string
-  /** The character, as for character(). The scene path always draws articulated hands. */
-  readonly character: CharacterSpec
+  /** The character (single-actor scene), as for character(). Give either `character` or `actors`. */
+  readonly character?: CharacterSpec
+  /**
+   * Several characters in one shared world (multi-actor scene), by id. Each has its own timing; they share the
+   * table, the objects (one owner at a time) and the world coordinates, and can look, point and walk at each other.
+   * Evaluate with evaluateWorld().
+   */
+  readonly actors?: Readonly<Record<string, ActorSpec>>
   /** Where the character stands at 0 s and which way it faces (world yaw, 0 = towards the default camera). */
   readonly start?: { readonly at?: FloorPoint; readonly facing?: number }
   readonly walks?: readonly Walk[]
@@ -147,31 +160,74 @@ export function scene(spec: SceneSpec): Scene {
   if (!(fps > 0 && fps <= 120)) fail('fps must be in (0, 120]')
   const size = spec.size ?? [1080, 1920]
   if (!(size[0] > 0 && size[1] > 0)) fail('size must be [width, height] in pixels')
-  if (!spec.character) fail('character is required (a character() spec)')
-  const caps = capabilities(withSceneDefaults(spec.character))
+  if (spec.character && spec.actors) fail('give either character (one actor) or actors (several), not both')
+  if (!spec.character && !spec.actors) fail('character is required (a character() spec), or actors for a multi-actor scene')
   const ids = new Set<string>()
   for (const o of spec.objects ?? []) { if (ids.has(o.id)) fail(`object id "${o.id}" is used twice`); ids.add(o.id) }
-  const inTime = (what: string, a: number, b: number) => { if (!(a >= 0 && b > a && b <= spec.duration + 1e-9)) fail(`${what}: start ${a} / end ${b} must satisfy 0 ≤ start < end ≤ duration (${spec.duration} s)`) }
-  for (const [i, a] of (spec.actions ?? []).entries()) {
-    inTime(`actions[${i}]`, a.start, a.end)
-    const name: SceneActionName = isGestureAction(a) ? a.gesture : a.use === 'drink' ? 'drink' : 'show'
-    const cap = caps.actions[name]
-    if (cap?.support === 'unsupported') fail(`actions[${i}] "${name}" is not supported by character "${spec.character.id}" (${caps.motionPath} motion, hands "${caps.hands.kind}"): ${cap.note}. See capabilities(character).`)
-    if (!isGestureAction(a)) { if (!ids.has(a.object)) fail(`actions[${i}] takes "${a.object}", which is not in objects (${[...ids].join(', ') || 'none'})`); if (!spec.table) fail(`actions[${i}]: objects are taken from a table; add scene.table`) }
-    else if (!['wave', 'point', 'palm', 'fist'].includes(a.gesture)) fail(`actions[${i}]: unknown gesture "${a.gesture}" (wave, point, palm, fist)`)
-  }
-  for (const [i, e] of (spec.expressions ?? []).entries()) { inTime(`expressions[${i}]`, e.start, e.end); if (!(e.name in EXPRESSIONS)) fail(`expressions[${i}]: unknown expression "${e.name}" (${Object.keys(EXPRESSIONS).join(', ')})`) }
-  for (const [i, l] of (spec.looks ?? []).entries()) inTime(`looks[${i}]`, l.start, l.end)
-  if ((spec.walks ?? []).length && caps.actions.walk.support === 'unsupported') fail(`walks: character "${spec.character.id}" cannot walk (${caps.actions.walk.note})`)
-  for (const [i, w] of (spec.walks ?? []).entries()) {
-    if (!(w.at >= 0 && w.at < spec.duration)) fail(`walks[${i}].at must be inside the scene`)
-    if (w.to === 'table' && (i > 0 || !spec.table || (caps.motionPath === 'handling' && !(spec.objects ?? []).length))) fail(`walks[${i}].to = 'table' needs a table with objects and must be the first walk; give a floor point [x, z] otherwise`)
-  }
+  if (spec.actors) {
+    const names = Object.keys(spec.actors)
+    if (!names.length) fail('actors is empty')
+    for (const id of names) { if (!/^[A-Za-z][\w-]*$/.test(id)) fail(`actor id "${id}" must start with a letter (letters, digits, - and _)`); checkActor(spec, spec.actors[id], `actors.${id}`, fail, ids, new Set(names), id) }
+    // One owner at a time: two actors may not handle the same object at overlapping times (handovers are not supported yet).
+    const holds = names.flatMap(id => (spec.actors![id].actions ?? []).filter(a => !isGestureAction(a)).map(a => ({ id, o: (a as HandleObject).object, a: a.start, b: a.end })))
+    for (const x of holds) for (const y of holds) if (x !== y && x.id < y.id && x.o === y.o && x.a < y.b && y.a < x.b) fail(`object "${x.o}" is handled by ${x.id} (${x.a}–${x.b} s) and ${y.id} (${y.a}–${y.b} s) at the same time; one owner at a time (handovers are not supported yet)`)
+    // Walks towards other actors must not go round in a circle.
+    const deps = new Map(names.map(id => [id, (spec.actors![id].walks ?? []).filter(w => isActorRef(w.to)).map(w => (w.to as WalkToActor).actor)]))
+    const seen = new Set<string>(), stack = new Set<string>()
+    const visit = (id: string, path: string[]) => { if (stack.has(id)) fail(`walks towards actors form a cycle: ${[...path, id].join(' → ')}`); if (seen.has(id)) return; stack.add(id); for (const d of deps.get(id) ?? []) visit(d, [...path, id]); stack.delete(id); seen.add(id) }
+    for (const id of names) visit(id, [])
+    if (Array.isArray(spec.camera)) for (const [i, k] of spec.camera.entries()) if (k.actor !== undefined && !names.includes(k.actor)) fail(`camera[${i}].actor "${k.actor}" is not one of the actors (${names.join(', ')})`)
+  } else checkActor(spec, spec as ActorSpec, '', fail, ids, undefined, undefined)
   if (Array.isArray(spec.camera)) { if (!spec.camera.length) fail('camera needs at least one key (or "follow")'); for (const [i, k] of spec.camera.entries()) if (!(k.size > 0)) fail(`camera[${i}].size must be positive (visible height in metres)`) }
   return Object.freeze({ ...spec, kind: 'rigo.scene' as const, version: SCENE_VERSION, fps, size: [size[0], size[1]] as const, frames: Math.max(1, Math.round(spec.duration * fps)) })
 }
 
+/** Checks one actor's timing, actions and targets (the whole scene for a single-actor scene). */
+function checkActor(spec: SceneSpec, a: ActorSpec, where: string, fail: (m: string) => never, ids: Set<string>, actors: Set<string> | undefined, self: string | undefined) {
+  const at = (f: string) => where ? `${where}.${f}` : f
+  if (!a.character) fail(`${at('character')} is required (a character() spec)`)
+  const caps = capabilities(withSceneDefaults(a.character))
+  const inTime = (what: string, s0: number, s1: number) => { if (!(s0 >= 0 && s1 > s0 && s1 <= spec.duration + 1e-9)) fail(`${what}: start ${s0} / end ${s1} must satisfy 0 ≤ start < end ≤ duration (${spec.duration} s)`) }
+  const ref = (what: string, x: unknown) => {
+    if (!isActorRef(x)) return
+    if (!actors) fail(`${what} targets actor "${x.actor}", but this is a single-actor scene (use actors: { ... })`)
+    if (!actors!.has(x.actor)) fail(`${what} targets actor "${x.actor}", which is not one of the actors (${[...actors!].join(', ')})`)
+    if (x.actor === self) fail(`${what}: an actor cannot target itself`)
+  }
+  for (const [i, x] of (a.actions ?? []).entries()) {
+    inTime(at(`actions[${i}]`), x.start, x.end)
+    const name: SceneActionName = isGestureAction(x) ? x.gesture : x.use === 'drink' ? 'drink' : 'show'
+    const cap = caps.actions[name]
+    if (cap?.support === 'unsupported') fail(`${at(`actions[${i}]`)} "${name}" is not supported by character "${a.character.id}" (${caps.motionPath} motion, hands "${caps.hands.kind}"): ${cap.note}. See capabilities(character).`)
+    if (!isGestureAction(x)) { if (!ids.has(x.object)) fail(`${at(`actions[${i}]`)} takes "${x.object}", which is not in objects (${[...ids].join(', ') || 'none'})`); if (!spec.table) fail(`${at(`actions[${i}]`)}: objects are taken from a table; add scene.table`) }
+    else { if (!['wave', 'point', 'palm', 'fist'].includes(x.gesture)) fail(`${at(`actions[${i}]`)}: unknown gesture "${x.gesture}" (wave, point, palm, fist)`); ref(at(`actions[${i}].target`), x.target) }
+  }
+  for (const [i, e] of (a.expressions ?? []).entries()) { inTime(at(`expressions[${i}]`), e.start, e.end); if (!(e.name in EXPRESSIONS)) fail(`${at(`expressions[${i}]`)}: unknown expression "${e.name}" (${Object.keys(EXPRESSIONS).join(', ')})`) }
+  for (const [i, l] of (a.looks ?? []).entries()) { inTime(at(`looks[${i}]`), l.start, l.end); ref(at(`looks[${i}].at`), l.at) }
+  if ((a.walks ?? []).length && caps.actions.walk.support === 'unsupported') fail(`${at('walks')}: character "${a.character.id}" cannot walk (${caps.actions.walk.note})`)
+  for (const [i, w] of (a.walks ?? []).entries()) {
+    if (!(w.at >= 0 && w.at < spec.duration)) fail(`${at(`walks[${i}]`)}.at must be inside the scene`)
+    if (w.to === 'table' && (i > 0 || !spec.table || (caps.motionPath === 'handling' && !(spec.objects ?? []).length))) fail(`${at(`walks[${i}]`)}.to = 'table' needs a table with objects and must be the first walk; give a floor point [x, z] otherwise`)
+    ref(at(`walks[${i}].to`), w.to)
+    if (isActorRef(w.to) && (w.to as WalkToActor).distance !== undefined && !((w.to as WalkToActor).distance! > 0.3)) fail(`${at(`walks[${i}].to`)}.distance must be more than 0.3 m`)
+  }
+}
+
 export const isScene = (x: unknown): x is Scene => !!x && typeof x === 'object' && (x as Scene).kind === 'rigo.scene'
+
+/** One actor of a multi-actor scene: the per-character fields of SceneSpec. */
+export type ActorSpec = {
+  readonly character: CharacterSpec
+  readonly start?: { readonly at?: FloorPoint; readonly facing?: number }
+  readonly walks?: readonly Walk[]
+  readonly actions?: readonly SceneAction[]
+  readonly looks?: readonly Look[]
+  readonly expressions?: readonly ExpressionCue[]
+  readonly blinks?: 'auto' | readonly number[] | false
+  readonly speech?: readonly SpeechLine[]
+  /** Default: the scene's seed + the actor's index. */
+  readonly seed?: number
+}
 
 /** Everything the renderer needs for one moment. */
 export type SceneFrame = {
@@ -258,35 +314,38 @@ function autoBlinks(seed: number, duration: number): number[] {
 }
 
 /** Turn a scene into a deterministic, randomly accessible performance (the expensive part runs once). */
-export function evaluateScene(input: SceneSpec | Scene): SceneEvaluation {
+export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWorld's resolver for actor targets */ track?: (ref: ActorRef, seconds: number) => V3): SceneEvaluation {
   const sc = isScene(input) ? input : scene(input)
+  if (!sc.character) throw new Error('evaluateScene: this is a multi-actor scene (actors); use evaluateWorld()')
   const { fps, frames } = sc
-  const spec = withSceneDefaults(sc.character)
+  const spec = withSceneDefaults(sc.character!)
   const caps = capabilities(spec)
   const recipe = character(spec)
   const rig = rigFromRecipe(recipe)
   const viewer = (x = 0): Point => [x, 1.45, 6.5]
   const objects: HandledObject[] = (sc.objects ?? []).map(o => ({ id: o.id, shape: o.shape, rest: { p: [o.at[0], o.at[1], o.at[2]], q: qY(o.yaw ?? 0) } }))
-  const pointOf = (x: Point | string | undefined): Point => {
+  const pointOf = (x: Point | string | ActorRef | undefined, seconds = 0): Point => {
     if (x === undefined || x === 'camera') return viewer()
+    if (isActorRef(x)) { if (!track) throw new Error(`scene: actor target "${x.actor}" needs a multi-actor scene (evaluateWorld)`); return track(x, seconds) }
     if (typeof x === 'string') { const o = objects.find(y => y.id === x); if (!o) throw new Error(`scene: unknown look/gesture target "${x}" (an object id, 'camera' or a point)`); return o.rest.p }
     return x
   }
   const table: Support | undefined = sc.table ? { id: 'table', center: sc.table.center, size: sc.table.size, yaw: sc.table.yaw } : undefined
   const actions: ArmAction[] = (sc.actions ?? []).map(a => isGestureAction(a)
-    ? { gesture: a.gesture, hand: a.hand, start: a.start * fps, end: a.end * fps, target: pointOf(a.target), cycles: a.cycles }
+    ? { gesture: a.gesture, hand: a.hand, start: a.start * fps, end: a.end * fps, target: pointOf(a.target, a.start + 0.4), cycles: a.cycles }
     : { object: a.object, hand: a.hand, start: a.start * fps, end: a.end * fps, use: a.use, present: a.present })
   const start = sc.start?.at ?? [0, 0]
   const walks = sc.walks ?? []
   const first = walks[0]
-  const extra: WalkSegment[] = walks.slice(1).map(w => ({ to: w.to === 'table' ? undefined : w.to, at: w.at * fps, face: w.face }))
+  if (walks.some(w => isActorRef(w.to))) throw new Error('scene: walks towards actors are resolved by evaluateWorld()')
+  const extra: WalkSegment[] = walks.slice(1).map(w => ({ to: w.to === 'table' ? undefined : w.to as FloorPoint, at: w.at * fps, face: w.face }))
   const basic = caps.motionPath === 'basic'
   const perf = basic ? basicMotion(sc, rig, recipe, viewer, pointOf) : handlingPerformance(rig, {
     fps, frames, seed: sc.seed ?? 1, start, startHeading: sc.start?.facing,
-    stand: first ? (first.to === 'table' ? 'auto' : first.to) : start,
+    stand: first ? (first.to === 'table' ? 'auto' : first.to as FloorPoint) : start,
     walkAt: first ? first.at * fps : 0, face: first?.face, walks: extra,
     objects, actions, supports: table ? [table] : [],
-    looks: (sc.looks ?? []).map(l => ({ at: pointOf(l.at), start: l.start * fps, end: l.end * fps })),
+    looks: (sc.looks ?? []).map(l => ({ at: pointOf(l.at, (l.start + l.end) / 2), start: l.start * fps, end: l.end * fps, ...(isActorRef(l.at) ? { track: (t: number) => pointOf(l.at, t) } : {}) })),
     corrective: true,
   })
   const blinks = sc.blinks === false ? [] : Array.isArray(sc.blinks) ? sc.blinks : autoBlinks(sc.seed ?? 1, sc.duration)
@@ -360,14 +419,14 @@ const VISEME_OF: Record<string, string> = { a: 'A', e: 'E', ɛ: 'E', ə: 'E', i:
  * stickman, blocky and other characters without articulated hands. Objects are drawn but not handled (scene()
  * refuses handling actions for these characters).
  */
-function basicMotion(sc: Scene, rig: Rig, recipe: Recipe, viewer: () => Point, pointOf: (x: Point | string | undefined) => Point): HandlingPerformance {
+function basicMotion(sc: Scene, rig: Rig, recipe: Recipe, viewer: () => Point, pointOf: (x: Point | string | ActorRef | undefined, seconds?: number) => Point): HandlingPerformance {
   const fps = sc.fps, F = (t: number) => Math.round(t * fps)
   const world: Record<string, V3> = { camera: viewer() }
   const tracks: TrackTuple[] = []
   let here: FloorPoint = sc.start?.at ?? [0, 0]
   const speed = 1.05
   for (const [i, w] of (sc.walks ?? []).entries()) {
-    const to: FloorPoint = w.to === 'table' ? [sc.table!.center[0], sc.table!.center[2] - sc.table!.size[2] / 2 - 0.4] : w.to
+    const to: FloorPoint = w.to === 'table' ? [sc.table!.center[0], sc.table!.center[2] - sc.table!.size[2] / 2 - 0.4] : w.to as FloorPoint
     const d = Math.hypot(to[0] - here[0], to[1] - here[1])
     const a = F(w.at), b = Math.min(sc.frames, a + Math.max(F(0.8), F(d / speed + 0.3)))
     world[`walk${i}`] = [to[0], 0, to[1]]
@@ -377,15 +436,15 @@ function basicMotion(sc: Scene, rig: Rig, recipe: Recipe, viewer: () => Point, p
     here = to
   }
   let k = 0
-  const target = (x: Point | string | undefined) => { const n = `pt${k++}`; world[n] = pointOf(x); return n }
+  const target = (x: Point | string | ActorRef | undefined, seconds = 0) => { const n = `pt${k++}`; world[n] = pointOf(x, seconds); return n }
   for (const a of sc.actions ?? []) {
     if (!isGestureAction(a)) continue // refused by scene() for these characters
     const hand = a.hand === 'L' ? 'left' : 'right'
-    if (a.gesture === 'wave') tracks.push(['wave', F(a.start), F(a.end), { hand, gaze: 'camera' }])
-    else if (a.gesture === 'point') tracks.push(['point', F(a.start), F(a.end), { hand, target: target(a.target) }])
-    else if (a.gesture === 'palm') tracks.push(['present', F(a.start), F(a.end), { hand, target: target(a.target) }])
+    if (a.gesture === 'wave') tracks.push(['wave', F(a.start), F(a.end), { hand, gaze: a.target === undefined || a.target === 'camera' ? 'camera' : target(a.target, a.start + 0.4) }])
+    else if (a.gesture === 'point') tracks.push(['point', F(a.start), F(a.end), { hand, target: target(a.target, a.start + 0.4) }])
+    else if (a.gesture === 'palm') tracks.push(['present', F(a.start), F(a.end), { hand, target: target(a.target, a.start + 0.4) }])
   }
-  for (const l of sc.looks ?? []) tracks.push(['glanceAt', F(l.start), F(l.end), { target: target(l.at) }])
+  for (const l of sc.looks ?? []) tracks.push(['glanceAt', F(l.start), F(l.end), { target: target(l.at, (l.start + l.end) / 2) }])
   for (const line of sc.speech ?? []) {
     const end = line.end ?? line.start + 0.068 * (line.text?.length ?? 10)
     const phones = line.phones ?? (line.text ? phonesFromText(line.text, line.start, end) : [])
@@ -405,3 +464,4 @@ function basicMotion(sc: Scene, rig: Rig, recipe: Recipe, viewer: () => Point, p
     sample: (frame: number) => { const x = sampleShot(plan, frame); return { pose: x.pose, world: x.world, sockets: x.sockets, props, metrics: NEUTRAL_METRICS, owners: {}, hands: undefined } },
   } as unknown as HandlingPerformance
 }
+export { evaluateWorld, worldOf, type WorldEvaluation, type WorldFrame } from './world.ts'

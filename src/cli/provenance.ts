@@ -16,7 +16,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { auditRecord, rootAt, sample, seconds } from '../core/index.ts'
 import { evaluateShot, type CameraCtx, type Shot } from '../shot.ts'
-import { evaluateScene } from '../scene/index.ts'
+import { evaluateWorld } from '../scene/index.ts'
 import { PKG_ROOT } from './paths.ts'
 import { ENCODER } from './media.ts'
 import type { BuiltPage } from './build.ts'
@@ -116,17 +116,23 @@ export function computeProvenance(b: BuiltPage): Provenance {
   try { fwPkg = JSON.parse(fs.readFileSync(path.join(PKG_ROOT, 'package.json'), 'utf8')) } catch { /* keep */ }
   if (b.scene) {
     // Scene file: the character spec is the recipe; per-frame fingerprints of the final pose, props and camera.
-    const sc = b.scene, ev = evaluateScene(sc)
+    const sc = b.scene, ev = evaluateWorld(sc)
     const frames: string[] = []
-    for (let f = 0; f < ev.frames; f++) { const x = ev.sample(f), v = ev.view(f, b.size[0] / b.size[1]); frames.push(sha256(stable([x.pose.root, x.pose.local, x.pose.face, x.props, v])).slice(0, 16)) }
-    const { character: ch, ...rest } = sc as unknown as Record<string, unknown>
+    for (let f = 0; f < ev.frames; f++) {
+      const w = ev.sample(f), v = ev.view(f, b.size[0] / b.size[1]), x = w.actors[ev.ids[0]]
+      frames.push(sha256(stable(sc.actors ? [ev.ids.map(id => [w.actors[id].pose.root, w.actors[id].pose.local, w.actors[id].pose.face]), w.props, v] : [x.pose.root, x.pose.local, x.pose.face, x.props, v])).slice(0, 16))
+    }
+    const { character: ch, actors: cast, ...rest } = sc as unknown as Record<string, unknown>
+    const recipes = cast ? Object.fromEntries(Object.entries(cast as Record<string, { character: unknown }>).map(([id, a]) => [id, sha256(stable(a.character)).slice(0, 16)])) : { lead: sha256(stable(ch)).slice(0, 16) }
+    const adapters = Object.fromEntries(Object.keys(recipes).map(id => [id, 'rigo.player/articulated']))
+    const shotHash = cast ? sha256(stable({ ...rest, actors: Object.fromEntries(Object.entries(cast as Record<string, Record<string, unknown>>).map(([id, a]) => [id, { ...a, character: undefined }])) })).slice(0, 16) : sha256(stable(rest)).slice(0, 16)
     return {
       provenance: PROVENANCE_VERSION,
       framework: { name: fwPkg.name, version: fwPkg.version, hash: sha256(stable(fw)).slice(0, 16), files: Object.keys(fw).length },
       source: { file: posix(path.relative(root, b.shotModule)), hash: fileHash(b.shotModule) },
       modules, render, assets, packages,
       config: { frames: sc.frames, fps: sc.fps, fpsDen: 1, size: [...b.size], seed: sc.seed ?? 1, variant: { cast: {}, camera: null, stage: null, style: null, disable: null }, encoder: ENCODER },
-      semantic: { recipes: { lead: sha256(stable(ch)).slice(0, 16) }, adapters: { lead: 'rigo.player/articulated' }, shot: sha256(stable(rest)).slice(0, 16), frames, hash: sha256(frames.join('')).slice(0, 16) },
+      semantic: { recipes, adapters, shot: shotHash, frames, hash: sha256(frames.join('')).slice(0, 16) },
     }
   }
   const s = b.shot!

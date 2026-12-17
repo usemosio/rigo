@@ -447,7 +447,7 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
       else if (legStyle === 'skirt') add(skin, u => lr * (0.78 - 0.22 * u), 1)
       else if (legStyle === 'sarong' || legStyle === 'long-skirt') add(skin, u => lr * 0.6, 1)
       const shoe = fig.legs.shoe ? new THREE.Mesh(ell(lr * 0.95, lr * 0.62, d.footLength * 0.6), matOf(fig.legs.shoe)) : undefined; if (shoe) { root.add(shoe); outline(shoe) }
-      const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.26), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })); shadow.rotation.x = -P / 2; shadow.renderOrder = 1; root.add(shadow)
+      const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.26), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })); shadow.rotation.x = -P / 2; shadow.renderOrder = 1; shadow.name = 'rigo:blob-shadow'; root.add(shadow)
       legs.push({ side, tubes, shoe, shadow, segs, joint })
     }
     if (legStyle === 'sarong' || legStyle === 'long-skirt' || legStyle === 'skirt') {
@@ -459,7 +459,7 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
       skirt = { mesh, pos: geo.attributes.position as THREE.BufferAttribute, rest: (geo.attributes.position.array as Float32Array).slice(), length }
     }
   }
-  const bodyShadow = new THREE.Mesh(new THREE.PlaneGeometry(tr * 5, tr * 3.6), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })); bodyShadow.rotation.x = -P / 2; bodyShadow.renderOrder = 1; root.add(bodyShadow)
+  const bodyShadow = new THREE.Mesh(new THREE.PlaneGeometry(tr * 5, tr * 3.6), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })); bodyShadow.rotation.x = -P / 2; bodyShadow.renderOrder = 1; bodyShadow.name = 'rigo:blob-shadow'; root.add(bodyShadow)
 
   const landmarks: Record<string, THREE.Vector3> = {}
   const restAnkle = (s: number) => v3(s * d.hipWidth, -(d.pelvisHeight - d.ankleHeight), 0)

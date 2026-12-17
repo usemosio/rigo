@@ -169,7 +169,7 @@ export function styledMaterial(spec: MaterialSpec, repeat: [number, number] = [2
   const base = materialFrom({ ...spec, shading: undefined }, repeat)
   const color = base.map ? '#ffffff' : spec.color, map = base.map
   let m: THREE.Material
-  if (tech === 'toon') m = new THREE.MeshToonMaterial({ color, map, gradientMap: toonGradient(), emissive: spec.emissive ? new THREE.Color(spec.emissive) : undefined })
+  if (tech === 'toon') m = new THREE.MeshToonMaterial({ color, map, gradientMap: toonGradient(), ...(spec.emissive ? { emissive: new THREE.Color(spec.emissive) } : {}) })
   else if (tech === 'flat') m = new THREE.MeshBasicMaterial({ color, map })
   else if (tech === 'clay') m = new THREE.MeshStandardMaterial({ color, map, roughness: 0.92, metalness: 0, bumpMap: clayBumpTexture(), bumpScale: 6 })
   else m = new THREE.MeshStandardMaterial({ color, map, roughness: spec.roughness ?? 0.7, metalness: spec.metalness ?? 0.05, flatShading: true })
@@ -184,7 +184,7 @@ export function materialFrom(spec: MaterialSpec, repeat: [number, number] = [2, 
   const tex = spec.pattern ? patternTexture(spec.color, spec.pattern) : null
   let map: THREE.Texture | null = null
   if (tex) { map = tex.clone(); map.repeat.set(repeat[0] * (spec.pattern?.scale ?? 1), repeat[1] * (spec.pattern?.scale ?? 1)); map.needsUpdate = true }
-  const m = new THREE.MeshStandardMaterial({ color: map ? '#ffffff' : spec.color, map, roughness: spec.roughness ?? 0.82, metalness: spec.metalness ?? 0, emissive: spec.emissive ? new THREE.Color(spec.emissive) : undefined })
+  const m = new THREE.MeshStandardMaterial({ color: map ? '#ffffff' : spec.color, map, roughness: spec.roughness ?? 0.82, metalness: spec.metalness ?? 0, ...(spec.emissive ? { emissive: new THREE.Color(spec.emissive) } : {}) })
   m.userData.rigoCached = true
   materials.set(key, m); return m
 }

@@ -40,15 +40,13 @@
     "docs:characters": "node tools/character-docs.ts",
     "test:three": "node tools/three-native.ts"
   },
-  "dependencies": {
-    "three": "^0.172.0"
-  },
   "devDependencies": {
     "@types/node": "^22.20.8",
     "@types/three": "^0.172.0",
     "esbuild": "^0.24.2",
     "typescript": "5.7",
-    "playwright": "1.63.0"
+    "playwright": "1.63.0",
+    "three": "^0.172.0"
   },
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
@@ -132,12 +130,19 @@
     "docs/CHARACTER-SCHEMA.md",
     "docs/character.schema.json",
     "examples/scenes",
-    "examples/foundations"
+    "examples/foundations",
+    "examples/three",
+    "examples/mosio/warung-kopi/src",
+    "examples/mosio/warung-kopi/shared/shots.js",
+    "examples/mosio/warung-kopi/scenes",
+    "examples/mosio/warung-kopi/characters",
+    "examples/mosio/warung-kopi/mosio.json",
+    "examples/mosio/warung-kopi/build.mjs"
   ],
   "sideEffects": false,
   "peerDependencies": {
-    "three": ">=0.170 <0.180",
-    "@types/three": ">=0.170 <0.180",
+    "three": ">=0.170 <0.188",
+    "@types/three": ">=0.170 <0.188",
     "esbuild": ">=0.20",
     "playwright": ">=1.40"
   },
@@ -149,9 +154,6 @@
       "optional": true
     },
     "playwright": {
-      "optional": true
-    },
-    "three": {
       "optional": true
     }
   },

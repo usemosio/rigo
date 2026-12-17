@@ -1,5 +1,7 @@
 // Writes the four benchmark characters as JSON. Stylized and cartoon start from the Pak Arif and Joni
 // references; stickman and blocky are generated from a seed. Run: node tools/foundation-characters.ts
+// The committed files are saved characters (generator version 1, recorded in each file's `generator`); running this
+// with a newer generator version gives different stickman and blocky characters, as any seed does across versions.
 import { writeFileSync, readFileSync } from 'node:fs'
 import { fromFoundation, generateCharacter, saveCharacter, type CharacterSpec } from '../src/index.ts'
 

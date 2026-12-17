@@ -1,6 +1,6 @@
 # V5.5: kesiapan produksi
 
-Branch: `dev/v5.3`. SHA final ada di §9. Semua commit masih lokal: belum di-push, belum di-merge, dan belum
+Branch: `dev/v5.3`. SHA: commit yang memuat laporan ini (lihat `git log -1 -- docs/v55/REPORT.md`). Semua commit masih lokal: belum di-push, belum di-merge, dan belum
 dipublikasikan. Kontrak API v1 tetap berlaku dan semua perubahan bersifat aditif. Untuk scene tanpa fitur baru, jalur
 lama tetap identik byte dengan `main`.
 
@@ -34,6 +34,24 @@ Laporan ini meneruskan `docs/v54/REPORT.md` (Three.js native, multi-aktor, Kopi 
   - revisi terarah lengkap dengan laporan kontinuitas.
 - **Consumer Three.js vanilla.** Cerita dan karakter yang sama berjalan di aplikasi Three.js biasa dengan renderer
   sendiri, dari folder bersih.
+- **Kebebasan kreatif: tiga tingkat kontrol.**
+  1. Aksi semantik.
+  2. Parameter kreatif.
+  3. Override deterministik tingkat rendah: `faceKeys` dan `poseKeys`, yang menang di dalam key lalu kembali halus
+     ke gerak prosedural.
+
+  Urutan prioritasnya eksplisit. Kemampuan bisa dipakai sendiri-sendiri (skeleton, locomotion, IK, tangan, ekspresi
+  sebagai angka). Contoh karakter Three.js orisinal "Lumo" punya geometri dan shader sendiri, dan hanya memakai
+  kemampuan Rigo yang dipilih.
+- **Penyutradaraan acting (adaptasi motion-engine, MIT):**
+  - 40 ekspresi FACS dipetakan ke kanal wajah Rigo, sehingga berlaku untuk wajah stylized, kartun, dan sederhana;
+  - beat dan mood dengan relaksasi;
+  - mulut mengalah saat bicara;
+  - gerak kepala: nod, shake, tilt, bow;
+  - `listen` untuk perilaku pendengar.
+
+  Tanpa inferensi runtime: agen yang menyutradarai, Rigo yang mengeksekusi. Divalidasi dengan video dialog dan
+  inspeksi close-up wajah.
 - **CI.** Penyebab kegagalan ditemukan dan workflow diperbaiki. Belum diverifikasi di GitHub karena butuh push.
 
 ## 2. Status per kemampuan
@@ -57,6 +75,12 @@ lokal, **E** = experimental, **U** = tidak didukung, **B** = terblokir faktor ek
 | Produksi Mosio dengan CLI Mosio asli | L, I | §4, `mosio-clean` |
 | Render di Mosio cloud | B | belum diuji: butuh akses cloud renderer |
 | CI GitHub | B | workflow diperbaiki, belum jalan (butuh push) |
+| Ekspresi FACS (40), beat, relaksasi, prioritas bicara | L | test; `evidence/dialog-closeups.jpg`, `out/v53/dialog-ekspresi.mp4` |
+| Gerak kepala (nod, nod_small, shake, tilt, bow) | L | test |
+| Perilaku pendengar (`listen`) | L, E | test; video dialog |
+| Override `faceKeys` / `poseKeys` dengan prioritas eksplisit | L | test (menang, kembali halus, objek mengikuti, seekable) |
+| Karakter Three.js custom dengan kemampuan Rigo terpilih | L | `node tools/three-custom.ts`, `evidence/custom-character.png` |
+| Uji agen independen (proyek Three.js yang sudah ada) | I | §8 |
 | Lisensi | B | keputusan pemilik; belum ada LICENSE |
 
 ## 3. Handover: semantik
@@ -154,16 +178,157 @@ Video: `out/v53/vanilla-kopi.mp4`.
 
 ## 6. Validasi
 
-PENDING_VALIDATION
+Semua dijalankan di mesin ini pada 2026-12-17.
+
+| Cek | Hasil |
+|---|---|
+| `npm test` | **170/170** |
+| `npm run typecheck` | OK |
+| Jalur default vs `main` (17 still dari 7 scene) | **identik byte 17/17** |
+| `node tools/three-native.ts` (aktor di host, ortografik, transform host, remount, handover native) | PASS |
+| `node tools/player-lifecycle.ts` | PASS |
+| `node tools/three-custom.ts` (karakter custom Lumo) | PASS: deterministik, 7/7 frame berbeda |
+| `node tools/mosio-clean.ts kopi-terakhir` (tarball, folder bersih, CLI Mosio) | PASS, hash seek langsung = hash render |
+| `node tools/mosio-clean.ts warung-kopi` | PASS, hash seek sama |
+| `node tools/joni-clean.ts` (consumer Joni, tidak diubah) | PASS |
+| `node tools/consumer-short.ts` (fixture kontrak v1, Pak Arif) | CONSUMER PASS |
+| `node tools/consumer-characters.ts` | PASS |
+| `node tools/vanilla-clean.ts` | PASS |
+| `node tools/integration.ts` | PENDING_INTEGRATION |
+| CI GitHub | Belum jalan (perlu push) |
 
 ## 7. Performa
 
-PENDING_PERF
+Rinciannya ada di `PERFORMANCE.md` dan `evidence/perf-world.json`. Mesinnya 4 vCPU dengan GPU software.
+
+- **Sampling per frame (Node):** 1,2–1,3 ms untuk 1–4 aktor, 0,6 ms untuk 16 aktor tanpa objek, dan 3,9–4,6 ms
+  untuk Kopi Terakhir.
+- **Persiapan sekali per scene:** 0,65 s (1 aktor) dan 1,8 s (4 aktor) untuk Kopi Siapa; 8–10 s untuk Kopi Terakhir.
+- **Di browser:** `evaluate` 3,8 / 7,7 / 8,2 ms dan render 12,7 / 22,3 / 27,2 ms per frame untuk 1 / 2 / 4 aktor.
+- **Bottleneck** (diprofil dengan `--cpu-prof`): pencarian jalur lengan oleh perencana handling (SDF, scoring
+  kandidat, GC). Penghindaran tangan-ke-tangan hanya sekitar 1 %. Biaya ini terjadi sekali di `setup()`, bukan per
+  frame. Optimisasinya ditunda supaya hasil tetap identik.
+- **Tidak ada skala yang di-hardcode:** 16 aktor dievaluasi dalam 1,1 s.
 
 ## 8. Uji agen independen
 
-PENDING_AGENT
+Agen baru (subagent tanpa akses ke source repo) hanya diberi tarball, dokumentasi di dalam paket, sebuah proyek video
+Three.js yang sudah ada (alun-alun kota dengan renderer, kamera dan `renderAt(t)` sendiri), dan brief kreatif.
+Laporan lengkapnya ada di `evidence/fresh-agent-report.md`, sheet di `evidence/fresh-agent-sheet.jpg`, dan video di
+`out/v53/fresh-agent-taman.mp4`.
+
+- **Berhasil:**
+  - meng-install paket;
+  - membuat tiga karakter orisinal (stylized, cartoon, blocky), menyimpannya ke JSON dan memuatnya lagi;
+  - memasukkan aktor ke scene host yang sudah ada;
+  - menyutradarai handover dari penjual ke pembeli, pejalan kaki yang bereaksi, dan empat kalimat dengan subtitle;
+  - tiga framing kamera dari host, lima putaran perbaikan visual dari still, satu revisi, dan perbandingan
+    kontinuitas.
+- **Kesalahan yang dialami** (diselesaikan dari pesan diagnostik): cangkir 6 mm di luar jangkauan dan bahu 1,08 m
+  terpisah. Setelah dipindah menjadi 0,88 m, semuanya lolos.
+- **11 temuan dokumentasi, semuanya ditangani:**
+  1. Rentang three di INSTALL masih 0.170–0.179: diperbaiki.
+  2. objects.md dan scenes.md belum memuat handover: diperbaiki.
+  3. Prefiks `PLAN_` di `verify core` tidak dijelaskan: dijelaskan.
+  4. Bentuk objek diagnostik tidak didokumentasikan: didokumentasikan.
+  5. Teks `APPROACH_MARGIN` membingungkan: diklarifikasi.
+  6. Tidak ada cara memeriksa video yang dirender host: checklist baru.
+  7. Mengubah kalimat ikut menggeser gerak lain: dijelaskan.
+  8. Arti "round-trip" tidak jelas: dijelaskan (teks yang identik).
+  9. Masalah tampilan (brim topi kartun, mata jauh menyembul): dicatat sebagai batasan yang diketahui.
+  10. Contoh vanilla tidak berdiri sendiri: README contoh.
+  11. Angka waktu setup terlalu optimis: angka diperbarui.
 
 ## 9. Batasan, hal terbuka, dan reproduksi
 
-PENDING_FINAL
+### Batasan dan hal terbuka
+
+- **Tidak didukung:**
+  - penghindaran otomatis antar-aktor dan rintangan (hanya diagnostik);
+  - lebih dari satu meja;
+  - handover lebih dari dua tangan;
+  - impor skeleton glTF sebagai rig Rigo;
+  - deformasi per-vertex selain kanal stretch.
+- **Experimental:** acting (`acting`, overlapping action) dan jalur basic (stickman, blocky: tanpa objek).
+- **Tampilan:** brim topi kartun kadang memunculkan garis di profil, dan mata jauh bisa menyembul di sudut 3/4 yang
+  tajam. Keduanya didokumentasikan.
+- **Video yang dirender host:** `rigo verify full` hanya untuk render player Rigo. Untuk render host ada checklist di
+  `production.md`.
+- **Terblokir faktor eksternal:**
+  - CI GitHub belum jalan untuk branch ini (perlu push yang disetujui);
+  - render di Mosio cloud belum diuji;
+  - lisensi menunggu keputusan pemilik.
+- **Belum dilakukan:** push, merge, dan publikasi npm. Semua menunggu persetujuan.
+
+### Atribusi dan lisensi
+
+Rinciannya di `docs/LICENSING.md`, `src/adopted/locomotion/ORIGIN.md` dan `src/adopted/facs/ORIGIN.md`.
+- **Locomotion:** three-procedural-locomotion (MIT, tetap dalam `src/adopted/locomotion`).
+- **Katalog FACS dan gerak kepala:** motion-engine (MIT, `src/adopted/facs`). Avatar demonya (non-komersial)
+  tidak diambil, dan tidak ada kode classifier yang dipakai.
+- **procedural-arm-rig:** hanya referensi perilaku, tanpa kode.
+- **Audio contoh:** dibuat dari kode.
+- **Lisensi Rigo sendiri:** belum dipilih.
+
+### Reproduksi (dari repo, Node ≥ 22.18, ffmpeg, Chromium Playwright)
+
+```bash
+npm ci
+```
+
+```bash
+npm test
+```
+
+```bash
+node tools/three-native.ts
+```
+
+```bash
+node tools/three-custom.ts
+```
+
+```bash
+node tools/vanilla-clean.ts
+```
+
+```bash
+MOSIO_BIN=/path/to/mosio node tools/mosio-clean.ts kopi-terakhir
+```
+
+```bash
+node tools/integration.ts
+```
+
+```bash
+node tools/release-bundle.ts
+```
+
+Video dialog ekspresif:
+
+```bash
+node src/cli/main.ts render examples/acting/dialog.scene.ts --size 1280x720
+```
+
+### Deliverable
+
+| # | Deliverable | Lokasi |
+|---|---|---|
+| 1–4 | Source, tarball, kontrak API, deklarasi TypeScript | repo; `npm pack` / release bundle; `docs/API.md`; `dist/*.d.ts` |
+| 5–7 | Three.js native, player kompatibel-mundur, multi-aktor | `src/three`, `src/player`, `src/scene/world.ts` |
+| 8–9 | Skema karakter, empat foundation | `docs/CHARACTER-SCHEMA.md`, `examples/foundations`, `evidence/foundations-views.jpg` |
+| 10 | Skill | `skills/rigo` (termasuk §4b penyutradaraan acting) |
+| 11 | Consumer Three.js vanilla | `examples/three/vanilla-kopi`, `tools/vanilla-clean.ts`; karakter custom `examples/three/custom-character.ts` |
+| 12–14 | Proyek Mosio, proyek video, MP4 | `examples/mosio/kopi-terakhir`; `out/v53/kopi-terakhir.mp4` (dan `-v1`) |
+| 15–16 | Contact sheet dan frame inspeksi | `evidence/foundations-views.jpg`, `evidence/kopi-terakhir-sheet.jpg`, `evidence/dialog-closeups.jpg`, `evidence/revision-before-after.jpg` |
+| 17–18 | Performa, regresi dan determinisme | `PERFORMANCE.md`, §6 |
+| 19 | Reproduksi | di atas; `REPRODUCE.md` di bundle |
+| 20 | Atribusi dan lisensi | `docs/LICENSING.md`, `src/adopted/*/ORIGIN.md` |
+| 21 | Batasan | di atas, `README.md`, `skills/rigo/SKILL.md` §6 |
+| Bundle | Release bundle portabel | `out/release/rigo-release-<sha>.tar.gz` |
+
+Video tambahan:
+- `out/v53/dialog-ekspresi.mp4`: dialog ekspresif dengan katalog FACS, gerak kepala dan `listen`;
+- `out/v53/vanilla-kopi.mp4`;
+- `out/v53/fresh-agent-taman.mp4`;
+- `out/v53/gerak-tangan-overlap.mp4`.

@@ -1,0 +1,72 @@
+{
+ "1 actor(s)": {
+  "prepareMs": {
+   "median": 646,
+   "runs": [
+    585,
+    646,
+    899
+   ]
+  },
+  "sampleMsPerFrame": 1.266,
+  "sampleMsPerFrameScrambled": 1.226,
+  "frames": 600,
+  "heapMB": 40
+ },
+ "2 actor(s)": {
+  "prepareMs": {
+   "median": 1699,
+   "runs": [
+    1577,
+    1699,
+    1765
+   ]
+  },
+  "sampleMsPerFrame": 1.127,
+  "sampleMsPerFrameScrambled": 1.406,
+  "frames": 600,
+  "heapMB": 38
+ },
+ "4 actor(s)": {
+  "prepareMs": {
+   "median": 1734,
+   "runs": [
+    1670,
+    1734,
+    1752
+   ]
+  },
+  "sampleMsPerFrame": 1.32,
+  "sampleMsPerFrameScrambled": 1.346,
+  "frames": 600,
+  "heapMB": 72
+ },
+ "colourChange": {
+  "prepareMs": [
+   1654,
+   1541
+  ],
+  "posesIdentical": true,
+  "note": "the host rebuilds the character meshes; motion is re-planned (not cached) and comes out identical"
+ },
+ "kopi-terakhir (4 actors, 2 handovers)": {
+  "prepareMs": [
+   9883,
+   8863
+  ],
+  "sampleMsPerFrame": 4.628,
+  "frames": 780
+ },
+ "8 actors (walk + look)": {
+  "prepareMs": 605,
+  "sampleMsPerFrame": 0.506
+ },
+ "16 actors (walk + look)": {
+  "prepareMs": 1293,
+  "sampleMsPerFrame": 0.794
+ },
+ "cameraOrLightChange": {
+  "prepareMs": 0,
+  "note": "host-side only: the evaluation is not touched"
+ }
+}

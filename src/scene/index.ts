@@ -202,6 +202,13 @@ function checkActor(spec: SceneSpec, a: ActorSpec, where: string, fail: (m: stri
     if (!isGestureAction(x)) { if (!ids.has(x.object)) fail(`${at(`actions[${i}]`)} takes "${x.object}", which is not in objects (${[...ids].join(', ') || 'none'})`); if (!spec.table) fail(`${at(`actions[${i}]`)}: objects are taken from a table; add scene.table`) }
     else { if (!['wave', 'point', 'palm', 'fist'].includes(x.gesture)) fail(`${at(`actions[${i}]`)}: unknown gesture "${x.gesture}" (wave, point, palm, fist)`); ref(at(`actions[${i}].target`), x.target) }
   }
+  // One action per hand at a time (a hand that holds an object cannot also gesture). Gaze, expressions, speech,
+  // walking and the other hand compose freely with it.
+  const acts = a.actions ?? [], handOf = (x: SceneAction) => x.hand ?? (isGestureAction(x) ? 'R' : 'L')
+  for (let i = 0; i < acts.length; i++) for (let j = i + 1; j < acts.length; j++) {
+    const x = acts[i], y = acts[j]
+    if (handOf(x) === handOf(y) && x.start < y.end && y.start < x.end) fail(`${at(`actions[${i}]`)} and ${at(`actions[${j}]`)} both use the ${handOf(x)} hand at the same time (${Math.max(x.start, y.start)}–${Math.min(x.end, y.end)} s); one action per hand at a time: use the other hand (hand: '${handOf(x) === 'R' ? 'L' : 'R'}') or move one of them`)
+  }
   for (const [i, e] of (a.expressions ?? []).entries()) { inTime(at(`expressions[${i}]`), e.start, e.end); if (!(e.name in EXPRESSIONS)) fail(`${at(`expressions[${i}]`)}: unknown expression "${e.name}" (${Object.keys(EXPRESSIONS).join(', ')})`) }
   for (const [i, l] of (a.looks ?? []).entries()) { inTime(at(`looks[${i}]`), l.start, l.end); ref(at(`looks[${i}].at`), l.at) }
   if ((a.walks ?? []).length && caps.actions.walk.support === 'unsupported') fail(`${at('walks')}: character "${a.character.id}" cannot walk (${caps.actions.walk.note})`)

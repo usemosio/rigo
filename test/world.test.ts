@@ -57,3 +57,10 @@ test('a single-actor scene through evaluateWorld is exactly evaluateScene', () =
     assert.equal(JSON.stringify(w.view(f, 9 / 16)), JSON.stringify(e.view(f, 9 / 16)))
   }
 })
+
+test('action conflicts: one action per hand at a time; other channels compose', () => {
+  const one = (actions: SceneSpec['actions'], extra: Partial<SceneSpec> = {}) => () => scene({ duration: 7, character: stylized as CharacterSpec, table, objects, actions, ...extra })
+  assert.throws(one([{ gesture: 'wave', hand: 'R', start: 1, end: 3 }, { gesture: 'point', hand: 'R', start: 2, end: 4 }]), /both use the R hand at the same time \(2–3 s\)/)
+  assert.throws(one([{ object: 'cup', start: 2.5, end: 6 }, { gesture: 'wave', hand: 'L', start: 3.5, end: 5 }]), /both use the L hand/) // objects default to L
+  assert.doesNotThrow(one([{ object: 'cup', hand: 'L', start: 2.5, end: 6 }, { gesture: 'wave', start: 3.5, end: 5 }], { speech: [{ start: 3.6, text: 'Halo!' }], looks: [{ at: 'camera', start: 3, end: 5 }], walks: [{ to: 'table', at: 0 }] }))
+})

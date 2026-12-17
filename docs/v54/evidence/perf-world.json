@@ -1,0 +1,56 @@
+{
+ "1 actor(s)": {
+  "prepareMs": {
+   "median": 317,
+   "runs": [
+    305,
+    317,
+    558
+   ]
+  },
+  "sampleMsPerFrame": 0.964,
+  "sampleMsPerFrameScrambled": 0.891,
+  "frames": 600,
+  "heapMB": 38
+ },
+ "2 actor(s)": {
+  "prepareMs": {
+   "median": 1139,
+   "runs": [
+    1082,
+    1139,
+    1173
+   ]
+  },
+  "sampleMsPerFrame": 0.91,
+  "sampleMsPerFrameScrambled": 0.832,
+  "frames": 600,
+  "heapMB": 39
+ },
+ "4 actor(s)": {
+  "prepareMs": {
+   "median": 1218,
+   "runs": [
+    1167,
+    1218,
+    1228
+   ]
+  },
+  "sampleMsPerFrame": 0.988,
+  "sampleMsPerFrameScrambled": 0.891,
+  "frames": 600,
+  "heapMB": 42
+ },
+ "colourChange": {
+  "prepareMs": [
+   1121,
+   1062
+  ],
+  "posesIdentical": true,
+  "note": "the host rebuilds the character meshes; motion is re-planned (not cached) and comes out identical"
+ },
+ "cameraOrLightChange": {
+  "prepareMs": 0,
+  "note": "host-side only: the evaluation is not touched"
+ }
+}

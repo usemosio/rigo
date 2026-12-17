@@ -1,5 +1,8 @@
 # Video production: several characters in your own Three.js world
 
+Orientation: yaw (`start.facing`, `walks[].face`) is in radians about the vertical axis. 0 faces +z (towards the
+default camera), π/2 faces +x (screen right), −π/2 faces −x, π faces away.
+
 Separate the layers so each can change without touching the others:
 
 | Layer | Where | Changes without touching |
@@ -108,8 +111,31 @@ await createStage({ THREE, canvas: document.getElementById("world"), backend: "w
 - The audio belongs to the host. Lip-sync comes from `speech[].text`; pass `phones` from your TTS aligner for exact
   sync.
 - Then run `mosio check .`, `mosio stills . --at 1s,7.8s,12.2s -o out/stills` (look at them) and `mosio render .`.
-- Complete project: `node_modules/@usemosio/rigo/examples/mosio/warung-kopi` (copy it, `npm install`,
-  `node build.mjs`).
+- `mosio.json` for that scene (the package ships the project without it, because `mosio check` reads every
+  `mosio.json` under the folder, `node_modules` included):
+
+  ```json
+  { "mosio": 1, "name": "my-short", "width": 1280, "height": 720, "fps": 30, "seed": 1, "background": "#2b2420",
+    "libraries": ["gsap@3.15.1", "mosio-three@0.1.0", "three@0.187.0"], "requires": ["webgl2"],
+    "scenes": [{ "id": "main", "src": "scenes/01-main.html", "frames": 600, "seek": "direct" }],
+    "shared": ["shared/rigo-story.js", "shared/shots.js"], "assets": [], "audio": [], "transitions": [] }
+  ```
+
+  `frames` = duration × fps. Run `mosio check .` from the project folder, and keep the project out of a folder that
+  holds other Mosio projects.
+- **Audio** (voice lines, music) is a Mosio project track. Example:
+  `"audio": [{ "id": "voice", "src": "assets/audio/lines.wav", "start_frame": 0, "gain_db": 0 }]`. Mosio mixes it and
+  normalises the loudness. Time the `speech` lines to it, and pass `phones` for exact lip-sync.
+- Complete source: `node_modules/@usemosio/rigo/examples/mosio/warung-kopi` (story, scene HTML, shots, characters,
+  `build.mjs`). Copy it, add the `mosio.json` above, run `npm install <the rigo tarball> esbuild` and then
+  `node build.mjs`.
+
+### Previewing a story without your world
+
+`npx rigo verify core story.ts`, `npx rigo still story.ts --frames …` and `npx rigo render story.ts` work on
+multi-actor scene files too. They use the scene file's own orthographic camera (`camera` keys; `actor` names whose
+body an aim refers to) and its plain stage, which is handy for checking the performance before the world exists.
+In your own Three.js or Mosio world the scene's `camera` and `stage` are ignored: yours are used.
 
 ## 5. Revising
 

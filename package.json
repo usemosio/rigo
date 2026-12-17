@@ -136,8 +136,8 @@
     "examples/mosio/warung-kopi/shared/shots.js",
     "examples/mosio/warung-kopi/scenes",
     "examples/mosio/warung-kopi/characters",
-    "examples/mosio/warung-kopi/mosio.json",
-    "examples/mosio/warung-kopi/build.mjs"
+    "examples/mosio/warung-kopi/build.mjs",
+    "examples/mosio/warung-kopi/package.json"
   ],
   "sideEffects": false,
   "peerDependencies": {

@@ -41,7 +41,7 @@ setups). Plain Three.js: `examples/three/shop.ts`.
 
 Pass `camera: (t) => ({ position, target, fov })` (Experimental) to draw with the host's perspective camera: give the
 same function to a `mosio-three` layer and the character stands in that 3D world. Working example:
-`examples/mosio/joni-taman` (Mosio project; 3D park + Joni).
+`examples/mosio/joni-taman` in the repository (github.com/usemosio/rigo; Mosio project, 3D park + Joni).
 
 **Characters (V5.3).** A character is versioned, plain JSON. Start from one of four foundations, generate variations
 from a seed, override anything, and ask what it can do before directing it:

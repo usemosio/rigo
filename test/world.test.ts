@@ -208,3 +208,19 @@ test('phonesFromAlignment: TTS character timing drives the mouth at the voice\'s
   assert.ok((ev.sampleAt(2.15).pose.face['mouth.open'] ?? 0) > (ev.sampleAt(1).pose.face['mouth.open'] ?? 0) + 0.1)
   assert.ok((ev.sampleAt(2.03).pose.face['mouth.open'] ?? 1) < 0.1, 'lips sealed on m')
 })
+
+test('an object put somewhere else is taken from there next (single actor, and across actors after a handover)', () => {
+  const single = evaluateScene({ duration: 12, fps: 30, size: [320, 240], table, objects: hoObjects, character: stylized as CharacterSpec, start: { at: [0.1, 0.5], facing: Math.PI },
+    actions: [{ object: 'cup', hand: 'R', start: 0.5, end: 5, place: [0.25, 0.8055, 0.05] }, { object: 'cup', hand: 'R', start: 6, end: 11 }] })
+  for (const f of [180, 200, 359]) assert.ok(Math.hypot(single.sample(f).props.cup.p[0] - 0.25, single.sample(f).props.cup.p[2] - 0.05) < 1e-6 || single.sample(f).props.cup.p[1] > 0.81, `frame ${f}`)
+  assert.ok(single.sample(260).props.cup.p[1] > 0.85, 'lifted again from the new place')
+  const a = handover.actors!
+  const w = evaluateWorld({ ...handover, duration: 20, actors: { ...a,
+    arif: { ...a.arif, actions: [{ object: 'cup', hand: 'R', from: 'joni', end: 11, place: [0.04, 0.8055, 0.02] }] },
+    joni: { ...a.joni, actions: [...a.joni.actions!, { object: 'cup', hand: 'L', start: 12, end: 18 }] } } })
+  assert.ok(!w.diagnostics.some(d => d.severity === 'error'), JSON.stringify(w.diagnostics.filter(d => d.severity === 'error')))
+  // Same bound as a fresh take of an object resting there (this cartoon arm's presentation lift is ~6 cm per frame).
+  let prev = w.sample(0).props.cup.p
+  for (let f = 1; f < w.frames; f++) { const p = w.sample(f).props.cup.p; assert.ok(Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]) < 0.07, `jump at ${f}`); prev = p }
+  assert.ok(w.sample(15 * 30).props.cup.p[1] > 0.85, 'joni lifts it from where arif put it')
+})

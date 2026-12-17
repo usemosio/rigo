@@ -14,8 +14,8 @@ import type { Shape } from '../core/grasp.ts'
 import type { ArmAction, GestureName, HandledObject, Presentation, Support } from '../core/handling.ts'
 import { handlingPerformance, type HandlingPerformance, type HandlingSample } from '../locomotion/performance.ts'
 import { capabilities, withSceneDefaults, type SceneActionName } from '../characters/capabilities.ts'
-import { cartoonActing, type ActingOptions } from '../acting/cartoon.ts'
-export { ACTING_POSES, ACTING_POSE_NAMES, cuesFromSpeech, type ActingCue, type ActingOptions, type ActingPose, type ActingPoseName } from '../acting/cartoon.ts'
+import { actingProblems, cartoonActing, type ActingOptions } from '../acting/cartoon.ts'
+export { ACTING_POSES, ACTING_POSE_NAMES, actingProblems, cuesFromSpeech, type ActingCue, type ActingOptions, type ActingPose, type ActingPoseName } from '../acting/cartoon.ts'
 import { evaluateShot, performance as shotPerformance, shot, fixedCamera } from '../shot.ts'
 import { sample as sampleShot } from '../core/sample.ts'
 import type { TrackTuple } from '../core/score.ts'
@@ -184,6 +184,7 @@ export function scene(spec: SceneSpec): Scene {
     const seen = new Set<string>(), stack = new Set<string>()
     const visit = (id: string, path: string[]) => { if (stack.has(id)) fail(`walks towards actors form a cycle: ${[...path, id].join(' → ')}`); if (seen.has(id)) return; stack.add(id); for (const d of deps.get(id) ?? []) visit(d, [...path, id]); stack.delete(id); seen.add(id) }
     for (const id of names) visit(id, [])
+    if (spec.acting && spec.acting !== 'cartoon') { const bad = actingProblems(spec.acting, spec.duration); if (bad.length) fail(`acting: ${bad.join('; ')}`) }
     if (Array.isArray(spec.camera)) for (const [i, k] of spec.camera.entries()) if (k.actor !== undefined && !names.includes(k.actor)) fail(`camera[${i}].actor "${k.actor}" is not one of the actors (${names.join(', ')})`)
   } else checkActor(spec, spec as ActorSpec, '', fail, ids, undefined, undefined)
   if (Array.isArray(spec.camera)) { if (!spec.camera.length) fail('camera needs at least one key (or "follow")'); for (const [i, k] of spec.camera.entries()) if (!(k.size > 0)) fail(`camera[${i}].size must be positive (visible height in metres)`) }
@@ -217,6 +218,8 @@ function checkActor(spec: SceneSpec, a: ActorSpec, where: string, fail: (m: stri
     const x = acts[i], y = acts[j]
     if (handOf(x) === handOf(y) && x.start < y.end && y.start < x.end) fail(`${at(`actions[${i}]`)} and ${at(`actions[${j}]`)} both use the ${handOf(x)} hand at the same time (${Math.max(x.start, y.start)}–${Math.min(x.end, y.end)} s); one action per hand at a time: use the other hand (hand: '${handOf(x) === 'R' ? 'L' : 'R'}') or move one of them`)
   }
+  const acting = (a as ActorSpec).acting ?? (where ? undefined : spec.acting)
+  if (acting !== undefined && acting !== 'cartoon') { if (!acting || typeof acting !== 'object') fail(`${at('acting')} must be 'cartoon' or { style: 'cartoon', … }`); const bad = actingProblems(acting, spec.duration); if (bad.length) fail(`${at('acting')}: ${bad.join('; ')}`) }
   for (const [i, e] of (a.expressions ?? []).entries()) { inTime(at(`expressions[${i}]`), e.start, e.end); if (!(e.name in EXPRESSIONS)) fail(`${at(`expressions[${i}]`)}: unknown expression "${e.name}" (${Object.keys(EXPRESSIONS).join(', ')})`) }
   for (const [i, l] of (a.looks ?? []).entries()) { inTime(at(`looks[${i}]`), l.start, l.end); ref(at(`looks[${i}].at`), l.at) }
   if ((a.walks ?? []).length && caps.actions.walk.support === 'unsupported') fail(`${at('walks')}: character "${a.character.id}" cannot walk (${caps.actions.walk.note})`)

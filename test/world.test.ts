@@ -64,3 +64,22 @@ test('action conflicts: one action per hand at a time; other channels compose', 
   assert.throws(one([{ object: 'cup', start: 2.5, end: 6 }, { gesture: 'wave', hand: 'L', start: 3.5, end: 5 }]), /both use the L hand/) // objects default to L
   assert.doesNotThrow(one([{ object: 'cup', hand: 'L', start: 2.5, end: 6 }, { gesture: 'wave', start: 3.5, end: 5 }], { speech: [{ start: 3.6, text: 'Halo!' }], looks: [{ at: 'camera', start: 3, end: 5 }], walks: [{ to: 'table', at: 0 }] }))
 })
+
+test('acting: custom poses, keywords and cues are validated and used; deterministic', async () => {
+  const { ACTING_POSES } = await import('../src/scene/index.ts')
+  const salute = { L: ACTING_POSES.idle.L, R: { abd: 0.9, flex: 1.9, elbow: 2.2, twist: 0.4, hand: 'open' as const }, nod: -0.05, face: { smile: 0.4 } }
+  const spec = (acting: SceneSpec['acting']) => ({ duration: 4, character: stylized as CharacterSpec, speech: [{ start: 0.3, end: 2.5, text: 'Siap, komandan! Laksanakan.' }], acting })
+  assert.throws(() => scene(spec({ style: 'cartoon', cues: [{ pose: 'shurg', at: 1 }] })), /"shurg" is not a pose \(did you mean "shrug"/)
+  assert.throws(() => scene(spec({ style: 'cartoon', poses: { bad: { ...salute, R: { ...salute.R, flex: 9 } } } })), /poses\.bad\.R\.flex must be a number/)
+  assert.throws(() => scene(spec({ style: 'cartoon', keywords: [{ words: ['siap'], pose: 'nope' }] })), /keywords\[0\]\.pose "nope"/)
+  const acted = { style: 'cartoon' as const, poses: { salute }, keywords: [{ words: ['siap', 'komandan'], pose: 'salute' }], cues: [{ pose: 'proud', at: 3, hold: 0.6 }] }
+  const a = evaluateScene(scene(spec(acted))), b = evaluateScene(scene(spec(acted))), plain = evaluateScene(scene(spec(undefined)))
+  const elbow = (e: typeof a, t: number) => e.sampleAt(t).pose.local['elbow.R'].q
+  // The keyword rule put the salute (elbow bent ~2.2 rad) on the first phrase; the plain scene keeps a relaxed elbow.
+  const bend = (q: readonly number[]) => 2 * Math.acos(Math.min(1, Math.abs(q[3])))
+  assert.ok(bend(elbow(a, 0.9)) > 1.6, `salute elbow ${bend(elbow(a, 0.9))}`)
+  assert.ok(bend(elbow(plain, 0.9)) < 0.8)
+  for (const t of [0.2, 1.1, 2.9, 3.4, 3.9]) assert.equal(JSON.stringify(a.sampleAt(t).pose), JSON.stringify(b.sampleAt(t).pose))
+  // hold: back to idle after 0.6 s.
+  assert.ok(Math.abs(bend(elbow(a, 3.95)) - bend(elbow(plain, 3.95))) < 0.35)
+})

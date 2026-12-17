@@ -71,6 +71,23 @@ default camera, y up, z towards the default camera; the floor is y = 0.
 | `camera` | `'follow'` | Orthographic keys (replaced by the player's `camera` option while set) `{ at, aim: body \| chest \| head \| hand \| table \| [x, y, z], size, angle?, lift? }` |
 | `stage` | opaque warm background and floor | `{ background?: color \| 'transparent', floor?: color \| false, floorRadius?, floorCenter? }` |
 
+### Acting style (Experimental, `acting`)
+
+`SceneSpec.acting` or `ActorSpec.acting`: `'cartoon'`, or
+`{ style: 'cartoon', energy?, auto?, cues?, poses?, keywords?, talk? }`.
+
+The layer overrides the upper body's local rotations and recomputes forward kinematics. Legs and handling are
+unchanged. It adds face, finger and `body.stretch` channels; `@usemosio/rigo/three` applies squash and stretch
+about the ground point.
+- `cues`: `{ pose: name | ActingPose, at, hold? }`; explicit cues win over automatic ones.
+- `poses`: your own named poses.
+- `keywords`: `{ words, pose }`, checked before the built-in ones.
+- Exports: `ACTING_POSES`, `ACTING_POSE_NAMES`, `cuesFromSpeech(lines, seed, options)`, `actingProblems(options,
+  duration)`, and the types `ActingOptions`, `ActingPose`, `ActingCue`.
+
+`scene()` validates pose names, angle ranges and cue times. The layer is pure, so it is as deterministic and seekable
+as the rest. The pose reference is in `skills/rigo/acting-style.md`.
+
 ### Multi-actor scenes
 
 ```ts

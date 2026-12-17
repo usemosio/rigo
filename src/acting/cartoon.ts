@@ -48,14 +48,21 @@ export const ACTING_POSES = {
 } satisfies Record<string, ActingPose>
 export type ActingPoseName = keyof typeof ACTING_POSES
 
-export type ActingCue = { readonly pose: ActingPoseName | ActingPose; readonly at: number; readonly hold?: number }
+/** A pose at a time (seconds): a library name, a name from `poses`, or a pose object. `hold`: back to idle after it. */
+export type ActingCue = { readonly pose: string | ActingPose; readonly at: number; readonly hold?: number }
 export type ActingOptions = {
   readonly style: 'cartoon'
-  /** Explicit poses (seconds). With speech and auto (default true), phrases get poses automatically too. */
+  /** Explicit poses. With speech and `auto` (default true), every phrase also gets a pose; explicit cues win. */
   readonly cues?: readonly ActingCue[]
   readonly auto?: boolean
   /** 0–1.5: how big and how fast (default 1). */
   readonly energy?: number
+  /** Your own named poses (plain JSON), usable in cues and keywords; a name of the library replaces it. */
+  readonly poses?: Readonly<Record<string, ActingPose>>
+  /** Extra keyword rules for automatic acting, checked before the built-in ones: words (any language) → pose name. */
+  readonly keywords?: readonly { readonly words: readonly string[]; readonly pose: string }[]
+  /** Poses the automatic acting cycles through when no keyword matches (default: explain, present, presentBoth, emphasis, count). */
+  readonly talk?: readonly string[]
 }
 
 type Line = { readonly start: number; readonly end?: number; readonly text?: string }
@@ -63,7 +70,7 @@ const NAMES = Object.keys(ACTING_POSES) as ActingPoseName[]
 const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) } return h >>> 0 }
 
 // Keywords (Indonesian and English) → poses. Anything else cycles through the talking poses.
-const KEYWORDS: [RegExp, ActingPoseName][] = [
+const KEYWORDS: [RegExp, string][] = [
   [/\b(ide|idea|genius|jenius|pintar|smart|tahu|know|ingat|remember)\b/i, 'idea'],
   [/\b(tidur|sleep|ngantuk|mengantuk|tired|capek|lelah)\b/i, 'sleepy'],
   [/\b(aneh|weird|ternyata|wow|lho|kaget|tiba|suddenly|bang|brak)\b/i, 'surprise'],
@@ -73,12 +80,15 @@ const KEYWORDS: [RegExp, ActingPoseName][] = [
   [/\b(halo|hai|hello|hi|selamat|pagi)\b/i, 'wave'],
   [/\b(harus|must|penting|important|jangan|never|always|selalu)\b/i, 'emphasis'],
 ]
-const TALK: ActingPoseName[] = ['explain', 'present', 'presentBoth', 'emphasis', 'count', 'present', 'explain']
+const TALK: readonly string[] = ['explain', 'present', 'presentBoth', 'emphasis', 'count']
 
 /** Turn speech lines into pose cues: one pose per phrase (punctuation, or every few words), keyword-aware. */
-export function cuesFromSpeech(lines: readonly Line[], seed = 1): ActingCue[] {
+export function cuesFromSpeech(lines: readonly Line[], seed = 1, o: Pick<ActingOptions, 'keywords' | 'talk'> = {}): ActingCue[] {
+  const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const rules: [RegExp, string][] = [...(o.keywords ?? []).map(k => [new RegExp(`(^|[^\\p{L}])(${k.words.map(esc).join('|')})(?=$|[^\\p{L}])`, 'iu'), k.pose] as [RegExp, string]), ...KEYWORDS]
+  const talk: readonly string[] = o.talk?.length ? o.talk : TALK
   const out: ActingCue[] = []
-  let prev: ActingPoseName = 'idle', k = hash(`acting:${seed}`)
+  let prev: string = 'idle', k = hash(`acting:${seed}`)
   for (const [li, l] of lines.entries()) {
     if (!l.text) continue
     const end = l.end ?? l.start + 0.068 * l.text.length, nextStart = lines[li + 1]?.start ?? Infinity
@@ -86,10 +96,11 @@ export function cuesFromSpeech(lines: readonly Line[], seed = 1): ActingCue[] {
     let at = 0, phrase: string[] = [], phraseStart = 0
     const flush = (i: number, last: boolean) => {
       const text = phrase.join(' ')
-      let pose: ActingPoseName | undefined = KEYWORDS.find(([re]) => re.test(text))?.[1]
+      let pose: string | undefined = rules.find(([re]) => re.test(text))?.[1]
+      if (pose && pose === prev) { phrase = []; phraseStart = at; return } // the same idea continues: hold the pose
       if (!pose && text.includes('?')) pose = 'shrug'
       if (!pose && text.includes('!')) pose = 'emphasis'
-      if (!pose || pose === prev) { do { k = Math.imul(k ^ (k >>> 15), 2246822507) >>> 0; pose = TALK[k % TALK.length] } while (pose === prev) }
+      if (!pose || pose === prev) { let n = 0; do { k = Math.imul(k ^ (k >>> 15), 2246822507) >>> 0; pose = talk[k % talk.length] } while (pose === prev && talk.length > 1 && ++n < 8) }
       out.push({ pose, at: l.start + (end - l.start) * (phraseStart / total) - 0.12 })
       prev = pose; phrase = []; phraseStart = at; void i; void last
     }
@@ -152,8 +163,12 @@ export type ActingFrame = { readonly pose: Pose; readonly world: Record<string, 
  */
 export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[], seed: number, busy: (side: 'L' | 'R', t: number) => number) {
   const energy = clamp(o.energy ?? 1, 0, 1.5)
-  const cues = [...(o.auto === false ? [] : cuesFromSpeech(lines, seed)), ...(o.cues ?? [])].sort((a, b) => a.at - b.at)
-  const poseOf = (c: ActingCue | undefined): ActingPose => !c ? ACTING_POSES.idle : typeof c.pose === 'string' ? (ACTING_POSES[c.pose] ?? ACTING_POSES.idle) : c.pose
+  const explicit = (o.cues ?? []).flatMap(c => c.hold ? [c, { pose: 'idle', at: c.at + c.hold }] : [c])
+  // Explicit cues win: automatic ones within 0.6 s of an explicit cue are dropped.
+  const auto = o.auto === false ? [] : cuesFromSpeech(lines, seed, o).filter(a => !explicit.some(c => Math.abs(c.at - a.at) < 0.6))
+  const cues = [...auto, ...explicit].sort((a, b) => a.at - b.at)
+  const library: Record<string, ActingPose> = { ...ACTING_POSES, ...(o.poses ?? {}) }
+  const poseOf = (c: ActingCue | undefined): ActingPose => !c ? library.idle : typeof c.pose === 'string' ? (library[c.pose] ?? library.idle) : c.pose
   const accents = accentsFromSpeech(lines)
   const ph = (hash(`sway:${seed}`) % 1000) / 1000 * 6.283
   const sideArms = rig.joints.some(j => j.id === 'shoulder.L')
@@ -209,3 +224,35 @@ export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[]
 
 export const ACTING_POSE_NAMES = NAMES
 void QI; void smoother
+
+const ARM_KEYS = ['abd', 'flex', 'elbow', 'twist'] as const
+const POSE_NUM = ['lean', 'tilt', 'turn', 'nod', 'headTilt', 'headTurn', 'stretch'] as const
+const HANDS = ['relaxed', 'open', 'spread', 'point', 'fist']
+/** Problems in acting options (empty when valid): unknown pose names, cue times, ranges. Used by scene(). */
+export function actingProblems(o: ActingOptions, duration: number): string[] {
+  const out: string[] = []
+  if (o.style !== 'cartoon') out.push(`style "${String(o.style)}" is not supported (cartoon)`)
+  if (o.energy !== undefined && !(o.energy >= 0 && o.energy <= 1.5)) out.push('energy must be in 0…1.5')
+  const names = new Set([...NAMES, ...Object.keys(o.poses ?? {})])
+  const checkPose = (p: ActingPose, where: string) => {
+    for (const side of ['L', 'R'] as const) {
+      const a = p[side]
+      if (!a || typeof a !== 'object') { out.push(`${where}.${side} is required (an arm: { abd, flex, elbow, twist?, hand? })`); continue }
+      for (const k of ARM_KEYS) { const v = a[k]; if (v === undefined && k === 'twist') continue; if (typeof v !== 'number' || !(Math.abs(v) <= Math.PI)) out.push(`${where}.${side}.${k} must be a number in −π…π (radians)`) }
+      if (a.hand !== undefined && !HANDS.includes(a.hand)) out.push(`${where}.${side}.hand "${a.hand}" is not one of ${HANDS.join(', ')}`)
+    }
+    for (const k of POSE_NUM) { const v = p[k]; if (v !== undefined && !(typeof v === 'number' && Math.abs(v) <= 1.2)) out.push(`${where}.${k} must be a number in −1.2…1.2`) }
+  }
+  for (const [n, p] of Object.entries(o.poses ?? {})) checkPose(p, `poses.${n}`)
+  const near = (n: string) => [...names].sort((a, b) => lev(n, a) - lev(n, b))[0]
+  for (const [i, c] of (o.cues ?? []).entries()) {
+    if (typeof c.pose === 'string') { if (!names.has(c.pose)) out.push(`cues[${i}].pose "${c.pose}" is not a pose (did you mean "${near(c.pose)}"? poses: ${[...names].join(', ')})`) }
+    else checkPose(c.pose, `cues[${i}].pose`)
+    if (!(c.at >= 0 && c.at < duration)) out.push(`cues[${i}].at must be inside the scene (0…${duration} s)`)
+    if (c.hold !== undefined && !(c.hold > 0)) out.push(`cues[${i}].hold must be positive seconds`)
+  }
+  for (const [i, k] of (o.keywords ?? []).entries()) { if (!names.has(k.pose)) out.push(`keywords[${i}].pose "${k.pose}" is not a pose`); if (!k.words?.length) out.push(`keywords[${i}].words is empty`) }
+  for (const [i, n] of (o.talk ?? []).entries()) if (!names.has(n)) out.push(`talk[${i}] "${n}" is not a pose`)
+  return out
+}
+function lev(a: string, b: string) { const d = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { let p = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (a[i - 1] === b[j - 1] ? 0 : 1)); p = t } } return d[b.length] }

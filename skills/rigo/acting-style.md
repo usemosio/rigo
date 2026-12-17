@@ -6,7 +6,14 @@ human pace. `acting` adds a performance layer:
 - pose-to-pose timing (anticipation, a fast move, overshoot, then a hold that keeps breathing);
 - nods and brow pops on stressed words;
 - squash and stretch;
-- expressive faces and fingers.
+- expressive faces and fingers;
+- overlapping action (default on):
+  - the shoulder leads and the elbow follows about 0.05 s later;
+  - the hand follows later still, and the fingers close one after another;
+  - the arm that moves less starts slightly after the other one;
+  - the hand travels on an outward arc.
+
+  Set `overlap: false` to move every joint together.
 
 Legs, walking and object handling stay with the motion system. A hand that is busy with a scripted action is left
 alone.

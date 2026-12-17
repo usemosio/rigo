@@ -79,6 +79,31 @@ export async function run() {
     const a = createActor(cartoon as never, { duration: 4 })
     a.evaluate(1.3); out.bareActor = a.object.children.length > 0 && a.sockets.includes('grip.R'); a.dispose()
   }
+  // 2b. Orthographic host camera, nested groups, host-owned transform and visibility, repeated mount/unmount, handover.
+  {
+    const h = host()
+    const ortho = new THREE.OrthographicCamera(-2.4, 2.4, 1.35, -1.35, 0.1, 100); ortho.position.set(0, 1.2, 8); ortho.lookAt(0, 0.9, 0)
+    const outer = new THREE.Group(), inner = new THREE.Group(); outer.position.x = -0.3; inner.rotation.y = -0.2; outer.add(inner); h.scene.add(outer)
+    const hoWorld = scene({ duration: 13, fps: 30, size: [W, H], table, objects: [{ ...objects[0], at: [0.12, 0.8055, -0.08] }], actors: {
+      joni: { character: cartoon as never, start: { at: [0.05, -0.5], facing: 0 }, actions: [{ object: 'cup', hand: 'R', start: 1, end: 6.5, give: { actor: 'arif' } }] },
+      arif: { character: stylized as never, start: { at: [0.05, 0.52], facing: Math.PI }, actions: [{ object: 'cup', hand: 'R', from: 'joni', end: 12.5, use: 'drink' }] },
+    } })
+    const cast = createCast(hoWorld); inner.add(cast.object)
+    cast.object.position.set(0.1, 0, 0.2); cast.object.rotation.y = 0.15 // deliberate host transform
+    cast.evaluate(4); h.renderer.render(h.scene, ortho)
+    const px = new Uint8Array(W * H * 4), gl = h.renderer.getContext(); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px)
+    let drawn = 0; for (let i = 0; i < px.length; i += 4) if (Math.abs(px[i] - 0x9f) + Math.abs(px[i + 1] - 0xd4) + Math.abs(px[i + 2] - 0xee) > 30 && !(px[i] > 150 && px[i + 1] > 120 && px[i + 2] < 140 && px[i] - px[i + 2] > 40)) drawn++
+    out.orthoDrawn = drawn
+    out.hostTransformKept = cast.object.position.distanceTo(new THREE.Vector3(0.1, 0, 0.2)) < 1e-12 && Math.abs(cast.object.rotation.y - 0.15) < 1e-12
+    out.handoverOwners = [0.5, 4, 9, 13].map(t => cast.evaluation.owner('cup', Math.min(389, t * 30)) ?? null)
+    cast.actors.joni.object.visible = false; cast.evaluate(5); out.hostVisibilityKept = cast.actors.joni.object.visible === false
+    const g0 = h.renderer.info.memory.geometries; cast.dispose(); h.renderer.render(h.scene, ortho)
+    // Mount and unmount the same scene repeatedly: resources come back to where they were.
+    const counts: number[] = []
+    for (let k = 0; k < 6; k++) { const c = createCast(hoWorld); h.scene.add(c.object); c.evaluate(k); h.renderer.render(h.scene, ortho); c.dispose(); h.renderer.render(h.scene, ortho); counts.push(h.renderer.info.memory.geometries) }
+    out.remount = { counts, stable: counts.every(c => c === counts[0]), before: g0 }
+    h.renderer.dispose(); h.canvas.remove()
+  }
   // 3. Performance: 1, 2 and 4 actors (evaluation once, then per frame: evaluate (CPU) and render (GPU submit + readback)).
   const perf: Record<string, unknown> = {}
   for (const ids of [['arif'], ['arif', 'joni'], ['arif', 'joni', 'ujang', 'blok']]) {

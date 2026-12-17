@@ -67,7 +67,7 @@ default camera, y up, z towards the default camera; the floor is y = 0.
 | `looks` | none | `{ at: point \| objectId \| 'camera', start, end }` |
 | `expressions` | none | `{ name, amount?, start, end }`; names: neutral, happy, joy, surprise, sad, angry, laugh |
 | `blinks` | `'auto'` | Or times, or `false` |
-| `speech` | none | `{ start, end?, text?, phones? }`. The mouth only; the audio belongs to the host |
+| `speech` | none | `{ start, end?, text?, phones? }`. The mouth only; the audio belongs to the host. `phonesFromAlignment(alignment, offset)` turns TTS character timing (ElevenLabs "with timestamps" `alignment`) into exact `phones` |
 | `camera` | `'follow'` | Orthographic keys (replaced by the player's `camera` option while set) `{ at, aim: body \| chest \| head \| hand \| table \| [x, y, z], size, angle?, lift? }` |
 | `stage` | opaque warm background and floor | `{ background?: color \| 'transparent', floor?: color \| false, floorRadius?, floorCenter? }` |
 
@@ -107,15 +107,51 @@ scene({ duration: 20, table, objects, actors: {
   - `walks[].to = { actor, distance? }`: walks to `distance` metres (default 0.9) from where that actor is when the
     walk starts, and faces them.
 - **Shared objects, one owner at a time.** While an actor handles an object, the world's prop transform is that
-  actor's; otherwise the object rests. Two actors handling the same object at overlapping times are refused
-  (handovers are not supported yet). `WorldEvaluation.owner(id, frame)` tells who holds it.
+  actor's; otherwise the object stays where its last holder left it. Two actors handling the same object at
+  overlapping times are refused, except a handover. `WorldEvaluation.owner(id, frame)` tells who holds it.
+- **Handover** (new in V5.5). The giver's action has `give: { actor, at? }`; the receiver's has `from: '<giver>'` and
+  only an `end` (its start is derived):
+
+  ```ts
+  joni: { …, actions: [{ object: 'cup', hand: 'R', start: 1, end: 6.5, give: { actor: 'arif' } }] },
+  arif: { …, actions: [{ object: 'cup', hand: 'R', from: 'joni', end: 12.5, use: 'drink', place: [0.06, 0.8055, 0.13] }] },
+  ```
+
+  - The giver lifts the object from the table and carries it upright to the handover point. By default the point
+    is between the two shoulders, below shoulder height and above the table; `at` sets it. The giver holds it
+    there, still.
+  - The receiver reaches for it and closes its grip just before the giver's fingers open. Its fingers close onto
+    the object or the giver's hand, whichever comes first, so neither hand enters the other. It waits until the
+    giver has let go, then shows or drinks.
+  - At the end the receiver puts it down at `place`. By default that is the table under the handover point, a
+    little towards the receiver.
+  - Ownership changes once, when the giver's fingers have opened. The object never exists twice and never jumps.
+  - `HANDOVER_INCOMPLETE` (error): either hand cannot reach the point. It gives how far apart the two stand and
+    how close they must be.
+  - Refused, with the fix in the message:
+    - a receive with a `start`;
+    - a give without a matching receive, or the other way round;
+    - a give that also drinks, presents or places;
+    - a receive that ends too early;
+    - a handover in a single-actor scene.
+- **`place`** (any object action, single- or multi-actor): put the object down somewhere else on the table instead
+  of where it was taken from.
 - **Refused with a message that names the field:** unknown or self targets, walks towards actors that form a
   cycle, and overlapping use of one hand.
 - **Evaluation.** Each actor is evaluated by `evaluateScene()`, so the motion is the same as in a single-actor
   scene. An actor that looks or gestures at others is evaluated twice: first for its motion, then with targets on
   the other actors' motion. Walks towards actors are resolved before either pass.
-- **Not supported yet:** handovers, collision avoidance between actors (place and time walks so they do not cross),
-  several tables, and one actor reacting automatically to another (direct reactions with times).
+- **Space diagnostics** (warnings, sampled every 0.1 s):
+  - `ACTORS_OVERLAP`: two bodies pass through each other;
+  - `ACTOR_IN_TABLE`: a body goes through the table.
+
+  Each names the time and how to fix it. Characters do not steer around each other or around obstacles on their
+  own: walks go straight to their floor point.
+- **Not supported yet:**
+  - automatic path finding or steering around actors and obstacles;
+  - several tables;
+  - handing over between more than two hands at once;
+  - one actor reacting automatically to another (direct reactions with times).
 - **Composition.** Per actor, these run together: walking, speaking, gaze, expressions, and one action per hand,
   for example walking while waving, holding a cup while waving with the other hand, or speaking while pointing.
 

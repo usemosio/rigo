@@ -28,6 +28,27 @@ export type HandleAction = {
   readonly use?: 'show' | 'drink'
   /** Presentation turn of the object while shown (radians, world Euler YXZ about the object). */
   readonly present?: Presentation
+  /** Handover (multi-actor scenes): where the object is when the action starts (default: its rest), e.g. in another actor's hand. */
+  readonly from?: Anchor
+  /** Where the object is left at the end (default: where it was taken from). With `give`, the handover point. */
+  readonly to?: Anchor
+  /** Give: the object is carried to `to` and held there upright until the fingers open (no presentation, no lowering). */
+  readonly give?: boolean
+  /** Receive: seconds the closed grip waits before lifting (the giver's fingers open meanwhile). */
+  readonly pause?: number
+  /** Height of the grip on the object relative to its centre (metres, + up). */
+  readonly grip?: number
+  /** Something the fingers must not close into while gripping (seconds → signed distance), e.g. the giver's hand in a handover. */
+  readonly avoid?: (seconds: number) => ((p: V3) => number) | undefined
+}
+/** Slot time at which a receiving grip has closed and waits (`pause`) before the lift. */
+export const RECEIVE_HOLD_U = 1.29
+/** Real time (s, from the action's start) of slot time `u`, with a receive pause. */
+export function actionTime(w: Warp, u: number, pause = 0): number { return realTime(w, u) + (pause > 0 && u > RECEIVE_HOLD_U ? pause : 0) }
+/** Slot time of real time `dt` since the action's start, with a receive pause (the slot clock stops during it). */
+export function actionSlot(w: Warp, dt: number, pause = 0): number {
+  if (pause > 0) { const tg = realTime(w, RECEIVE_HOLD_U); if (dt > tg) dt = dt < tg + pause ? tg : dt - pause }
+  return slotTime(w, dt)
 }
 export type GestureName = 'wave' | 'point' | 'palm' | 'fist'
 export type GestureAction = {
@@ -359,15 +380,18 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
     const hand: Side = a.hand ?? 'L'
     const prev = actions.filter(x => x.hand === hand).at(-1)
     if (prev && a.start < prev.end) diags.push({ code: 'OVERLAPPING_ACTIONS', actor: rig.id, frame: a.start, target: a.object, severity: 'error', suggestion: `Hand ${hand} is still busy with "${prev.object}" until frame ${prev.end}.` })
-    const delay = input.delays?.[ix] ?? 0
-    const t0 = a.start / fps + delay, t1 = a.end / fps, k = (t1 - t0) / SLOT, warp = warpFor(t1 - t0)
+    const delay = input.delays?.[ix] ?? 0, pause = a.pause ?? 0
+    const t0 = a.start / fps + delay, t1 = a.end / fps, k = (t1 - t0 - pause) / SLOT, warp = warpFor(t1 - t0 - pause)
+    const RT = (u: number) => actionTime(warp, u, pause)
+    const restA = a.from ?? obj.rest
     if (k < 0.55) diags.push({ code: 'ACTION_TOO_SHORT', actor: rig.id, frame: a.start, target: a.object, observed: +(t1 - t0).toFixed(2), unit: 's', severity: 'warning', suggestion: 'Less than 2.5 s for a take, present and return; motion will be hurried.' })
-    const w = base(Math.round((t0 + realTime(warp, 1.0)) * fps))
+    const w = base(Math.round((t0 + RT(1.0)) * fps))
     const h = input.heading ?? headingOf(w)
     const sh = w[`shoulder.${hand}`].p, s = sideSign(hand)
-    const objYaw = yawOf(qRotate(obj.rest.q, [0, 0, 1]))
-    const approach = yawOf(sub(obj.rest.p, sh))
-    const grasp = graspFrame(obj.shape, objYaw, approach, hands[hand])
+    const objYaw = yawOf(qRotate(restA.q, [0, 0, 1]))
+    const approach = yawOf(sub(restA.p, sh))
+    const gripAt = (gf: GraspFrame): GraspFrame => a.grip ? { ...gf, wristOffset: [gf.wristOffset[0], gf.wristOffset[1] + a.grip, gf.wristOffset[2]] } : gf
+    const grasp = gripAt(graspFrame(obj.shape, objYaw, approach, hands[hand]))
     const rel = wrap(approach - h)
     const yawBody = clamp(0.5 * rel - s * 0.1, -0.5, 0.5)
     const draft: ActionPlan = { ...a, hand, t0, t1, k, warp, obj, grasp, lean: LEAN_BASE, yawBody, arcUp: 0.08 * sizeScale, arcBack: -0.041 * sizeScale, arcUpOut: 0.08 * sizeScale, exitBack: 0, pre: 0.035 * sizeScale, poleUp: 0, shortfall: 0, reachable: true, predictedMiss: 0, group: groupOf[ix] }
@@ -377,7 +401,7 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
       let worst = 0
       // Every few frames of the contact, carry and return (breathing and posture move the shoulder).
       for (let u = 0.93; u <= 4.0; u += 0.055) {
-        const fr = (t0 + realTime(warp, u)) * fps
+        const fr = (t0 + RT(u)) * fps
         const r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr, PLAN)
         worst = Math.max(worst, r.metrics.ikMiss)
       }
@@ -406,10 +430,10 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
         const p = { ...plan, shortfall: sf * sizeScale }
         clear = Infinity
         for (const u of [0.3, 0.5, 0.7, 0.85, 0.93, 1.2, 1.5]) {
-          const fr = (t0 + realTime(warp, u)) * fps
+          const fr = (t0 + RT(u)) * fps
           const r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr, PLAN)
           const pts = handPoints(hands[hand], r.world[`wrist.${hand}`], r.hands[hand], true)
-          const f = sdfFn(obj.shape, obj.rest)
+          const f = sdfFn(obj.shape, restA)
           for (const q of pts) clear = Math.min(clear, f(q))
           // Neighbours and the support must stay clear too (no margin: only the target gets the 12 mm).
           for (const o of input.objects) if (o.id !== a.object) { const g = sdfFn(o.shape, r.props[o.id]); for (const q of pts) clear = Math.min(clear, g(q) + 0.012) }
@@ -426,7 +450,7 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
     // nothing enters the target before the palm touches it. Candidates vary the grasp side, the elbow height,
     // the arc and the final pre-grasp distance.
     const sides: GraspFrame[] = []
-    for (const bias of [0.31, 0.0, 0.62, -0.3, 0.95]) { const gf = graspFrame(obj.shape, objYaw, approach, hands[hand], bias); if (!sides.some(x => Math.abs(wrap(x.yaw - gf.yaw)) < 0.05)) sides.push(gf) }
+    for (const bias of [0.31, 0.0, 0.62, -0.3, 0.95]) { const gf = gripAt(graspFrame(obj.shape, objYaw, approach, hands[hand], bias)); if (!sides.some(x => Math.abs(wrap(x.yaw - gf.yaw)) < 0.05)) sides.push(gf) }
     const arcs: [number, number, number][] = []
     for (const up of [0.08, 0.124, 0.18, 0.24]) for (const back of [-0.041, 0.043]) for (const pre of [0.035, 0.055]) arcs.push([up * sizeScale, back * sizeScale, pre * sizeScale])
     const us = reachable
@@ -437,7 +461,7 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
       for (const u of us) {
         // Stop as soon as this candidate cannot beat the best one so far.
         if (Math.min(other - 0.008, self - (reachable ? 0 : 0.01), surface - 0.005, sleeve - 0.005) < bound) break
-        const fr = (t0 + realTime(warp, u)) * fps
+        const fr = (t0 + RT(u)) * fps
         const r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr, PLAN)
         const touching = reachable && u > 0.9 && u < 4.02
         const pts = handPoints(hands[hand], r.world[`wrist.${hand}`], r.hands[hand], true)
@@ -462,7 +486,7 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
       if (Math.abs(wrap(gf.yaw - draft.grasp.yaw)) < 1e-6) return true
       const p = { ...plan, grasp: gf }
       for (const u of [1.0, 1.3, 2.4, 3.66]) {
-        const fr = (t0 + realTime(warp, u)) * fps, r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr, PLAN)
+        const fr = (t0 + RT(u)) * fps, r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr, PLAN)
         if (r.metrics.ikMiss > IK_TOL || r.metrics.wristDeg > 50) return false
       }
       return true
@@ -491,7 +515,7 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
         const p = { ...plan, shortfall: sf * sizeScale }
         let clear = Infinity
         for (const u of attempt) {
-          const fr = (t0 + realTime(warp, u)) * fps, r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr, PLAN)
+          const fr = (t0 + RT(u)) * fps, r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr, PLAN)
           const pts = handPoints(hands[hand], r.world[`wrist.${hand}`], r.hands[hand], true)
           for (const o of input.objects) { const f = sdfFn(o.shape, r.props[o.id]); for (const q of pts) clear = Math.min(clear, f(q)) }
           for (const sp of input.supports ?? []) for (const q of pts) clear = Math.min(clear, supportDistance(sp, q))
@@ -509,7 +533,7 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
       const clearOut = (p: ActionPlan) => {
         let hm = Infinity, sm = Infinity
         for (const u of retract) {
-          const fr = (t0 + realTime(warp, u)) * fps, r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr, PLAN)
+          const fr = (t0 + RT(u)) * fps, r = poseHandlingWith(planOf([...actions, p], hand), base(fr), fr, PLAN)
           const hp = handPoints(hands[hand], r.world[`wrist.${hand}`], r.hands[hand], true), ap = armPoints(r.world, hand, d)
           // The path itself must be clear: a hand the surface reflex has to pull out of something jerks.
           hm = Math.min(hm, 0.003 - 2 * (r.metrics.arms[hand]?.reflex ?? 0))
@@ -588,7 +612,7 @@ function handState(plan: HandlingPlan, side: Side, t: number): HandState {
   const mine = !!cur
   if (!cur) cur = [...list].reverse().find(x => x.a.t0 <= t) ?? list[0]
   const act = cur?.a, ai = cur ? cur.i : -1
-  const u = act && mine ? slotTime(act.warp, t - act.t0) : -10
+  const u = act && mine ? actionSlot(act.warp, t - act.t0, act.pause) : -10
   const ph = phases(u, act?.reachable ?? true)
   let ready = 0
   // The ready pose comes up as the first reach starts and goes down once the last retract is done.
@@ -611,6 +635,8 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
   for (const k of Object.keys(base)) owners[k] = 'base'
   const props: Record<string, Anchor> = {}
   for (const o of plan.objects) props[o.id] = o.rest
+  // An object a finished action left somewhere else (a handover, a new place) stays there.
+  for (const a of plan.actions) if (a.to && a.t1 <= t) props[a.obj.id] = a.to
   const face: Record<string, number> = {}
   const hands: Record<Side, HandPose> = { L: relaxedHand('L', t), R: relaxedHand('R', t) }
   const h = headingOf(base), qH = qY(h)
@@ -674,7 +700,10 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
       const obj = act.obj, pr = act.present ?? {}
       const show = mine ? ph.show : 0, rl = mine ? ph.roll : 0
       let qShow: Q
-      objP = obj.rest.p; objQ = obj.rest.q
+      // Where the object rests before the lift (its rest, or `from` in a handover) and after it (`to`, if set).
+      const fromA = act.from ?? obj.rest, toA = act.to && (mine ? S.u >= 2.6 : t >= act.t1) ? act.to : undefined
+      const restA = toA ?? fromA, bumpK = act.to ? Math.min(1, dist(restA.p, act.give ? act.to.p : restA.p) / 0.1) : 1
+      objP = restA.p; objQ = restA.q
       if (act.use === 'drink') {
         // Rim to the lips, then tip the cup towards the face (pivot at the rim).
         sip = mine ? rl : 0
@@ -689,16 +718,20 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
           const shoulderRest = base[`shoulder.${side}`].p
           const before = add(shoulderRest, inHeading(h, [sd * 0.01, 0.012 * d.height, 0.74 * armLen]))
           const at = lerp3(before, atMouth, show)
-          objP = liftPath(obj.rest.p, at, lf, 0.027 * hs)
-          objQ = qNorm(qMul(qShow, obj.rest.q))
+          objP = liftPath(restA.p, at, lf, 0.027 * hs)
+          objQ = qNorm(qMul(qShow, restA.q))
         }
+      } else if (act.give && act.to) {
+        // Give: carried upright to the handover point and held there, still, until the fingers open.
+        qShow = [0, 0, 0, 1]
+        if (lf > 0) { objP = liftPath(restA.p, act.to.p, lf, 0.027 * hs * bumpK); objQ = restA.q }
       } else {
         qShow = qMul(qMul(qH, qEulerYXZ((pr.pitch ?? -0.37) * show, (pr.yaw ?? sd * 0.35) * show, (pr.roll ?? 0) * rl)), qConj(qH))
         if (lf > 0) {
           const shoulderRest = base[`shoulder.${side}`].p, off = pr.offset ?? [0, 0, 0]
           const at = add([shoulderRest[0], shoulderRest[1] + 0.012 * d.height, shoulderRest[2]], inHeading(h, [sd * 0.01 + off[0], off[1], 0.74 * armLen + off[2]]))
-          objP = add(liftPath(obj.rest.p, at, lf, 0.027 * hs), [0, 0.014 * rl * hs, 0])
-          objQ = qNorm(qMul(qShow, obj.rest.q))
+          objP = add(liftPath(restA.p, at, lf, 0.027 * hs), [0, 0.014 * rl * hs, 0])
+          objQ = qNorm(qMul(qShow, restA.q))
         }
       }
       frameQ = graspFrameQ(act.grasp, qShow)
@@ -748,7 +781,7 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
       void CP
       // Wrist: from the base pose, to a neutral reaching pose, to the grasp frame (lagging the arm a little).
       const neutral = qMul(qH, qEulerYXZ(-1.39, -sd * 0.34, sd * 0.07))
-      const wristGate = mine ? Math.max(phases(slotTime(act.warp, t - 0.05 - act.t0), act.reachable).wrist, S.u > 2 && act.reachable ? smoother((c - 0.4) / 0.35) : 0) : 0
+      const wristGate = mine ? Math.max(phases(actionSlot(act.warp, t - 0.05 - act.t0, act.pause), act.reachable).wrist, S.u > 2 && act.reachable ? smoother((c - 0.4) / 0.35) : 0) : 0
       wq = qSlerp(qSlerp(B0.q, neutral, ready), wristFromFrame(frameQ), wristGate)
     }
     // ---- gesture target (blended over the handling/rest target)
@@ -801,7 +834,8 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
     const restElbow = norm(sub(E0.p, sh0.p))
     const poleIdeal = norm(lerp3(norm(inHeading(h, [sd * 0.58, -1, -0.36])), norm(inHeading(h, [sd * 0.85, -0.15, -0.5])), mine ? act!.poleUp * smoother(c / 0.6) : 0))
     const pole = norm(lerp3(restElbow, poleIdeal, Math.max(ready, gw * 0.7)))
-    const carry = smoother((lf - 0.07) / 0.45)
+    // A give settles the object exactly on the handover point (no turn with the wrist) before the receiver arrives.
+    const carry = smoother((lf - 0.07) / 0.45) * (mine && act!.give ? 1 - smoother((S.u - 2.2) / 0.35) : 1)
     // Wrist straightening with the forearm: fades in V5's way on the reach; on the way back only once the hand
     // has drawn away from the object (it would swing the palm into it otherwise).
     const back = mine && S.u > 2
@@ -827,7 +861,7 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
       const fore = norm(sub(Bp, Ep))
       const trn = qSlerp([0, 0, 0, 1], qFromTo(qRotate(wq0, [0, -1, 0]), fore), 0.53 * carry + 0.66 * free)
       let q = qNorm(qMul(trn, wq0)), turnAll = trn
-      if (act && !act.reachable && c > 0) q = qSlerp(q, wristFrom(fore, norm(sub(act.obj.rest.p, Bp)), sd), c)
+      if (act && !act.reachable && c > 0) q = qSlerp(q, wristFrom(fore, norm(sub((act.from ?? act.obj.rest).p, Bp)), sd), c)
       // Natural wrist range: away from contact the bend stays within 40°; while carrying within 45° (the
       // object turns with the hand); gripping an object at rest the grasp frame is kept as it is.
       // The grasp frame takes over gradually as the palm arrives (lifting the limit at once snaps the hand).
@@ -881,7 +915,7 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
     const gripAt = (i: number) => (mine ? ph.finger(i) : 0)
     near = mine && act!.reachable && c > 0.5 ? { shape: act!.obj.shape, pose: props[act!.obj.id] } : undefined
     const rel = relaxedHand(side, t, open)
-    let hp = solveHand(plan.hands[side], world[`wrist.${side}`], open, gripAt, near, 0.001 * plan.hands[side].length, mine ? ph.oppose : 0, rel, !!opt.planning)
+    let hp = solveHand(plan.hands[side], world[`wrist.${side}`], open, gripAt, near, 0.001 * plan.hands[side].length, mine ? ph.oppose : 0, rel, !!opt.planning, near && act!.avoid ? act!.avoid(t) : undefined)
     if (shape) hp = mixHand(hp, shape, gw)
     face[`hand.${side}.open`] = open
     hands[side] = hp
@@ -890,7 +924,7 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
     if (mine) {
       ikMiss = sol.miss
       gripMin = Math.min(gripAt(0), gripAt(1), gripAt(2), gripAt(3))
-      offset = dist(props[act!.obj.id].p, act!.obj.rest.p)
+      offset = dist(props[act!.obj.id].p, (act!.from ?? act!.obj.rest).p)
       wristDeg = deg
     }
   }

@@ -112,10 +112,11 @@ export type FingerTiming = { readonly grip: number; readonly gripAt: (finger: nu
  * (sequential closing and release come from the caller's timing). When an object is given, every phalanx is
  * closed only until the remaining finger, held straight, would come within `clearance` of the surface.
  */
-export function solveHand(m: HandModel, wrist: Anchor, open: number, gripAt: (finger: number) => number, object?: { shape: Shape; pose: Anchor }, clearance = 0.001 * m.length, oppose = 1, relaxed?: HandPose, coarse = false): HandPose {
+export function solveHand(m: HandModel, wrist: Anchor, open: number, gripAt: (finger: number) => number, object?: { shape: Shape; pose: Anchor }, clearance = 0.001 * m.length, oppose = 1, relaxed?: HandPose, coarse = false, obstacle?: (p: V3) => number): HandPose {
   const s = m.s, gripMean = (gripAt(0) + gripAt(1) + gripAt(2) + gripAt(3)) / 4
   const objF = object ? sdfFn(object.shape, object.pose) : undefined
-  const toObj = (pLocal: V3) => objF ? objF(transformPoint(wrist, pLocal)) : Infinity
+  // Fingers close until they touch the object, or `obstacle` (e.g. another hand on the same object) if that comes first.
+  const toObj = (pLocal: V3) => { if (!objF) return Infinity; const q = transformPoint(wrist, pLocal); return obstacle ? Math.min(objF(q), obstacle(q)) : objF(q) }
   const curls: [number, number, number][] = []
   const spread = 0.38 - (object ? closeSpread(object.shape) : 0.26) * gripMean
   for (const f of m.fingers) {

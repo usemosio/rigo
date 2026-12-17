@@ -11,7 +11,7 @@ import { EXPRESSIONS, NEUTRAL } from '../core/face.ts'
 import { type Anchor, type V3, compose, invert, qY } from '../core/math.ts'
 import type { Diagnostic, Pose, Recipe, Rig } from '../core/types.ts'
 import type { Shape } from '../core/grasp.ts'
-import type { ArmAction, GestureName, HandledObject, Presentation, Support } from '../core/handling.ts'
+import { type ArmAction, type GestureName, type HandledObject, type Presentation, type Support, RECEIVE_HOLD_U, realTime, warpFor } from '../core/handling.ts'
 import { handlingPerformance, type HandlingPerformance, type HandlingSample } from '../locomotion/performance.ts'
 import { capabilities, withSceneDefaults, type SceneActionName } from '../characters/capabilities.ts'
 import { actingProblems, cartoonActing, type ActingOptions } from '../acting/cartoon.ts'
@@ -57,7 +57,25 @@ export type HandleObject = {
   /** 'show' (default) lifts and presents it; 'drink' brings a cup's rim to the lips. */
   readonly use?: 'show' | 'drink'
   readonly present?: Presentation
+  /**
+   * Where to put it down at the end, on the table (default: where it was taken from). For a received object the
+   * default is the table under the handover point, a little towards the receiver.
+   */
+  readonly place?: Point
+  /**
+   * Multi-actor scenes: hand the object to another actor instead of putting it down. The giver carries it to the
+   * handover point (`at`, default: between the two, below the shoulders) and holds it there until the receiver
+   * has a grip; then the giver's fingers open. The receiver needs an action with `from` naming the giver.
+   */
+  readonly give?: { readonly actor: string; readonly at?: Point }
+  /**
+   * Multi-actor scenes: take the object from another actor's hand (that actor's action has `give`). The start is
+   * derived (the grip closes just before the giver lets go), so give only `end`; a `start` is refused.
+   */
+  readonly from?: string
 }
+/** A received object (from another actor's hand): like HandleObject, but its start is derived. */
+export type ReceiveObject = Omit<HandleObject, 'start' | 'give'> & { readonly from: string; /** Derived by scene(); leave it out. */ readonly start?: number }
 /** A gesture with one arm. Seconds. */
 export type Gesture = {
   readonly gesture: GestureName
@@ -69,7 +87,7 @@ export type Gesture = {
   /** Waves, or fist closings, during the hold. */
   readonly cycles?: number
 }
-export type SceneAction = HandleObject | Gesture
+export type SceneAction = HandleObject | ReceiveObject | Gesture
 
 /** Another actor of a multi-actor scene, as a target. `part` defaults to 'head' for looks and gestures. */
 export type ActorRef = { readonly actor: string; readonly part?: 'head' | 'chest' | 'body' | 'hand.L' | 'hand.R' }
@@ -157,6 +175,56 @@ export type SceneSpec = {
 export type Scene = SceneSpec & { readonly kind: 'rigo.scene'; readonly version: typeof SCENE_VERSION; readonly fps: number; readonly size: readonly [number, number]; readonly frames: number }
 
 const isGestureAction = (a: SceneAction): a is Gesture => 'gesture' in a
+
+/** Times (seconds) of a give action: the object reaches the handover point, the giver's fingers start and finish opening. */
+export function giveMarks(g: { readonly start: number; readonly end: number }) {
+  const w = warpFor(g.end - g.start)
+  return { arrive: g.start + realTime(w, 2.23), open: g.start + realTime(w, 3.7), released: g.start + realTime(w, 3.99) }
+}
+/**
+ * Timing of a receive that ends at `end`, for a give action: the receiver's grip has closed just before the giver's
+ * fingers open, and waits (`pause`) until they have opened before lifting.
+ */
+export function receiveTiming(g: { readonly start: number; readonly end: number }, end: number) {
+  const m = giveMarks(g), pause = m.released - m.open + 0.12
+  let start = m.open - 1.8
+  for (let i = 0; i < 30; i++) start = m.open - 0.05 - realTime(warpFor(Math.max(0.5, end - start - pause)), RECEIVE_HOLD_U - 0.03)
+  return { ...m, start, pause, reach: start + realTime(warpFor(Math.max(0.5, end - start - pause)), 0.8) }
+}
+const isReceive = (a: SceneAction): a is ReceiveObject => !isGestureAction(a) && typeof (a as ReceiveObject).from === 'string'
+const isGive = (a: SceneAction): a is HandleObject => !isGestureAction(a) && !!(a as HandleObject).give
+
+/** Fills the derived start of every received object (multi-actor scenes) and checks each handover pairs up. */
+function deriveHandovers(actors: Readonly<Record<string, ActorSpec>>, duration: number, fail: (m: string) => never): Record<string, ActorSpec> {
+  const names = Object.keys(actors), out: Record<string, ActorSpec> = {}
+  for (const id of names) {
+    const acts = actors[id].actions ?? []
+    out[id] = !acts.some(isReceive) ? actors[id] : { ...actors[id], actions: acts.map((x, i) => {
+      if (!isReceive(x)) return x
+      const where = `actors.${id}.actions[${i}]`
+      if (!names.includes(x.from)) fail(`${where}.from "${x.from}" is not one of the actors (${names.join(', ')})`)
+      if (x.from === id) fail(`${where}: an actor cannot receive from itself`)
+      const gives = (actors[x.from].actions ?? []).filter(isGive).filter(g => g.give!.actor === id && g.object === x.object)
+      if (gives.length !== 1) fail(`${where} receives "${x.object}" from ${x.from}, so ${x.from} needs exactly one action { object: '${x.object}', …, give: { actor: '${id}' } } (found ${gives.length})`)
+      const g = gives[0], r = receiveTiming(g, x.end)
+      if (x.start !== undefined && Math.abs(x.start - +r.start.toFixed(6)) > 1e-6) fail(`${where} receives "${x.object}" from ${x.from}: its start is derived from the giver's action (${r.start.toFixed(2)} s); give only end`)
+      if (r.start < 0) fail(`${where}: ${x.from} holds "${x.object}" out at ${r.open.toFixed(2)} s, too early for ${id} to reach for it; start the give later`)
+      if (x.end - r.start - r.pause < 2.5) fail(`${where}: the receive starts at ${r.start.toFixed(2)} s (when ${x.from} holds it out) and needs at least ${(r.start + r.pause + 2.5).toFixed(2)} s as its end (take, pause for the giver to let go, present or drink, put down); end is ${x.end}`)
+      if (x.end > duration + 1e-9) fail(`${where}.end ${x.end} is after the end of the scene (${duration} s)`)
+      if (r.reach < r.arrive - 0.15) fail(`${where}: ${id}'s hand would arrive (${r.reach.toFixed(2)} s) before ${x.from} has brought "${x.object}" to the handover point (${r.arrive.toFixed(2)} s); make ${x.from}'s give action longer or ${id}'s receive end earlier`)
+      return { ...x, start: +r.start.toFixed(6) } as unknown as HandleObject
+    }) }
+  }
+  for (const id of names) for (const [i, g] of (actors[id].actions ?? []).entries()) {
+    if (!isGive(g)) continue
+    const where = `actors.${id}.actions[${i}]`, to = g.give!.actor
+    if (!names.includes(to)) fail(`${where}.give.actor "${to}" is not one of the actors (${names.join(', ')})`)
+    if (to === id) fail(`${where}: an actor cannot give to itself`)
+    if (g.use === 'drink' || g.present || g.place) fail(`${where}: a give carries the object to the handover point; it cannot also drink, present or place`)
+    if (!(actors[to].actions ?? []).some(x => isReceive(x) && x.from === id && x.object === g.object)) fail(`${where} gives "${g.object}" to ${to}, so ${to} needs an action { object: '${g.object}', from: '${id}', end } (its start is derived)`)
+  }
+  return out
+}
 /** Scenes default to articulated hands (contract v1): a character without `hands` keeps the V5.1 handling path. */
 
 /** Validate a scene description and fill the defaults. Throws with a precise message on a mistake. */
@@ -172,13 +240,19 @@ export function scene(spec: SceneSpec): Scene {
   if (!spec.character && !spec.actors) fail('character is required (a character() spec), or actors for a multi-actor scene')
   const ids = new Set<string>()
   for (const o of spec.objects ?? []) { if (ids.has(o.id)) fail(`object id "${o.id}" is used twice`); ids.add(o.id) }
+  let actorsOut: Record<string, ActorSpec> | undefined
   if (spec.actors) {
     const names = Object.keys(spec.actors)
     if (!names.length) fail('actors is empty')
-    for (const id of names) { if (!/^[A-Za-z][\w-]*$/.test(id)) fail(`actor id "${id}" must start with a letter (letters, digits, - and _)`); checkActor(spec, spec.actors[id], `actors.${id}`, fail, ids, new Set(names), id) }
-    // One owner at a time: two actors may not handle the same object at overlapping times (handovers are not supported yet).
-    const holds = names.flatMap(id => (spec.actors![id].actions ?? []).filter(a => !isGestureAction(a)).map(a => ({ id, o: (a as HandleObject).object, a: a.start, b: a.end })))
-    for (const x of holds) for (const y of holds) if (x !== y && x.id < y.id && x.o === y.o && x.a < y.b && y.a < x.b) fail(`object "${x.o}" is handled by ${x.id} (${x.a}–${x.b} s) and ${y.id} (${y.a}–${y.b} s) at the same time; one owner at a time (handovers are not supported yet)`)
+    for (const id of names) if (!/^[A-Za-z][\w-]*$/.test(id)) fail(`actor id "${id}" must start with a letter (letters, digits, - and _)`)
+    actorsOut = deriveHandovers(spec.actors, spec.duration, fail)
+    spec = { ...spec, actors: actorsOut }
+    for (const id of names) checkActor(spec, spec.actors![id], `actors.${id}`, fail, ids, new Set(names), id)
+    // One owner at a time: two actors may not handle the same object at overlapping times, except a give and its
+    // receive (the object changes hands while both hold it).
+    const holds = names.flatMap(id => (spec.actors![id].actions ?? []).filter(a => !isGestureAction(a)).map(a => ({ id, x: a as HandleObject, o: (a as HandleObject).object, a: a.start!, b: a.end })))
+    const pair = (x: typeof holds[0], y: typeof holds[0]) => (x.x.give?.actor === y.id && (y.x as ReceiveObject).from === x.id) || (y.x.give?.actor === x.id && (x.x as ReceiveObject).from === y.id)
+    for (const x of holds) for (const y of holds) if (x !== y && x.id < y.id && x.o === y.o && x.a < y.b && y.a < x.b && !pair(x, y)) fail(`object "${x.o}" is handled by ${x.id} (${x.a}–${x.b} s) and ${y.id} (${y.a}–${y.b} s) at the same time; one owner at a time (to hand it over, use give on one and from on the other)`)
     // Walks towards other actors must not go round in a circle.
     const deps = new Map(names.map(id => [id, (spec.actors![id].walks ?? []).filter(w => isActorRef(w.to)).map(w => (w.to as WalkToActor).actor)]))
     const seen = new Set<string>(), stack = new Set<string>()
@@ -188,7 +262,7 @@ export function scene(spec: SceneSpec): Scene {
     if (Array.isArray(spec.camera)) for (const [i, k] of spec.camera.entries()) if (k.actor !== undefined && !names.includes(k.actor)) fail(`camera[${i}].actor "${k.actor}" is not one of the actors (${names.join(', ')})`)
   } else checkActor(spec, spec as ActorSpec, '', fail, ids, undefined, undefined)
   if (Array.isArray(spec.camera)) { if (!spec.camera.length) fail('camera needs at least one key (or "follow")'); for (const [i, k] of spec.camera.entries()) if (!(k.size > 0)) fail(`camera[${i}].size must be positive (visible height in metres)`) }
-  return Object.freeze({ ...spec, kind: 'rigo.scene' as const, version: SCENE_VERSION, fps, size: [size[0], size[1]] as const, frames: Math.max(1, Math.round(spec.duration * fps)) })
+  return Object.freeze({ ...spec, ...(actorsOut ? { actors: actorsOut } : {}), kind: 'rigo.scene' as const, version: SCENE_VERSION, fps, size: [size[0], size[1]] as const, frames: Math.max(1, Math.round(spec.duration * fps)) })
 }
 
 /** Checks one actor's timing, actions and targets (the whole scene for a single-actor scene). */
@@ -204,10 +278,16 @@ function checkActor(spec: SceneSpec, a: ActorSpec, where: string, fail: (m: stri
     if (x.actor === self) fail(`${what}: an actor cannot target itself`)
   }
   for (const [i, x] of (a.actions ?? []).entries()) {
-    inTime(at(`actions[${i}]`), x.start, x.end)
+    inTime(at(`actions[${i}]`), x.start ?? 0, x.end)
     const name: SceneActionName = isGestureAction(x) ? x.gesture : x.use === 'drink' ? 'drink' : 'show'
     const cap = caps.actions[name]
     if (cap?.support === 'unsupported') fail(`${at(`actions[${i}]`)} "${name}" is not supported by character "${a.character.id}" (${caps.motionPath} motion, hands "${caps.hands.kind}"): ${cap.note}. See capabilities(character).`)
+    if (!isGestureAction(x) && !actors && (isGive(x) || isReceive(x))) fail(`${at(`actions[${i}]`)}: give and from hand an object between actors; this is a single-actor scene (use actors: { ... })`)
+    if (!isGestureAction(x) && x.place) {
+      const tb = spec.table
+      if (tb) { const c = Math.cos(tb.yaw ?? 0), sn = Math.sin(tb.yaw ?? 0), dx = x.place[0] - tb.center[0], dz = x.place[2] - tb.center[2], lx = c * dx - sn * dz, lz = sn * dx + c * dz, top = tb.center[1] + tb.size[1] / 2
+        if (Math.abs(lx) > tb.size[0] / 2 - 0.02 || Math.abs(lz) > tb.size[2] / 2 - 0.02 || x.place[1] < top) fail(`${at(`actions[${i}]`)}.place [${x.place.join(', ')}] must be on the table top (inside it, y ≥ ${top.toFixed(3)} + half the object's height)`) }
+    }
     if (!isGestureAction(x)) { if (!ids.has(x.object)) fail(`${at(`actions[${i}]`)} takes "${x.object}", which is not in objects (${[...ids].join(', ') || 'none'})`); if (!spec.table) fail(`${at(`actions[${i}]`)}: objects are taken from a table; add scene.table`) }
     else { if (!['wave', 'point', 'palm', 'fist'].includes(x.gesture)) fail(`${at(`actions[${i}]`)}: unknown gesture "${x.gesture}" (wave, point, palm, fist)`); ref(at(`actions[${i}].target`), x.target) }
   }
@@ -215,7 +295,7 @@ function checkActor(spec: SceneSpec, a: ActorSpec, where: string, fail: (m: stri
   // walking and the other hand compose freely with it.
   const acts = a.actions ?? [], handOf = (x: SceneAction) => x.hand ?? (isGestureAction(x) ? 'R' : 'L')
   for (let i = 0; i < acts.length; i++) for (let j = i + 1; j < acts.length; j++) {
-    const x = acts[i], y = acts[j]
+    const x = acts[i] as SceneAction & { start: number }, y = acts[j] as SceneAction & { start: number }
     if (handOf(x) === handOf(y) && x.start < y.end && y.start < x.end) fail(`${at(`actions[${i}]`)} and ${at(`actions[${j}]`)} both use the ${handOf(x)} hand at the same time (${Math.max(x.start, y.start)}–${Math.min(x.end, y.end)} s); one action per hand at a time: use the other hand (hand: '${handOf(x) === 'R' ? 'L' : 'R'}') or move one of them`)
   }
   const acting = (a as ActorSpec).acting ?? (where ? undefined : spec.acting)
@@ -309,6 +389,23 @@ export function phonesFromText(text: string, start: number, end?: number): Phone
   chars.forEach((c, i) => { const d = (slots[i] / total) * dur; const ph = LETTER[c]; if (ph) out.push([at, at + d, ph]); at += d })
   return out
 }
+/**
+ * Character timing from a TTS as phones, e.g. ElevenLabs' `alignment` (or `normalized_alignment`) from text-to-speech
+ * "with timestamps": `{ characters, character_start_times_seconds, character_end_times_seconds }`. Each letter becomes
+ * a mouth shape at the exact time the voice says it (letters without a shape, spaces and punctuation are skipped).
+ * `offset`: where the audio starts on the scene clock (seconds). Use the result as `speech[].phones`.
+ */
+export function phonesFromAlignment(a: { readonly characters: readonly string[]; readonly character_start_times_seconds: readonly number[]; readonly character_end_times_seconds: readonly number[] }, offset = 0): Phone[] {
+  const n = a.characters.length
+  if (a.character_start_times_seconds.length !== n || a.character_end_times_seconds.length !== n) throw new Error('phonesFromAlignment: characters, character_start_times_seconds and character_end_times_seconds must have the same length')
+  const out: Phone[] = []
+  for (let i = 0; i < n; i++) {
+    const ph = LETTER[a.characters[i].toLowerCase()], s0 = a.character_start_times_seconds[i], s1 = a.character_end_times_seconds[i]
+    if (!ph || !(s1 >= s0)) continue
+    out.push([offset + s0, offset + Math.max(s1, s0 + 0.03), ph])
+  }
+  return out
+}
 function lipSync(f: Record<string, number>, t: number, phones: readonly Phone[]) {
   let sum = 0, jaw = 0, round = 0, wide = 0, seal = 0
   for (const [a, b, p] of phones) {
@@ -334,6 +431,17 @@ function autoBlinks(seed: number, duration: number): number[] {
   return out
 }
 
+/** @internal Handover details evaluateWorld resolves (points in world space) and passes to an actor's scene. */
+export type HandoverDetail = { readonly from?: Anchor; readonly to?: Anchor; readonly give?: boolean; readonly pause?: number; readonly grip?: number; readonly avoid?: (seconds: number) => ((p: V3) => number) | undefined }
+export const HANDOVER = Symbol.for('rigo.handover')
+function handoverOf(a: HandleObject | ReceiveObject, objects: readonly HandledObject[]): Partial<HandoverDetail> {
+  const h = (a as { [HANDOVER]?: HandoverDetail })[HANDOVER]
+  if (h) return h
+  if (!a.place) return {}
+  const o = objects.find(x => x.id === a.object)
+  return { to: { p: [a.place[0], a.place[1], a.place[2]], q: o?.rest.q ?? [0, 0, 0, 1] } }
+}
+
 /** Turn a scene into a deterministic, randomly accessible performance (the expensive part runs once). */
 export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWorld's resolver for actor targets */ track?: (ref: ActorRef, seconds: number) => V3): SceneEvaluation {
   const sc = isScene(input) ? input : scene(input)
@@ -354,7 +462,7 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   const table: Support | undefined = sc.table ? { id: 'table', center: sc.table.center, size: sc.table.size, yaw: sc.table.yaw } : undefined
   const actions: ArmAction[] = (sc.actions ?? []).map(a => isGestureAction(a)
     ? { gesture: a.gesture, hand: a.hand, start: a.start * fps, end: a.end * fps, target: pointOf(a.target, a.start + 0.4), cycles: a.cycles }
-    : { object: a.object, hand: a.hand, start: a.start * fps, end: a.end * fps, use: a.use, present: a.present })
+    : { object: a.object, hand: a.hand, start: a.start! * fps, end: a.end * fps, use: a.use, present: a.present, ...handoverOf(a, objects) })
   const start = sc.start?.at ?? [0, 0]
   const walks = sc.walks ?? []
   const first = walks[0]
@@ -393,7 +501,7 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   // Acting layer (opt-in): a scripted action owns its hand from 0.35 s before it starts to 0.35 s after it ends.
   const actingOpt: ActingOptions | undefined = sc.acting === 'cartoon' ? { style: 'cartoon' } : sc.acting
   const handOf = (x: SceneAction) => x.hand ?? (isGestureAction(x) ? 'R' : 'L')
-  const busy = (side: 'L' | 'R', tt: number) => Math.max(0, ...(sc.actions ?? []).filter(x => handOf(x) === side).map(x => Math.min(clampU((tt - x.start + 0.35) / 0.35), clampU((x.end + 0.35 - tt) / 0.35))))
+  const busy = (side: 'L' | 'R', tt: number) => Math.max(0, ...(sc.actions ?? []).filter(x => handOf(x) === side).map(x => Math.min(clampU((tt - x.start! + 0.35) / 0.35), clampU((x.end + 0.35 - tt) / 0.35))))
   const headScale = (recipe as { style?: { figure?: { head?: { scale?: [number, number, number] } } } }).style?.figure?.head?.scale
   const act = actingOpt ? cartoonActing(rig, actingOpt, sc.speech ?? [], sc.seed ?? 1, busy, { headScale }) : undefined
   const sample = (n0: number): SceneFrame => {

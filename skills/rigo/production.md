@@ -42,8 +42,20 @@ export default scene({
   - `walks[].to: { actor, distance }` stops near them, facing them.
 - **Compose:** walking, speaking, gaze and expressions run together, with one action per hand at a time.
   Overlapping use of one hand is refused; the message gives the fix.
-- **Objects:** one owner at a time. Handovers are not supported yet: one actor puts it back, another takes it later.
-- **Space:** characters do not avoid each other. Give them separate spots and walks that do not cross.
+- **Objects:** one owner at a time. To hand one over:
+
+  ```ts
+  cashier: { actions: [{ object: 'cup', hand: 'R', start: 1, end: 6.5, give: { actor: 'guest' } }] },
+  guest:   { actions: [{ object: 'cup', hand: 'R', from: 'cashier', end: 12.5, use: 'drink' }] },   // no start: derived
+  ```
+
+  - Stand them so that their shoulders are at most about 0.9 m apart across the table. `HANDOVER_INCOMPLETE`
+    says how much closer they must be.
+  - The giver holds the object out from about 2.2 s into its action. Make that moment readable: a close-up of the
+    hands (`aim: [x, y, z]` at the handover point), with both actors looking at the object or at each other.
+  - `place: [x, y, z]` on the receiver's action puts the object down somewhere else on the table.
+- **Space:** characters do not steer around each other or the table. `ACTORS_OVERLAP` and `ACTOR_IN_TABLE` warn
+  with the time; move a start point or a walk, or time the walks so they do not cross.
 - **Object handling** needs articulated hands (`stylized`, `cartoon`). Keep the table top near 0.735 m, or about
   half the character's height, and the object near the front edge. `npx rigo verify core` fails with
   `UNREACHABLE_TARGET` or `BLOCKED_APPROACH` when a take cannot happen, and suggests a fix.

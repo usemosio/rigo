@@ -8,7 +8,7 @@
 import { character, type CharacterSpec } from '../author/character.ts'
 import { rigFromRecipe } from '../core/recipe.ts'
 import { EXPRESSIONS, NEUTRAL } from '../core/face.ts'
-import { type Anchor, type V3, qY } from '../core/math.ts'
+import { type Anchor, type V3, compose, invert, qY } from '../core/math.ts'
 import type { Diagnostic, Pose, Recipe, Rig } from '../core/types.ts'
 import type { Shape } from '../core/grasp.ts'
 import type { ArmAction, GestureName, HandledObject, Presentation, Support } from '../core/handling.ts'
@@ -400,7 +400,17 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
     const n = clampFrame(n0), t = n / fps
     const s = perf.sample(n)
     const f = face(t, s.pose.face, s.metrics)
-    if (act) { const a = act(t, s.pose, f); return { frame: n, t, pose: a.pose, world: a.world, sockets: a.sockets, props: s.props, metrics: s.metrics } }
+    if (act) {
+      const m = s.metrics, held = m.object && m.hand && m.offset > 1e-4 ? { offset: m.offset } : undefined
+      const a = act(t, s.pose, f, held)
+      // An object in the hand follows the acted wrist (same grip relative to the wrist as the motion system's).
+      let props = s.props
+      if (m.object && m.hand && s.props[m.object]) {
+        const k = `wrist.${m.hand}`, rel = compose(invert(s.world[k]), s.props[m.object])
+        props = { ...s.props, [m.object]: compose(a.world[k], rel) }
+      }
+      return { frame: n, t, pose: a.pose, world: a.world, sockets: a.sockets, props, metrics: s.metrics }
+    }
     return { frame: n, t, pose: { ...s.pose, face: f }, world: s.world, sockets: s.sockets, props: s.props, metrics: s.metrics }
   }
   const keys: readonly CameraKey[] = Array.isArray(sc.camera) ? [...sc.camera].sort((a, b) => a.at - b.at) : [{ at: 0, aim: 'body', size: rig.height * 1.3, angle: 0 }]

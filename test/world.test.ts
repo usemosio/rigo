@@ -83,3 +83,25 @@ test('acting: custom poses, keywords and cues are validated and used; determinis
   // hold: back to idle after 0.6 s.
   assert.ok(Math.abs(bend(elbow(a, 3.95)) - bend(elbow(plain, 3.95))) < 0.35)
 })
+
+test('a long hold stays a hold, and a held object follows the acted hand smoothly', () => {
+  const sc = scene({ duration: 10, character: stylized as CharacterSpec, start: { at: [-0.32, -0.506] },
+    table: { center: [0, 0.735, 0], size: [1.6, 0.046, 0.5] }, objects: [{ id: 'kopi', shape: { kind: 'cylinder', radius: 0.038, height: 0.1 }, at: [-0.18, 0.808, 0.06] }],
+    actions: [{ object: 'kopi', hand: 'L', start: 0.4, end: 9.6, present: { offset: [-0.1, -0.1, -0.1] } }],
+    speech: [{ start: 2, end: 6, text: 'Kopi ini? Rahasianya cuma satu, diseduh pelan-pelan.' }],
+    acting: { style: 'cartoon', auto: false, timing: 'smooth', cues: [{ pose: 'present', at: 2 }, { pose: 'shrug', at: 3.5 }, { pose: 'count', at: 5 }] } })
+  const e = evaluateScene(sc)
+  assert.ok(!e.diagnostics.some(d => d.severity !== 'info'), JSON.stringify(e.diagnostics.map(d => d.code)))
+  // Lifted from about 3 s to 7 s (reach and return at a natural pace, the rest is the hold).
+  const off = (t: number) => e.sampleAt(t).metrics.offset
+  for (const t of [3.2, 5, 6.8]) assert.ok(off(t) > 0.2, `held at ${t}: ${off(t)}`)
+  let gap0 = -1, maxStep = 0, maxAccel = 0, prev: number[] | undefined, prevStep = 0
+  for (let f = 0; f < e.frames; f++) {
+    const s = e.sample(f), c = s.props.kopi.p, g = s.sockets['grip.L']
+    if (s.metrics.offset > 0.2) { const gap = Math.hypot(c[0] - g[0], c[1] - g[1], c[2] - g[2]); if (gap0 < 0) gap0 = gap; assert.ok(Math.abs(gap - gap0) < 0.004, `the cup slips in the hand at ${f}: ${gap} vs ${gap0}`) }
+    if (prev) { const st = Math.hypot(c[0] - prev[0], c[1] - prev[1], c[2] - prev[2]); maxStep = Math.max(maxStep, st); maxAccel = Math.max(maxAccel, Math.abs(st - prevStep)); prevStep = st }
+    prev = [...c]
+  }
+  assert.ok(maxStep < 0.06, `cup speed ${maxStep * 30} m/s`)
+  assert.ok(maxAccel < 0.012, `cup jerk: step changes by ${maxAccel} m between frames`)
+})

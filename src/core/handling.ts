@@ -62,7 +62,7 @@ type ActionPlan = HandleAction & {
   readonly hand: Side
   readonly t0: number; readonly t1: number; readonly k: number
   /** Real durations (s) of the reach (slot 0–1.32), the lift-present-return (1.32–3.65) and the release-retract (3.65–4.5). */
-  readonly warp: readonly [number, number, number]
+  readonly warp: Warp
   readonly obj: HandledObject
   readonly grasp: GraspFrame
   readonly lean: number
@@ -149,24 +149,48 @@ const PHASE = { contact: [0.02, 0.93, 4.0, 4.5], grip: [0.93, 1.26, 3.7, 3.99], 
 const ATTEMPT = { contact: [0.02, 0.93, 1.55, 2.45] } as const
 const FINGER_DELAY = { close: 0.021, release: 0.019 }
 const SEG = [1.32, 2.33, 0.85] as const
-/** Real durations of the three sub-phase blocks: a short action loses presentation time first, not reach speed. */
-export function warpFor(duration: number): [number, number, number] {
-  if (duration >= SLOT) { const k = duration / SLOT; return [SEG[0] * k, SEG[1] * k, SEG[2] * k] }
-  const e = clamp((duration - 0.5 * SEG[1]) / (SEG[0] + SEG[2]), duration / SLOT, 1)
-  return [SEG[0] * e, duration - (SEG[0] + SEG[2]) * e, SEG[2] * e]
+/** Slot segments of the time warp: reach, rise to the presentation, hold, lower, return (sum = SLOT). */
+const SEGS = [1.32, 0.94, 0.34, 1.05, 0.85] as const
+/** Real durations of the warp's segments (seconds). */
+export type Warp = readonly number[]
+/** Actions longer than this hold the object longer instead of moving slower. */
+const HOLD_FROM = 6
+/**
+ * Real durations of the sub-phase blocks. Up to 6 s a short action loses presentation time first and a longer one
+ * scales evenly (the V5.1 timing). Beyond 6 s the reach, the rise, the lowering and the return keep the pace of a
+ * 6 s action and the presentation hold takes the rest, so "hold it for 9 s" reads as a hold, not slow motion.
+ */
+export function warpFor(duration: number): Warp {
+  let w: [number, number, number]
+  if (duration > HOLD_FROM) { const k = HOLD_FROM / SLOT, fixed = (SEGS[0] + SEGS[1] + SEGS[3] + SEGS[4]) * k; return [SEGS[0] * k, SEGS[1] * k, duration - fixed, SEGS[3] * k, SEGS[4] * k] }
+  if (duration >= SLOT) { const k = duration / SLOT; w = [SEG[0] * k, SEG[1] * k, SEG[2] * k] }
+  else { const e = clamp((duration - 0.5 * SEG[1]) / (SEG[0] + SEG[2]), duration / SLOT, 1); w = [SEG[0] * e, duration - (SEG[0] + SEG[2]) * e, SEG[2] * e] }
+  return w
 }
 /** Slot time (the reference 4.5 s scale) of real time `dt` since the action started, and back. */
-export function slotTime(w: readonly [number, number, number], dt: number): number {
-  if (dt < 0) return dt * (SEG[0] / w[0])
-  if (dt < w[0]) return (dt / w[0]) * SEG[0]
-  if (dt < w[0] + w[1]) return SEG[0] + ((dt - w[0]) / w[1]) * SEG[1]
-  return SEG[0] + SEG[1] + ((dt - w[0] - w[1]) / w[2]) * SEG[2]
+export function slotTime(w: Warp, dt: number): number {
+  if (w.length === 3) { // the V5.1 three-block warp, unchanged
+    if (dt < 0) return dt * (SEG[0] / w[0])
+    if (dt < w[0]) return (dt / w[0]) * SEG[0]
+    if (dt < w[0] + w[1]) return SEG[0] + ((dt - w[0]) / w[1]) * SEG[1]
+    return SEG[0] + SEG[1] + ((dt - w[0] - w[1]) / w[2]) * SEG[2]
+  }
+  if (dt < 0) return dt * (SEGS[0] / w[0])
+  let acc = 0, slot = 0
+  for (let i = 0; i < SEGS.length; i++) { if (dt < acc + w[i] || i === SEGS.length - 1) return slot + ((dt - acc) / w[i]) * SEGS[i]; acc += w[i]; slot += SEGS[i] }
+  return slot
 }
-export function realTime(w: readonly [number, number, number], u: number): number {
-  if (u < 0) return u * (w[0] / SEG[0])
-  if (u < SEG[0]) return (u / SEG[0]) * w[0]
-  if (u < SEG[0] + SEG[1]) return w[0] + ((u - SEG[0]) / SEG[1]) * w[1]
-  return w[0] + w[1] + ((u - SEG[0] - SEG[1]) / SEG[2]) * w[2]
+export function realTime(w: Warp, u: number): number {
+  if (w.length === 3) {
+    if (u < 0) return u * (w[0] / SEG[0])
+    if (u < SEG[0]) return (u / SEG[0]) * w[0]
+    if (u < SEG[0] + SEG[1]) return w[0] + ((u - SEG[0]) / SEG[1]) * w[1]
+    return w[0] + w[1] + ((u - SEG[0] - SEG[1]) / SEG[2]) * w[2]
+  }
+  if (u < 0) return u * (w[0] / SEGS[0])
+  let acc = 0, slot = 0
+  for (let i = 0; i < SEGS.length; i++) { if (u < slot + SEGS[i] || i === SEGS.length - 1) return acc + ((u - slot) / SEGS[i]) * w[i]; acc += w[i]; slot += SEGS[i] }
+  return acc
 }
 
 export function phases(u: number, reachable = true) {

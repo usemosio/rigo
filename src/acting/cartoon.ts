@@ -34,7 +34,7 @@ export const ACTING_POSES = {
   idle: { L: relaxed, R: relaxed },
   present: { L: relaxed, R: { abd: 0.5, flex: 0.85, elbow: 0.7, twist: 0.7, hand: 'open' }, headTilt: -0.16, turn: -0.15, lean: 0.04, face: { 'brow.L': 0.45, 'brow.R': 0.45, smile: 0.4 } },
   presentBoth: { L: { abd: 0.55, flex: 0.7, elbow: 0.65, twist: 0.7, hand: 'open' }, R: { abd: 0.55, flex: 0.7, elbow: 0.65, twist: 0.7, hand: 'open' }, lean: -0.06, nod: -0.06, face: { 'brow.L': 0.55, 'brow.R': 0.55, smile: 0.5 }, stretch: 0.03 },
-  idea: { L: relaxed, R: { abd: 0.62, flex: 2.35, elbow: 0.6, hand: 'point' }, nod: -0.2, headTilt: 0.12, face: { 'brow.L': 0.9, 'brow.R': 0.9, smile: 0.65, 'eye.y': 0.4 }, stretch: 0.06 },
+  idea: { L: relaxed, R: { abd: 0.95, flex: 2.0, elbow: 0.85, twist: 0.2, hand: 'point' }, nod: -0.2, headTilt: 0.12, face: { 'brow.L': 0.9, 'brow.R': 0.9, smile: 0.65, 'eye.y': 0.4 }, stretch: 0.06 },
   shrug: { L: { abd: 0.6, flex: 0.25, elbow: 1.45, twist: 1.0, hand: 'open' }, R: { abd: 0.6, flex: 0.25, elbow: 1.45, twist: 1.0, hand: 'open' }, headTilt: 0.26, lean: -0.05, face: { 'brow.L': 0.8, 'brow.R': 0.8, browAngle: -0.6, smile: -0.1 }, stretch: -0.03 },
   explain: { L: { abd: 0.32, flex: 0.9, elbow: 1.05, twist: 0.35, hand: 'open' }, R: { abd: 0.32, flex: 0.9, elbow: 1.05, twist: 0.35, hand: 'open' }, lean: 0.1, nod: 0.04, face: { 'brow.L': 0.3, 'brow.R': 0.3 } },
   emphasis: { L: relaxed, R: { abd: 0.3, flex: 1.1, elbow: 1.4, hand: 'fist' }, lean: 0.16, nod: 0.14, headTilt: -0.08, face: { 'brow.L': -0.3, 'brow.R': -0.3, browAngle: 0.4 }, stretch: -0.04 },
@@ -68,6 +68,11 @@ export type ActingOptions = {
    * as jitter); the acting follows the meaning instead.
    */
   readonly accents?: boolean
+  /**
+   * 'snappy' (default): cartoon pose-to-pose (anticipation, a 0.2 s move, overshoot, a settling wobble).
+   * 'smooth': slow eased moves (about 0.6 s) with no anticipation or overshoot, for calm acting and held objects.
+   */
+  readonly timing?: 'snappy' | 'smooth'
   /** Face life between poses: eyes dart and the brows shift every 0.3–0.8 s (default true). */
   readonly faceLife?: boolean
 }
@@ -142,7 +147,8 @@ function accentsFromSpeech(lines: readonly Line[]): number[] {
  * The pose-to-pose weight from the previous pose to a cue's pose, seconds after the cue (negative: before it).
  * Anticipation (a small move the other way), a fast move with overshoot, then settling.
  */
-function transition(dt: number, energy: number): number {
+function transition(dt: number, energy: number, smooth = false): number {
+  if (smooth) { const d = 0.62 / Math.max(0.5, energy); return dt <= 0 ? 0 : smoother(clamp(dt / d)) }
   const antic = 0.1 / Math.max(0.5, energy), move = 0.2 / Math.max(0.5, energy)
   if (dt < -antic) return 0
   if (dt < 0) return -0.14 * energy * Math.sin(Math.PI * (dt + antic) / antic) * 0.5
@@ -183,11 +189,15 @@ export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[]
   const dartAt = (t: number) => { let lo = 0, hi = darts.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (darts[m].t <= t) { k = m; lo = m + 1 } else hi = m - 1 } if (k < 0) return { x: 0, y: 0, b: 0 }; const a = k > 0 ? darts[k - 1] : { x: 0, y: 0, b: 0 }, c = darts[k], u = smoother(clamp((t - c.t) / 0.08)); return { x: a.x + (c.x - a.x) * u, y: a.y + (c.y - a.y) * u, b: a.b + (c.b - a.b) * u } }
   const ph = (hash(`sway:${seed}`) % 1000) / 1000 * 6.283
   const sideArms = rig.joints.some(j => j.id === 'shoulder.L')
-  return (t: number, pose: Pose, face: Record<string, number>): ActingFrame => {
+  /** `held`: an object in a hand this frame and how far it is from its rest (metres). Near the table the body acting
+   *  fades out, so the hand reaches and releases exactly; once the object is up, the body acts in full. */
+  return (t: number, pose: Pose, face: Record<string, number>, held?: { readonly offset: number }): ActingFrame => {
+    const busyMax = Math.max(clamp(busy('L', t)), clamp(busy('R', t)))
+    const body = 1 - busyMax * (1 - (held ? smoother(clamp((held.offset - 0.02) / 0.26)) : busyMax > 0 ? 0 : 1))
     // Which cue are we in, and how far from the previous pose?
     let i = -1; while (i + 1 < cues.length && cues[i + 1].at - 0.1 <= t) i++
-    const cur = poseOf(cues[i]), prev = poseOf(cues[i - 1]), w = i >= 0 ? transition(t - cues[i].at, energy) : 1
-    const next = cues[i + 1], wn = next ? transition(t - next.at, energy) : 0
+    const cur = poseOf(cues[i]), prev = poseOf(cues[i - 1]), w = i >= 0 ? transition(t - cues[i].at, energy, o.timing === 'smooth') : 1
+    const next = cues[i + 1], wn = next ? transition(t - next.at, energy, o.timing === 'smooth') : 0
     // Before the next cue starts we are already anticipating it (wn < 0): blend the anticipation into the hold.
     const from = wn < 0 ? cur : prev, to = wn < 0 ? poseOf(next) : cur, ww = wn < 0 ? wn : w
     const P = (k: 'lean' | 'tilt' | 'turn' | 'nod' | 'headTilt' | 'headTurn' | 'stretch') => num(from, k) + (num(to, k) - num(from, k)) * ww
@@ -197,8 +207,8 @@ export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[]
     let acc = 0; for (const a of accents) { const d = t - a; if (d > -0.05 && d < 0.6) acc += Math.exp(-9 * Math.max(0, d)) * Math.sin(Math.PI * clamp((d + 0.05) / 0.25)) }
     const local: Record<string, Anchor> = { ...pose.local }
     const add = (id: string, q: Q) => { const b = local[id]; if (b) local[id] = { p: b.p, q: qNorm(qMul(b.q, q)) } }
-    add('spine', qMul(qMul(qX(P('lean') * 0.6 + 0.012 * breath), qZ(P('tilt') * 0.5 + sway * 0.4)), qY(P('turn') * 0.5)))
-    add('chest', qMul(qMul(qX(P('lean') * 0.4 + 0.008 * breath), qZ(P('tilt') * 0.5)), qY(P('turn') * 0.5 + sway * 0.3)))
+    add('spine', qMul(qMul(qX(body * (P('lean') * 0.6 + 0.012 * breath)), qZ(body * (P('tilt') * 0.5 + sway * 0.4))), qY(body * P('turn') * 0.5)))
+    add('chest', qMul(qMul(qX(body * (P('lean') * 0.4 + 0.008 * breath)), qZ(body * P('tilt') * 0.5)), qY(body * (P('turn') * 0.5 + sway * 0.3))))
     add('neck', qX(0.08 * energy * acc))
     add('head', qMul(qMul(qX(P('nod') + 0.06 * energy * acc), qZ(P('headTilt') + sway * 0.8)), qY(P('headTurn'))))
     if (sideArms) for (const side of ['L', 'R'] as const) {
@@ -210,7 +220,7 @@ export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[]
       for (const [id, target] of [[`shoulder.${side}`, q.shoulder], [`elbow.${side}`, q.elbow]] as const) { const base = local[id]; if (base) local[id] = { p: base.p, q: qSlerp(base.q, target, k) } }
       // Fingers: the pose's hand shape (articulated hands); open/point channels for simpler hands.
       const hs = (ww > 0.5 ? to : from)[side].hand
-      if (hs) {
+      if (hs && b === 0) {
         const hp = mixHand(handShape(side, 'relaxed', t), handShape(side, hs, t), k * clamp(Math.abs(ww) * 1.4))
         handPoseToChannels(side, hp, face)
         face[`hand.${side}.open`] = hs === 'fist' ? 0 : hs === 'point' ? 0.2 : 1
@@ -225,7 +235,7 @@ export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[]
     if (darts.length) { const d = dartAt(t); face['eye.x'] = (face['eye.x'] ?? 0) + d.x; face['eye.y'] = (face['eye.y'] ?? 0) + d.y; face['brow.L'] += d.b; face['brow.R'] += d.b * 0.6 }
     // Squash and stretch: stretch while moving into a pose, squash on landing, plus the pose's own.
     const moving = i >= 0 ? Math.max(0, Math.min(1, (t - cues[i].at) / 0.2)) : 1
-    face['body.stretch'] = P('stretch') + 0.05 * energy * Math.sin(Math.PI * moving) * (moving < 1 ? 1 : 0) - 0.03 * energy * acc + 0.006 * breath
+    face['body.stretch'] = P('stretch') + (o.timing === 'smooth' ? 0 : 0.05 * energy * Math.sin(Math.PI * moving) * (moving < 1 ? 1 : 0)) - 0.03 * energy * acc + 0.006 * breath
     const out: Pose = { ...pose, local }
     const world = worldJoints(rig, out)
     const sockets: Record<string, V3> = {}

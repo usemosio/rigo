@@ -48,6 +48,26 @@ acting: {
 - **`hold`** returns to idle after that many seconds. Without it, a pose lasts until the next cue. Phrases that hit
   the same keyword keep the pose.
 
+## Calm acting and holding an object
+
+`timing: 'smooth'` replaces the snappy cartoon moves with slow eased ones (about 0.6 s, no anticipation or
+overshoot). Use it for calm characters, and whenever a hand holds something. To just *hold* an object:
+
+```ts
+actions: [{ object: 'kopi', hand: 'L', use: 'show', start: 0.4, end: 9.6, present: { offset: [-0.1, -0.1, -0.1] } }],
+acting: { style: 'cartoon', timing: 'smooth', auto: false, cues: [{ pose: 'present', at: 1.9 }, { pose: 'shrug', at: 3.0 }, { pose: 'count', at: 4.1 }] },
+```
+
+- An action longer than 6 s keeps a natural reach, lift, lowering and return, and spends the rest holding.
+- `present.offset` (metres, actor's frame: x to the actor's left, y up, z forward) moves the held object; a
+  small negative x and z bring it in front of the chest.
+- The free hand acts with the cues. The holding hand is left to the grip, and the object follows the hand when the
+  body leans.
+- Pick poses whose path does not cross the face or the table: present, shrug, count and proud work well
+  one-handed behind a counter.
+- Put the table top at about half the character's height. Start the character at the spot the engine picks (one run
+  with `walks: [{ to: 'table', at: 0 }]` tells you where), so no step is needed.
+
 ## Making a pose (plain JSON, radians)
 
 | Field | Meaning (the actor faces the camera at yaw 0) |

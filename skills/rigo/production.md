@@ -1,0 +1,148 @@
+# Video production: several characters in your own Three.js world
+
+Separate the layers so each can change without touching the others:
+
+| Layer | Where | Changes without touching |
+|---|---|---|
+| Identity and look | `characters/*.character.json` | motion, cameras |
+| Performance (who does what, when) | `story.ts`: `scene({ actors })` | the world, the cameras |
+| World (set, lights) | your Three.js code or the Mosio scene | the performance |
+| Cinematography (shots and cuts) | a camera function of `t` | the performance |
+| Typography, audio, composition | Mosio, HTML, GSAP | everything above |
+
+## 1. The story: one scene, several actors
+
+```ts
+import { scene } from '@usemosio/rigo/scene'
+import { loadCharacter } from '@usemosio/rigo'
+import arif from './characters/arif.character.json' with { type: 'json' }   // tsconfig: "resolveJsonModule": true
+export default scene({
+  duration: 20, fps: 30, size: [1280, 720],
+  table: { center: [0, 0.735, 0], size: [1.6, 0.046, 0.5] },
+  objects: [{ id: 'kopi', shape: { kind: 'cylinder', radius: 0.036, height: 0.095 }, at: [0.18, 0.8055, 0.06], look: 'cup' }],
+  actors: {
+    arif: { character: loadCharacter(arif).spec, start: { at: [-3.4, 1.6], facing: Math.PI / 2 },
+      walks: [{ to: 'table', at: 0.6 }, { to: { actor: 'ujang', distance: 1.15 }, at: 14.3 }],
+      looks: [{ at: { actor: 'joni' }, start: 3.6, end: 6.4 }],
+      actions: [{ object: 'kopi', hand: 'L', use: 'drink', start: 7, end: 12.6 }, { gesture: 'palm', hand: 'R', start: 16, end: 18.6, target: { actor: 'ujang' } }],
+      expressions: [{ name: 'surprise', amount: 1, start: 12.9, end: 14.6 }],
+      speech: [{ start: 16.1, end: 17.5, text: 'Waduh, maaf, Jang!' }] },
+    joni: { character: joni, start: { at: [0, -0.75] }, looks: [{ at: { actor: 'arif' }, start: 1.6, end: 12.6 }] },
+    ujang: { character: ujang, start: { at: [1.9, 1.05], facing: -1.2 }, actions: [{ gesture: 'point', start: 11.2, end: 13.4, target: { actor: 'arif' } }] },
+  },
+})
+```
+
+- Targets on actors use `{ actor: 'id', part? }`.
+  - The gaze follows a moving actor.
+  - A gesture aims where the actor is when it starts.
+  - `walks[].to: { actor, distance }` stops near them, facing them.
+- **Compose:** walking, speaking, gaze and expressions run together, with one action per hand at a time.
+  Overlapping use of one hand is refused; the message gives the fix.
+- **Objects:** one owner at a time. Handovers are not supported yet: one actor puts it back, another takes it later.
+- **Space:** characters do not avoid each other. Give them separate spots and walks that do not cross.
+- **Object handling** needs articulated hands (`stylized`, `cartoon`). Keep the table top near 0.735 m, or about
+  half the character's height, and the object near the front edge. `npx rigo verify core` fails with
+  `UNREACHABLE_TARGET` or `BLOCKED_APPROACH` when a take cannot happen, and suggests a fix.
+
+## 2. Into your Three.js scene
+
+```ts
+import { createCast } from '@usemosio/rigo/three'
+const cast = createCast(story, { castShadow: true, blobShadows: false })   // the expensive part, once
+world.add(cast.object)                       // move/rotate/scale cast.object freely; Rigo writes only its children
+function renderAt(t: number) {
+  cast.evaluate(t)                           // pure: any t, any order, no clock, no loop
+  const face = cast.actors.arif.socket('head.center')   // world-space point to aim a camera at
+  camera.position.set(face.x - 1.4, face.y + 0.3, face.z - 0.5); camera.lookAt(face)
+  renderer.render(world, camera)
+}
+```
+
+- Bundle with `three` external (`esbuild --external:three --external:'three/*'`), so there is one three.js.
+- `furniture: { table: false }` leaves the table to you: build yours at the same centre and size.
+- `cast.bindProp('kopi', myMesh)` makes your mesh follow the object.
+- `cast.dispose()` frees only Rigo's resources.
+- Sockets include `grip.L`, `grip.R`, `head.center`, `head.top`, `chest.front`, `sole.L` and `sole.R`.
+
+## 3. Shots and cuts
+
+A camera is a pure function of `t`. Keep the cut list in one file and switch shots by start time:
+
+```js
+export const SHOTS = [
+  [0.0, 'wide', () => ({ position: [0.3, 2.3, 8.2], target: [-0.2, 1, 0], fov: 38 })],
+  [7.0, 'hand insert', at => { const h = at('arif', 'grip.L'); return { position: [h[0] - 0.55, h[1] + 0.12, h[2] + 0.95], target: h, fov: 22 } }],
+  [11.0, 'over the shoulder', at => { /* behind arif's head, aimed at ujang's head */ }],
+]
+```
+
+- A cut changes only the camera. The performance and the identity are untouched, so continuity across cuts is
+  automatic.
+- Close-ups of faces and hands aim at sockets.
+- A face is visible only from the side the character faces. For a close-up of someone facing a counter, put the
+  camera to the side, behind the counter line, above any props.
+
+## 4. In Mosio (mosio-three)
+
+```html
+<script type="importmap">{"imports":{"three":"/_lib/three@0.187.0/build/three.module.js","three/examples/jsm/":"/_lib/three@0.187.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from "three";
+import { createStage } from "/_lib/mosio-three@0.1.0/mosio-three.js";
+import { createCast, story } from "/shared/rigo-story.js";     // your esbuild ES-module bundle (three external)
+import { cameraAt } from "/shared/shots.js";
+await createStage({ THREE, canvas: document.getElementById("world"), backend: "webgl", shadows: true, toneMapping: THREE.NoToneMapping,
+  async setup(ctx) { /* build the set */ const cast = createCast(story, { castShadow: true, blobShadows: false }); ctx.scene.add(cast.object); ctx.parts = { cast } },
+  update(t, frame, ctx) { const { cast } = ctx.parts; cast.evaluate(t); const c = cameraAt(t, (id, s) => cast.actors[id].socket(s).toArray());
+    ctx.camera.fov = c.fov; ctx.camera.updateProjectionMatrix(); ctx.camera.position.set(...c.position); ctx.camera.lookAt(...c.target) } });
+</script>
+```
+
+- `mosio.json` needs these entries:
+  - `"libraries": ["three@0.187.0", "mosio-three@0.1.0", "gsap@3.15.1"]`;
+  - `"shared": ["shared/rigo-story.js", "shared/shots.js"]`;
+  - `"seek": "direct"`.
+- Subtitles and titles are HTML on the paused GSAP timeline (`__mosio.timeline(tl)`). Time them to the `speech`
+  lines.
+- The audio belongs to the host. Lip-sync comes from `speech[].text`; pass `phones` from your TTS aligner for exact
+  sync.
+- Then run `mosio check .`, `mosio stills . --at 1s,7.8s,12.2s -o out/stills` (look at them) and `mosio render .`.
+- Complete project: `node_modules/@usemosio/rigo/examples/mosio/warung-kopi` (copy it, `npm install`,
+  `node build.mjs`).
+
+## 5. Revising
+
+Make the smallest edit in the layer that owns the change:
+- a colour goes in the character JSON;
+- a line goes in `story.ts`, plus its subtitle;
+- a framing goes in `shots.js`.
+
+Then take stills of the affected moments, look at them, and render.
+
+Two things to know:
+- Changing a colour never changes motion.
+- Changing one actor's timing can change how another actor's gaze follows them; that coupling is intended.
+
+## 6. Performance
+
+These figures are from a software GPU, so treat them as the order of magnitude:
+- the story is evaluated once, in 0.6–1.7 s for four characters;
+- after that, `evaluate(t)` costs about 2–7 ms per frame for all four;
+- rendering is your renderer's cost.
+
+Camera, lights, typography and the world never re-evaluate the story.
+
+## 7. Common problems
+
+| Symptom | Fix |
+|---|---|
+| `both use the R hand at the same time` | One action per hand: move one or use `hand: 'L'` |
+| `targets actor "x", which is not one of the actors` | Spell the id as in `actors` |
+| `walks towards actors form a cycle` | One of the two must walk to a point instead |
+| `UNREACHABLE_TARGET` / `BLOCKED_APPROACH` | Object nearer the front edge, table height about half the character's height, more room between objects |
+| Characters look washed out in Mosio | `toneMapping: THREE.NoToneMapping` in `createStage` (Rigo's colours are authored for it) |
+| Double shadows | `blobShadows: false` when the host renders shadow maps |
+| `Multiple instances of Three.js` / objects invisible | `three` must be external in your bundle and mapped once (import map) |
+| Close-up shows the back of a head | Put the camera on the side the character faces (see §3) |
+| Frames differ between workers | Something in your scene reads a clock or `Math.random`; Rigo itself does not |

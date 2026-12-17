@@ -1,0 +1,39 @@
+diff --git a/examples/mosio/warung-kopi/characters/joni.character.json b/examples/mosio/warung-kopi/characters/joni.character.json
+index eb15de4..916c00f 100644
+--- a/examples/mosio/warung-kopi/characters/joni.character.json
++++ b/examples/mosio/warung-kopi/characters/joni.character.json
+@@ -45,7 +45,7 @@
+   "top": {
+     "buttons": 0,
+     "collar": "#d9952a",
+-    "color": "#f4b63c",
++    "color": "#2e8b57",
+     "kind": "shirt",
+     "sleeves": "long"
+   }
+diff --git a/examples/mosio/warung-kopi/scenes/01-warung.html b/examples/mosio/warung-kopi/scenes/01-warung.html
+index a7feeaa..8d40734 100644
+--- a/examples/mosio/warung-kopi/scenes/01-warung.html
++++ b/examples/mosio/warung-kopi/scenes/01-warung.html
+@@ -17,7 +17,7 @@
+ <div id="tag" data-mosio-id="warung/tag">SEBUAH CERITA WARUNG</div>
+ <div id="s1" class="sub" data-mosio-id="warung/s1"><b>Pak Arif</b>Pagi, Joni!</div>
+ <div id="s2" class="sub" data-mosio-id="warung/s2"><b>Joni</b>Pagi, Pak Arif!</div>
+-<div id="s3" class="sub" data-mosio-id="warung/s3"><b>Ujang</b>Lho, itu kopi saya!</div>
++<div id="s3" class="sub" data-mosio-id="warung/s3"><b>Ujang</b>Pak, itu kopi pesanan saya!</div>
+ <div id="s4" class="sub" data-mosio-id="warung/s4"><b>Pak Arif</b>Waduh, maaf, Jang!</div>
+ <h1 id="end" class="title" data-mosio-id="warung/end">KOPI SIAPA?</h1>
+ <script>
+diff --git a/examples/mosio/warung-kopi/src/story.ts b/examples/mosio/warung-kopi/src/story.ts
+index 367376e..275c0d8 100644
+--- a/examples/mosio/warung-kopi/src/story.ts
++++ b/examples/mosio/warung-kopi/src/story.ts
+@@ -48,7 +48,7 @@ export default scene({
+       looks: [{ at: { actor: 'joni' }, start: 0.5, end: 6.5 }, { at: 'kopi', start: 6.6, end: 9.4 }, { at: { actor: 'arif' }, start: 9.5, end: 20 }],
+       actions: [{ gesture: 'point', hand: 'R', start: 11.2, end: 13.4, target: { actor: 'arif' } }],
+       expressions: [{ name: 'neutral', start: 0, end: 7 }, { name: 'surprise', amount: 0.9, start: 7.2, end: 9.6 }, { name: 'angry', amount: 0.8, start: 9.6, end: 15.8 }, { name: 'laugh', amount: 0.8, start: 17.8, end: 20 }],
+-      speech: [{ start: 11.3, end: 12.8, text: 'Lho, itu kopi saya!' }],
++      speech: [{ start: 11.3, end: 13.0, text: 'Pak, itu kopi pesanan saya!' }],
+     },
+     // A courier crossing the shop at the back, unaware of all of it.
+     blok: {

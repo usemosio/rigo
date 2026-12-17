@@ -105,3 +105,24 @@ test('a long hold stays a hold, and a held object follows the acted hand smoothl
   assert.ok(maxStep < 0.06, `cup speed ${maxStep * 30} m/s`)
   assert.ok(maxAccel < 0.012, `cup jerk: step changes by ${maxAccel} m between frames`)
 })
+
+test('acting hands never go through the head (big-headed and normal characters, every library pose and transition)', async () => {
+  const { ACTING_POSE_NAMES } = await import('../src/scene/index.ts')
+  const { qConj, qRotate } = await import('../src/core/math.ts')
+  const big = { ...(cartoon as CharacterSpec), id: 'bighead', proportions: { ...((cartoon as CharacterSpec).proportions ?? {}), headRatio: 0.4 } }
+  for (const ch of [big, stylized as CharacterSpec]) {
+    const names = [...ACTING_POSE_NAMES]
+    const e = evaluateScene(scene({ duration: names.length, character: ch, blinks: false, acting: { style: 'cartoon', auto: false, cues: names.map((pose, i) => ({ pose, at: i + 0.05 })) } }))
+    const d = e.rig.dims, hs = ((e.recipe as unknown as { style: { figure: { head: { scale: number[] } } } }).style.figure.head.scale)
+    let worst = 0, at = ''
+    for (let f = 0; f < e.frames; f += 2) {
+      const w = e.sample(f).world, hd = w.head, off = qRotate(hd.q, [0, d.headCenter, 0]), c = [hd.p[0] + off[0], hd.p[1] + off[1], hd.p[2] + off[2]]
+      for (const side of ['L', 'R']) for (const p of [w[`wrist.${side}`].p, e.sample(f).sockets[`grip.${side}`]]) {
+        const l = qRotate(qConj(hd.q), [p[0] - c[0], p[1] - c[1], p[2] - c[2]]), r = d.headRadius
+        const pen = (1 - Math.hypot(l[0] / (r * hs[0]), l[1] / (r * hs[1]), l[2] / (r * hs[2]))) * r
+        if (pen > worst) { worst = pen; at = `${names[Math.floor(f / 30)]} f${f}` }
+      }
+    }
+    assert.ok(worst < 0.004, `${ch.id}: a hand is ${(worst * 1000).toFixed(0)} mm inside the head (${at})`)
+  }
+})

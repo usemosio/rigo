@@ -1,13 +1,15 @@
 // A Mosio example project from a clean folder outside the repository: pack → install the tarball → build the Rigo
 // layer → with the Mosio CLI (MOSIO_BIN or `mosio` on PATH): check, frames (direct seeks in scrambled order vs the
 // replayed render path, same hashes), stills and render.  Usage: node tools/mosio-clean.ts <project> <workdir>
-// Projects: warung-kopi (four characters, native Three.js in mosio-three), joni-taman (see also tools/joni-clean.ts).
+// Projects: warung-kopi and kopi-terakhir (four characters, native Three.js in mosio-three; kopi-terakhir has two
+// handovers and a generated audio track), joni-taman (see also tools/joni-clean.ts).
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { ROOT } from './build.ts'
 const PROJECTS: Record<string, { scene: string; frames: number[]; stills: string; video: string }> = {
   'warung-kopi': { scene: 'warung', frames: [0, 150, 300, 450, 599], stills: '1s,7.8s,9.8s,12.2s,16.8s,19s', video: 'kopi-siapa.mp4' },
+  'kopi-terakhir': { scene: 'toko', frames: [0, 240, 390, 560, 779], stills: '1s,8s,9.5s,13s,18.5s,22.5s', video: 'kopi-terakhir.mp4' },
   'joni-taman': { scene: 'taman', frames: [0, 45, 120, 200, 269], stills: '0.5s,4.6s,7.7s', video: 'joni-di-taman.mp4' },
 }
 const name = process.argv[2] ?? 'warung-kopi', cfg = PROJECTS[name]
@@ -24,10 +26,11 @@ fs.rmSync(work, { recursive: true, force: true }); fs.mkdirSync(work, { recursiv
 run('build library', 'npm', ['run', '-s', 'build:lib'], ROOT)
 const tgz = path.join(work, run('npm pack', 'npm', ['pack', '--silent', '--pack-destination', work], ROOT).stdout.trim().split('\n').pop()!)
 const app = path.join(work, name)
-fs.cpSync(path.join(ROOT, 'examples/mosio', name), app, { recursive: true, filter: p => !/[\\/](node_modules|\.mosio|out)([\\/]|$)|shared[\\/]rigo-[\w-]+\.js$|package-lock\.json$/.test(p) })
+fs.cpSync(path.join(ROOT, 'examples/mosio', name), app, { recursive: true, filter: p => !/[\\/](node_modules|\.mosio|out)([\\/]|$)|shared[\\/]rigo-[\w-]+\.js$|assets[\\/]audio[\\/][^\\/]+\.wav$|package-lock\.json$/.test(p) })
 // The repository's link (file:../../..) does not exist here: install the packed tarball instead.
 run('install tarball', 'npm', ['install', '--no-audit', '--no-fund', tgz], app)
 run('build Rigo layer', process.execPath, ['build.mjs'], app)
+if (fs.existsSync(path.join(app, 'tools/audio.mjs'))) run('generate audio (tools/audio.mjs)', process.execPath, ['tools/audio.mjs'], app)
 const summary: Record<string, unknown> = { project: name, tarball: path.basename(tgz), mosio: mosio || null }
 if (mosio) {
   fs.mkdirSync(path.join(app, 'out'), { recursive: true })

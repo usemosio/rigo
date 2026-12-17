@@ -1,0 +1,26 @@
+{
+ "rina": {
+  "maxJointDiff": 0,
+  "firstChange": null,
+  "lastChange": null,
+  "facesChanged": 4
+ },
+ "joni": {
+  "maxJointDiff": 0,
+  "firstChange": null,
+  "lastChange": null,
+  "facesChanged": 28
+ },
+ "darmo": {
+  "maxJointDiff": 0.3124,
+  "firstChange": 10.2,
+  "lastChange": 12.7,
+  "facesChanged": 78
+ },
+ "blok": {
+  "maxJointDiff": 0,
+  "firstChange": null,
+  "lastChange": null,
+  "facesChanged": 0
+ }
+}

@@ -36,8 +36,12 @@ world.add(cast.object)                  // your THREE.Scene
 cast.evaluate(t); renderer.render(world, camera)   // any t, any order
 ```
 
-Four-character Mosio short, built this way: `examples/mosio/warung-kopi` ("Kopi Siapa?", 20 s, seven camera
-setups). Plain Three.js: `examples/three/shop.ts`.
+Four-character Mosio shorts, built this way:
+- `examples/mosio/warung-kopi` ("Kopi Siapa?", 20 s, seven camera setups);
+- `examples/mosio/kopi-terakhir` ("Kopi Terakhir", 26 s, two handovers between characters, audio made from code).
+
+Plain Three.js: `examples/three/shop.ts`. The same Kopi Terakhir story runs in a plain Three.js app with its own
+renderer: `examples/three/vanilla-kopi`.
 
 Pass `camera: (t) => ({ position, target, fov })` (Experimental) to draw with the host's perspective camera: give the
 same function to a `mosio-three` layer and the character stands in that 3D world. Working example:

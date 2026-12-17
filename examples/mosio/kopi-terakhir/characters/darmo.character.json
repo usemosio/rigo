@@ -1,0 +1,68 @@
+{
+  "schema": "rigo.character/1",
+  "accessories": [
+    {
+      "color": "#e9d8b4",
+      "kind": "apron"
+    }
+  ],
+  "bottom": {
+    "color": "#3b3b44",
+    "kind": "pants"
+  },
+  "face": {
+    "brows": {
+      "style": "thick"
+    },
+    "cheeks": {
+      "blush": false
+    },
+    "ears": false,
+    "eyes": {
+      "height": 0.04,
+      "size": 0.27,
+      "spacing": 0.36
+    },
+    "mouth": {
+      "drop": 0.62
+    },
+    "nose": {
+      "style": "none"
+    }
+  },
+  "facialHair": {
+    "moustache": "#2a1a14"
+  },
+  "foundation": "cartoon",
+  "hair": {
+    "color": "#8c8c8c",
+    "style": "short"
+  },
+  "hands": "articulated",
+  "id": "darmo",
+  "look": {
+    "shading": "flat"
+  },
+  "outline": {
+    "color": "#3a2414",
+    "width": 0.024
+  },
+  "personality": "confident",
+  "proportions": {
+    "belly": 0.3,
+    "build": 0.6,
+    "headDrop": 0.1,
+    "headRatio": 0.38,
+    "height": 1.55,
+    "legRatio": 0.42,
+    "shoulders": 0.45,
+    "torsoShape": "pear"
+  },
+  "skin": "#fbf8f2",
+  "top": {
+    "buttons": 0,
+    "color": "#7a4a2c",
+    "kind": "shirt",
+    "sleeves": "long"
+  }
+}

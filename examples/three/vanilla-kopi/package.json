@@ -1,0 +1,8 @@
+{
+  "name": "rigo-vanilla-kopi",
+  "private": true,
+  "type": "module",
+  "description": "The Kopi Terakhir story in a plain Three.js app with its own renderer (no Mosio). Install the packed tarball, copy the story (tools/vanilla-clean.ts does both), then: npx esbuild main.ts --bundle --format=iife --loader:.json=json --outfile=app.js",
+  "dependencies": { "three": "0.187.0" },
+  "devDependencies": { "esbuild": "0.24.2" }
+}

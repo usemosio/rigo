@@ -5,6 +5,9 @@ import { readFileSync } from 'node:fs'
 import { scene, evaluateWorld, type ActorSpec } from '../src/scene/index.ts'
 import { loadCharacter } from '../src/index.ts'
 import story from '../examples/mosio/warung-kopi/src/story.ts'
+import terakhir from '../examples/mosio/kopi-terakhir/src/story.ts'
+import stylizedF from '../examples/foundations/stylized.character.json' with { type: 'json' }
+import cartoonF from '../examples/foundations/cartoon.character.json' with { type: 'json' }
 const A = story.actors!
 const pick = (ids: string[]) => scene({ ...story, actors: Object.fromEntries(ids.map(id => [id, strip(A[id], ids)])) })
 // Drop targets on actors that are not in this subset.
@@ -28,5 +31,19 @@ const recoloured = scene({ ...story, actors: { ...A, joni: { ...A.joni, characte
 const [w1, t1] = time(() => evaluateWorld(story)), [w2, t2] = time(() => evaluateWorld(recoloured))
 let same = true; for (let f = 0; f < w1.frames; f += 5) if (JSON.stringify(w1.sample(f).actors) !== JSON.stringify(w2.sample(f).actors)) { same = false; break }
 out.colourChange = { prepareMs: [+t1.toFixed(0), +t2.toFixed(0)], posesIdentical: same, note: 'the host rebuilds the character meshes; motion is re-planned (not cached) and comes out identical' }
+// Two handovers (V5.5): four actors, the receivers' fingers avoid the givers' hands while both hold the cup.
+{
+  const runs = [0, 1].map(() => time(() => evaluateWorld(terakhir))[1]), w = evaluateWorld(terakhir)
+  const [, all] = time(() => { for (let f = 0; f < w.frames; f++) w.sample(f) })
+  out['kopi-terakhir (4 actors, 2 handovers)'] = { prepareMs: runs.map(x => +x.toFixed(0)), sampleMsPerFrame: +(all / w.frames).toFixed(3), frames: w.frames }
+}
+// Scalability probe: 8 and 16 actors walking and looking at each other (no hard-coded limit).
+for (const n of [8, 16]) {
+  const actors = Object.fromEntries(Array.from({ length: n }, (_, i) => [`a${i}`, { character: { ...((i % 2 ? cartoonF : stylizedF) as object), id: `a${i}` } as never, start: { at: [-6 + (12 * i) / n, i % 2 ? 1.5 : -1.5] as [number, number] }, walks: [{ to: [-6 + (12 * i) / n + 0.8, i % 2 ? 0.8 : -0.8] as [number, number], at: 0.5 }], looks: [{ at: { actor: `a${(i + 1) % n}` }, start: 2, end: 5 }] }]))
+  const sc = scene({ duration: 6, fps: 30, size: [640, 360], actors })
+  const [w, prep] = time(() => evaluateWorld(sc))
+  const [, all] = time(() => { for (let f = 0; f < w.frames; f++) w.sample(f) })
+  out[`${n} actors (walk + look)`] = { prepareMs: +prep.toFixed(0), sampleMsPerFrame: +(all / w.frames).toFixed(3) }
+}
 out.cameraOrLightChange = { prepareMs: 0, note: 'host-side only: the evaluation is not touched' }
 console.log(JSON.stringify(out, null, 1))

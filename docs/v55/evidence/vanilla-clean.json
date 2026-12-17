@@ -1,0 +1,43 @@
+{
+ "tarball": "usemosio-rigo-0.1.0.tgz",
+ "bundleBytes": 2773611,
+ "frames": 780,
+ "renderSeconds": 182.6,
+ "msPerFrame": 234.1,
+ "deterministic": true,
+ "canvases": 1,
+ "errors": [],
+ "steps": [
+  {
+   "step": "build library",
+   "ok": true,
+   "ms": 9401
+  },
+  {
+   "step": "npm pack",
+   "ok": true,
+   "ms": 10690
+  },
+  {
+   "step": "install tarball + three + esbuild",
+   "ok": true,
+   "ms": 3063
+  },
+  {
+   "step": "install",
+   "ok": true,
+   "ms": 267
+  },
+  {
+   "step": "bundle (esbuild)",
+   "ok": true,
+   "ms": 439
+  },
+  {
+   "step": "encode MP4 (ffmpeg)",
+   "ok": true,
+   "ms": 16647
+  }
+ ],
+ "video": "/tmp/claude-0/s/774656022454/scratchpad/vanilla/vanilla-kopi.mp4"
+}

@@ -1,0 +1,54 @@
+{
+  "schema": "rigo.character/1",
+  "bottom": {
+    "kind": "pants",
+    "color": "#36384a"
+  },
+  "face": {
+    "brows": {
+      "style": "thick"
+    },
+    "cheeks": {
+      "blush": false
+    },
+    "ears": false,
+    "eyes": {
+      "height": 0.04,
+      "size": 0.27,
+      "spacing": 0.36
+    },
+    "mouth": {
+      "drop": 0.46
+    },
+    "nose": {
+      "style": "none"
+    }
+  },
+  "foundation": "stylized",
+  "hair": {
+    "color": "#3a2216",
+    "style": "bob"
+  },
+  "hands": "articulated",
+  "id": "rina",
+  "look": {
+    "shading": "flat"
+  },
+  "outline": false,
+  "personality": "playful",
+  "proportions": {
+    "belly": 0.2,
+    "build": 0.6,
+    "headDrop": 0.1,
+    "headRatio": 0.31,
+    "height": 1.5,
+    "legRatio": 0.42,
+    "shoulders": 0.45,
+    "torsoShape": "pear"
+  },
+  "skin": "#d9925f",
+  "top": {
+    "kind": "tshirt",
+    "color": "#e8735a"
+  }
+}

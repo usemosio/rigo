@@ -48,7 +48,7 @@ export default scene({
       looks: [{ at: { actor: 'joni' }, start: 0.5, end: 6.5 }, { at: 'kopi', start: 6.6, end: 9.4 }, { at: { actor: 'arif' }, start: 9.5, end: 20 }],
       actions: [{ gesture: 'point', hand: 'R', start: 11.2, end: 13.4, target: { actor: 'arif' } }],
       expressions: [{ name: 'neutral', start: 0, end: 7 }, { name: 'surprise', amount: 0.9, start: 7.2, end: 9.6 }, { name: 'angry', amount: 0.8, start: 9.6, end: 15.8 }, { name: 'laugh', amount: 0.8, start: 17.8, end: 20 }],
-      speech: [{ start: 11.3, end: 12.8, text: 'Lho, itu kopi saya!' }],
+      speech: [{ start: 11.3, end: 13.0, text: 'Pak, itu kopi pesanan saya!' }],
     },
     // A courier crossing the shop at the back, unaware of all of it.
     blok: {

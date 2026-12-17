@@ -1,0 +1,26 @@
+{
+ "prepareMsBefore": 1698,
+ "prepareMsAfter": 1067,
+ "framesWithChanges": {
+  "arif": {
+   "body": 0,
+   "face": 0,
+   "firstFaceDiff": null
+  },
+  "joni": {
+   "body": 6,
+   "face": 10,
+   "firstFaceDiff": 12.83
+  },
+  "ujang": {
+   "body": 13,
+   "face": 53,
+   "firstFaceDiff": 11.23
+  },
+  "blok": {
+   "body": 0,
+   "face": 0,
+   "firstFaceDiff": null
+  }
+ }
+}

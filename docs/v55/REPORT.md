@@ -194,7 +194,7 @@ Semua dijalankan di mesin ini pada 2026-12-17.
 | `node tools/consumer-short.ts` (fixture kontrak v1, Pak Arif) | CONSUMER PASS |
 | `node tools/consumer-characters.ts` | PASS |
 | `node tools/vanilla-clean.ts` | PASS |
-| `node tools/integration.ts` | PENDING_INTEGRATION |
+| `node tools/integration.ts` (commit 4643b4f) | **INTEGRATION PASS**, 49 langkah, 0 FAIL |
 | CI GitHub | Belum jalan (perlu push) |
 
 ## 7. Performa

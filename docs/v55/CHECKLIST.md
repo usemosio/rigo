@@ -13,11 +13,11 @@ Branch `dev/v5.3`. All commits are local: nothing pushed, merged or published.
 | 4 Character system | Done (V5.3, generator v2 in V5.4) | `docs/v53`, `docs/v54` |
 | 5 Video fundamentals | Done; external phonemes via `phonesFromAlignment` | test |
 | 6 Mosio | Verified with the real CLI (V5.4) | cloud renderer outstanding |
-| 7 V6 quality | In progress | acting layer, hand collision; see the hand-motion work below |
+| 7 V6 quality | Overlapping action done (commit 63b737e); hand-in-hand avoidance done | `out/v53/gerak-tangan-overlap.mp4` |
 | 8 Performance | V5.4 numbers | re-measure with handover |
 | 9 Skill | Updated for handover, space and alignment | |
-| 10 Production short | **To do**: new 20–30 s short with a handover, a hand close-up and audio | |
-| 11 Consumer and fresh agent | **To do** for V5.5 | |
+| 10 Production short | Done: Kopi Terakhir (v1 and the revision render) | `examples/mosio/kopi-terakhir`, `docs/v55/evidence/*` |
+| 11 Consumer and fresh agent | Vanilla clean-folder consumer PASS; fresh-agent test running | `docs/v55/evidence/vanilla-clean.json` |
 
 ## Regression record
 
@@ -34,4 +34,4 @@ Branch `dev/v5.3`. All commits are local: nothing pushed, merged or published.
 
 ## Next concrete action
 
-Natural hand motion in the acting layer, then the production short.
+Finish the render of the revision, then measure performance, run the regression, the Mosio clean runs and the integration test, read the fresh agent's report and fix the documentation, then the release bundle and the report.

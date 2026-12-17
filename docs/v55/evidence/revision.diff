@@ -1,0 +1,44 @@
+--- characters/rina.character.json
++++ examples/mosio/kopi-terakhir/characters/rina.character.json	2026-12-17 19:04:52.724036599 +0000
+@@ -49,6 +49,6 @@
+   "skin": "#d9925f",
+   "top": {
+     "kind": "tshirt",
+-    "color": "#2f8f83"
++    "color": "#e8735a"
+   }
+ }
+\ No newline at end of file
+--- src/story.ts
++++ examples/mosio/kopi-terakhir/src/story.ts	2026-12-17 19:04:52.724501357 +0000
+@@ -16,7 +16,7 @@
+ export const LINES: readonly (SpeechLine & { readonly who: 'rina' | 'joni' | 'darmo'; readonly name: string; readonly text: string; readonly end: number })[] = [
+   { who: 'joni', name: 'Joni', start: 3.2, end: 4.6, text: 'Pagi! Mau kopi?' },
+   { who: 'rina', name: 'Rina', start: 4.8, end: 5.8, text: 'Satu, Mas!' },
+-  { who: 'darmo', name: 'Pak Darmo', start: 10.1, end: 11.7, text: 'Lho, itu kopi terakhir?' },
++  { who: 'darmo', name: 'Pak Darmo', start: 10.1, end: 11.7, text: 'Lho, kopinya tinggal satu?' },
+   { who: 'joni', name: 'Joni', start: 12.0, end: 13.2, text: 'Iya, habis, Pak.' },
+   { who: 'rina', name: 'Rina', start: 14.5, end: 15.8, text: 'Buat Bapak aja.' },
+   { who: 'darmo', name: 'Pak Darmo', start: 18.9, end: 20.1, text: 'Wah, makasih, Nak!' },
+--- shared/shots.js
++++ examples/mosio/kopi-terakhir/shared/shots.js	2026-12-17 19:04:52.724987452 +0000
+@@ -9,7 +9,7 @@
+   [4.4, 'two-shot: Rina orders', () => look([-1.75, 1.5, 2.9], [0.05, 1.1, -0.05], 32)],
+   [6.8, 'profile: the coffee comes over the counter', () => look([-1.65, 1.36, 0.27], [0.05, 0.98, 0.02], 30)],
+   [8.7, 'insert: hands at the handover', (at, prop) => { const h = prop('kopi'); return look(off(h, [0.55, 0.12, 0.3]), h, 24) }],
+-  [10.2, 'close-up: Pak Darmo', at => { const h = at('darmo', 'head.center'); return look(off(h, [-1.15, 0.08, 0.6]), off(h, [0, -0.08, 0]), 30) }],
++  [10.2, 'medium close-up: Pak Darmo, lower and wider', at => { const h = at('darmo', 'head.center'); return look(off(h, [-1.55, -0.2, 0.95]), off(h, [0.1, -0.25, 0]), 36) }],
+   [12.0, 'close-up: Rina (three-quarter, from behind the counter)', at => { const h = at('rina', 'head.center'); return look(off(h, [0.95, 0.08, -0.95]), off(h, [0, -0.1, 0]), 28) }],
+   [14.2, 'medium from behind the counter: Rina and Darmo', () => look([1.25, 1.5, -1.75], [0.35, 1.0, 0.5], 36)],
+   [17.6, 'insert: the gift', (at, prop) => { const h = prop('kopi'); return look(off(h, [-0.08, 0.16, -0.7]), h, 26) }],
+--- scenes/01-toko.html
++++ examples/mosio/kopi-terakhir/scenes/01-toko.html	2026-12-17 19:04:52.724789288 +0000
+@@ -18,7 +18,7 @@
+ <div id="tag" data-mosio-id="toko/tag">SEBUAH CERITA WARUNG</div>
+ <div id="s1" class="sub" data-mosio-id="toko/s1"><b>Joni</b>Pagi! Mau kopi?</div>
+ <div id="s2" class="sub" data-mosio-id="toko/s2"><b>Rina</b>Satu, Mas!</div>
+-<div id="s3" class="sub" data-mosio-id="toko/s3"><b>Pak Darmo</b>Lho, itu kopi terakhir?</div>
++<div id="s3" class="sub" data-mosio-id="toko/s3"><b>Pak Darmo</b>Lho, kopinya tinggal satu?</div>
+ <div id="s4" class="sub" data-mosio-id="toko/s4"><b>Joni</b>Iya, habis, Pak.</div>
+ <div id="s5" class="sub" data-mosio-id="toko/s5"><b>Rina</b>Buat Bapak aja.</div>
+ <div id="s6" class="sub" data-mosio-id="toko/s6"><b>Pak Darmo</b>Wah, makasih, Nak!</div>

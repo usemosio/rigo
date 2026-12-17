@@ -138,9 +138,21 @@ await createStage({ THREE, canvas: document.getElementById("world"), backend: "w
 - **Audio** (voice lines, music) is a Mosio project track. Example:
   `"audio": [{ "id": "voice", "src": "assets/audio/lines.wav", "start_frame": 0, "gain_db": 0 }]`. Mosio mixes it and
   normalises the loudness. Time the `speech` lines to it, and pass `phones` for exact lip-sync.
-- Complete source: `node_modules/@usemosio/rigo/examples/mosio/warung-kopi` (story, scene HTML, shots, characters,
-  `build.mjs`). Copy it, add the `mosio.json` above, run `npm install <the rigo tarball> esbuild` and then
-  `node build.mjs`.
+- Complete sources:
+  - `node_modules/@usemosio/rigo/examples/mosio/warung-kopi` ("Kopi Siapa?", 20 s).
+  - `node_modules/@usemosio/rigo/examples/mosio/kopi-terakhir` ("Kopi Terakhir", 26 s). It has two handovers, a
+    hand insert at each, close-ups seen from behind the counter, captions, and an audio track made from code:
+    `tools/audio.mjs` writes voice, effects and music, with the voice timed on the same phones as the mouths.
+
+  Each has the story, scene HTML, shots, characters and `build.mjs`. To use one:
+  1. Copy it and add the `mosio.json` above, with the `audio` tracks for kopi-terakhir.
+  2. Run `npm install <the rigo tarball> esbuild`.
+  3. Run `node build.mjs`. For kopi-terakhir, also run `node tools/audio.mjs`.
+- **Close-ups of characters who face away from the room** (at a counter, a desk): put the camera behind the
+  counter, beside the person serving, not in the room behind them. Check every shot with `mosio preview . --frames …`
+  before you render. A close-up that shows the back of a head, or a camera inside a character, is easy to miss.
+- **The same story elsewhere:** the story file and the character files run unchanged in a plain Three.js app with
+  its own renderer (`examples/three/vanilla-kopi`).
 
 ### Previewing a story without your world
 

@@ -1,0 +1,55 @@
+{
+  "assets": [
+    "assets/audio/music.wav",
+    "assets/audio/sfx.wav",
+    "assets/audio/voice.wav"
+  ],
+  "audio": [
+    {
+      "gain_db": 0,
+      "id": "voice",
+      "src": "assets/audio/voice.wav",
+      "start_frame": 0
+    },
+    {
+      "gain_db": -3,
+      "id": "sfx",
+      "src": "assets/audio/sfx.wav",
+      "start_frame": 0
+    },
+    {
+      "gain_db": -9,
+      "id": "music",
+      "src": "assets/audio/music.wav",
+      "start_frame": 0
+    }
+  ],
+  "background": "#2b2420",
+  "fps": 30,
+  "height": 720,
+  "libraries": [
+    "gsap@3.15.1",
+    "mosio-three@0.1.0",
+    "three@0.187.0"
+  ],
+  "mosio": 1,
+  "name": "kopi-terakhir",
+  "requires": [
+    "webgl2"
+  ],
+  "scenes": [
+    {
+      "frames": 780,
+      "id": "toko",
+      "seek": "direct",
+      "src": "scenes/01-toko.html"
+    }
+  ],
+  "seed": 21,
+  "shared": [
+    "shared/rigo-kopi.js",
+    "shared/shots.js"
+  ],
+  "transitions": [],
+  "width": 1280
+}

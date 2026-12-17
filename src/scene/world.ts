@@ -122,13 +122,17 @@ export function evaluateWorld(input: SceneSpec | Scene): WorldEvaluation {
     const o = (sc.objects ?? []).find(x => x.id === p.object)!, q = qY(o.yaw ?? 0), half = halfHeight(o.shape)
     const tb = sc.table, top = tb ? tb.center[1] + tb.size[1] / 2 : 0
     let H: V3 = g.give!.at ? [g.give!.at[0], g.give!.at[1], g.give!.at[2]] : [(gs[0] + rs[0]) / 2, (gs[1] + rs[1]) / 2 - 0.35 * (armG + armR) / 2, (gs[2] + rs[2]) / 2]
-    if (tb && !g.give!.at) H = [H[0], Math.max(H[1], top + half + 0.15), H[2]]
+    // Over the table, the point stays well above it (the object and the receiving hand must clear the top).
+    const overTable = (x: number, z: number) => { if (!tb) return false; const c = Math.cos(tb.yaw ?? 0), sn = Math.sin(tb.yaw ?? 0), dx = x - tb.center[0], dz = z - tb.center[2]; return Math.abs(c * dx - sn * dz) < tb.size[0] / 2 + 0.08 && Math.abs(sn * dx + c * dz) < tb.size[2] / 2 + 0.08 }
+    if (tb && !g.give!.at && overTable(H[0], H[2])) H = [H[0], Math.max(H[1], top + half + 0.15), H[2]]
     apart.set(`${p.giver}|${p.receiver}|${p.object}`, { d: dist(gs, rs), ok: 0.9 * (armG + armR) })
-    // Where the receiver puts it down: the table under the handover point, a little towards the receiver.
+    // Where the receiver puts it down: the table under the handover point, a little towards the receiver; when the
+    // point is not over the table, the spot on the table nearest the receiver's hand.
     let place: V3 | undefined = r.place ? [r.place[0], r.place[1], r.place[2]] : undefined
     if (!place && tb) {
       const pel = rEv.sampleAt(r.end).world.pelvis.p, dx = pel[0] - H[0], dz = pel[2] - H[2], dl = Math.hypot(dx, dz) || 1
-      const c = Math.cos(tb.yaw ?? 0), sn = Math.sin(tb.yaw ?? 0), ox = H[0] + (dx / dl) * 0.12 - tb.center[0], oz = H[2] + (dz / dl) * 0.12 - tb.center[2]
+      const rsh = rEv.sampleAt(r.end).world[`shoulder.${rH}`].p, from = overTable(H[0], H[2]) ? [H[0] + (dx / dl) * 0.12, H[2] + (dz / dl) * 0.12] : [rsh[0], rsh[2]]
+      const c = Math.cos(tb.yaw ?? 0), sn = Math.sin(tb.yaw ?? 0), ox = from[0] - tb.center[0], oz = from[1] - tb.center[2]
       const m = Math.max(0.06, 1.3 * (o.shape.kind === 'box' ? Math.max(o.shape.size[0], o.shape.size[2]) / 2 : o.shape.radius))
       const lx = Math.max(-tb.size[0] / 2 + m, Math.min(tb.size[0] / 2 - m, c * ox - sn * oz)), lz = Math.max(-tb.size[2] / 2 + m, Math.min(tb.size[2] / 2 - m, sn * ox + c * oz))
       place = [tb.center[0] + c * lx + sn * lz, top + half, tb.center[2] - sn * lx + c * lz]

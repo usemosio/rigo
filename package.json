@@ -137,7 +137,15 @@
     "examples/mosio/warung-kopi/scenes",
     "examples/mosio/warung-kopi/characters",
     "examples/mosio/warung-kopi/build.mjs",
-    "examples/mosio/warung-kopi/package.json"
+    "examples/mosio/warung-kopi/package.json",
+    "examples/mosio/kopi-terakhir/src",
+    "examples/mosio/kopi-terakhir/shared/shots.js",
+    "examples/mosio/kopi-terakhir/scenes",
+    "examples/mosio/kopi-terakhir/characters",
+    "examples/mosio/kopi-terakhir/build.mjs",
+    "examples/mosio/kopi-terakhir/tools",
+    "examples/mosio/kopi-terakhir/package.json",
+    "examples/three/vanilla-kopi"
   ],
   "sideEffects": false,
   "peerDependencies": {

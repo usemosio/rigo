@@ -102,6 +102,12 @@ export function actorFrom(id: string, ev: SceneEvaluation, o: ActorOptions = {},
   const apply = (s: SceneFrame) => {
     live()
     fig.apply(s.pose, { camera: undefined as unknown as THREE.PerspectiveCamera, t: s.t, frame: s.frame, world: s.world, sockets: s.sockets })
+    // Squash and stretch (acting layer): scale the body about its ground point, volume kept.
+    const st = s.pose.face['body.stretch']
+    if (st) {
+      const p = s.world.pelvis.p, sy = 1 + st, sxz = 1 / Math.sqrt(sy)
+      fig.object.scale.set(sxz, sy, sxz); fig.object.position.set(p[0] * (1 - sxz), 0, p[2] * (1 - sxz))
+    } else if (fig.object.scale.y !== 1) { fig.object.scale.set(1, 1, 1); fig.object.position.set(0, 0, 0) }
     last = s
   }
   const sockets = Object.keys(ev.sample(0).sockets)

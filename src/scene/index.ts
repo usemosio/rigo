@@ -14,6 +14,8 @@ import type { Shape } from '../core/grasp.ts'
 import type { ArmAction, GestureName, HandledObject, Presentation, Support } from '../core/handling.ts'
 import { handlingPerformance, type HandlingPerformance, type HandlingSample } from '../locomotion/performance.ts'
 import { capabilities, withSceneDefaults, type SceneActionName } from '../characters/capabilities.ts'
+import { cartoonActing, type ActingOptions } from '../acting/cartoon.ts'
+export { ACTING_POSES, ACTING_POSE_NAMES, cuesFromSpeech, type ActingCue, type ActingOptions, type ActingPose, type ActingPoseName } from '../acting/cartoon.ts'
 import { evaluateShot, performance as shotPerformance, shot, fixedCamera } from '../shot.ts'
 import { sample as sampleShot } from '../core/sample.ts'
 import type { TrackTuple } from '../core/score.ts'
@@ -132,6 +134,12 @@ export type SceneSpec = {
   /** 'auto' (default): natural blinking; or the blink times in seconds; or false. */
   readonly blinks?: 'auto' | readonly number[] | false
   readonly speech?: readonly SpeechLine[]
+  /**
+   * Experimental. Acting style: 'cartoon' (or options) adds a performance layer: a pose on every phrase of speech,
+   * pose-to-pose timing with anticipation and overshoot, accents on stressed words, squash and stretch, bigger faces.
+   * Default: none (the motion systems alone).
+   */
+  readonly acting?: 'cartoon' | ActingOptions
   /** Camera keys, eased between; or 'follow' (default): a full-body shot that follows the character. */
   readonly camera?: readonly CameraKey[] | 'follow'
   /** Floor and background colours; 'transparent' background for compositing over other layers. */
@@ -232,6 +240,8 @@ export type ActorSpec = {
   readonly expressions?: readonly ExpressionCue[]
   readonly blinks?: 'auto' | readonly number[] | false
   readonly speech?: readonly SpeechLine[]
+  /** Experimental: acting style for this actor (see SceneSpec.acting). */
+  readonly acting?: 'cartoon' | ActingOptions
   /** Default: the scene's seed + the actor's index. */
   readonly seed?: number
 }
@@ -277,6 +287,7 @@ export type SceneEvaluation = {
 }
 export type ViewAdjust = { readonly aim?: CameraAim; readonly size?: number; readonly angle?: number; readonly orbit?: number; readonly zoom?: number }
 
+const clampU = (x: number) => Math.min(1, Math.max(0, x))
 const ramp = (x: number, a: number, b: number) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u) }
 const gate = (t: number, a: number, b: number, c: number, d: number) => ramp(t, a, b) - ramp(t, c, d)
 const smoother = (x: number, a: number, b: number) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * u * (u * (u * 6 - 15) + 10) }
@@ -376,11 +387,18 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
     return f
   }
   const clampFrame = (n: number) => Math.min(frames - 1, Math.max(0, n))
+  // Acting layer (opt-in): a scripted action owns its hand from 0.35 s before it starts to 0.35 s after it ends.
+  const actingOpt: ActingOptions | undefined = sc.acting === 'cartoon' ? { style: 'cartoon' } : sc.acting
+  const handOf = (x: SceneAction) => x.hand ?? (isGestureAction(x) ? 'R' : 'L')
+  const busy = (side: 'L' | 'R', tt: number) => Math.max(0, ...(sc.actions ?? []).filter(x => handOf(x) === side).map(x => Math.min(clampU((tt - x.start + 0.35) / 0.35), clampU((x.end + 0.35 - tt) / 0.35))))
+  const act = actingOpt ? cartoonActing(rig, actingOpt, sc.speech ?? [], sc.seed ?? 1, busy) : undefined
   const sample = (n0: number): SceneFrame => {
     if (!Number.isFinite(n0)) throw new Error(`scene: frame ${n0} is not a number`)
     const n = clampFrame(n0), t = n / fps
     const s = perf.sample(n)
-    return { frame: n, t, pose: { ...s.pose, face: face(t, s.pose.face, s.metrics) }, world: s.world, sockets: s.sockets, props: s.props, metrics: s.metrics }
+    const f = face(t, s.pose.face, s.metrics)
+    if (act) { const a = act(t, s.pose, f); return { frame: n, t, pose: a.pose, world: a.world, sockets: a.sockets, props: s.props, metrics: s.metrics } }
+    return { frame: n, t, pose: { ...s.pose, face: f }, world: s.world, sockets: s.sockets, props: s.props, metrics: s.metrics }
   }
   const keys: readonly CameraKey[] = Array.isArray(sc.camera) ? [...sc.camera].sort((a, b) => a.at - b.at) : [{ at: 0, aim: 'body', size: rig.height * 1.3, angle: 0 }]
   const view = (n: number, aspect: number, adjust: ViewAdjust = {}): View => {

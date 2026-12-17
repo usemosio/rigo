@@ -18,7 +18,8 @@ This page lists what consumer code may rely on. Anything not listed is internal 
 | Import | Runs in | Tier | What it is for |
 |---|---|---|---|
 | `@usemosio/rigo/scene` | Node and browser; no DOM | Stable (v1) | Describe a scene and evaluate it as a pure function of time |
-| `@usemosio/rigo/player` | Browser (WebGL) | Stable (v1) | Draw a scene into a canvas the host provides; follow a host timeline |
+| `@usemosio/rigo/three` | Browser (your Three.js) | Stable (v1), new in V5.4 | **Native integration:** characters as `THREE.Group`s in a scene, renderer and camera you own |
+| `@usemosio/rigo/player` | Browser (WebGL) | Stable (v1) | Convenience: draw a scene into a canvas of its own; follow a host timeline (built on `@usemosio/rigo/three`) |
 | `@usemosio/rigo` → `character()` | Node and browser | Stable (v1) | The character description used by scenes |
 | `@usemosio/rigo` → character system (`validateCharacter`, `saveCharacter`, `loadCharacter`, `generateCharacter`, `capabilities`, …) | Node and browser | Stable (v1), new in V5.3 | Versioned character JSON `rigo.character/1`, foundations, seeded generation, capability discovery |
 | `rigo` CLI on a scene file | Node + Playwright + ffmpeg | Stable (v1) | `verify core`, `still`, `render`, `verify full`, `preview` |
@@ -35,6 +36,8 @@ This page lists what consumer code may rely on. Anything not listed is internal 
   - `sample(frame)`: fractional frames are allowed;
   - `sampleAt(seconds)`: clamped to the scene;
   - `view(frame, aspect)`.
+- `evaluateWorld(scene | spec): WorldEvaluation` evaluates a scene with one or several actors (see *Multi-actor
+  scenes*); for a single-actor scene its only actor is exactly `evaluateScene(scene)`.
 - Also stable: `isScene`, `phonesFromText` and the types `SceneSpec`, `Scene`, `SceneObject`, `SceneTable`,
   `SceneAction`, `HandleObject`, `Gesture`, `Walk`, `Look`, `ExpressionCue`, `SpeechLine`, `Phone`, `CameraKey`,
   `CameraAim`, `View`, `SceneFrame`, `SceneEvaluation`.
@@ -54,18 +57,97 @@ default camera, y up, z towards the default camera; the floor is y = 0.
 | `size` | `[1080, 1920]` | Pixels for rendering and export |
 | `seed` | `1` | Gait variation and auto blinks |
 | `name` | file name | Output names |
-| `character` | required | Character JSON (`character()` spec). A missing `hands` means `'articulated'` (the handling path). Other hands take the basic motion path (Experimental); actions the character cannot do are refused, see `capabilities()` |
+| `actors` | none | Multi-actor scene: `{ [id]: ActorSpec }` instead of `character` (see below) |
+| `character` | required (or `actors`) | Character JSON (`character()` spec). A missing `hands` means `'articulated'` (the handling path). Other hands take the basic motion path (Experimental); actions the character cannot do are refused, see `capabilities()` |
 | `start` | `{ at: [0, 0], facing: 0 }` | |
 | `walks` | none | `{ to: [x, z] \| 'table', at, face? }`. `'table'` (first walk only) picks the spot every object is reachable from (on the basic path: the spot in front of the table) |
 | `table` | none | `{ center, size: [width, thickness, depth], yaw?, color? }` |
 | `objects` | none | `{ id, shape, at, yaw?, look?, color? }`. Shapes: box, cylinder, sphere |
-| `actions` | none | Handle `{ object, hand?, start, end, use?: 'show' \| 'drink', present? }` or gesture `{ gesture: wave \| point \| palm \| fist, hand?, start, end, target?, cycles? }` |
+| `actions` | none | Handle `{ object, hand?, start, end, use?: 'show' \| 'drink', present? }` or gesture `{ gesture: wave \| point \| palm \| fist, hand?, start, end, target?, cycles? }`. One action per hand at a time (defaults: gestures R, objects L); an overlap on the same hand is refused |
 | `looks` | none | `{ at: point \| objectId \| 'camera', start, end }` |
 | `expressions` | none | `{ name, amount?, start, end }`; names: neutral, happy, joy, surprise, sad, angry, laugh |
 | `blinks` | `'auto'` | Or times, or `false` |
 | `speech` | none | `{ start, end?, text?, phones? }`. The mouth only; the audio belongs to the host |
 | `camera` | `'follow'` | Orthographic keys (replaced by the player's `camera` option while set) `{ at, aim: body \| chest \| head \| hand \| table \| [x, y, z], size, angle?, lift? }` |
 | `stage` | opaque warm background and floor | `{ background?: color \| 'transparent', floor?: color \| false, floorRadius?, floorCenter? }` |
+
+### Multi-actor scenes
+
+```ts
+scene({ duration: 20, table, objects, actors: {
+  arif: { character: arif, walks: [{ to: 'table', at: 0.6 }], looks: [{ at: { actor: 'joni' }, start: 3.6, end: 6.4 }],
+          actions: [{ object: 'kopi', hand: 'L', use: 'drink', start: 7, end: 12.6 }] },
+  joni: { character: joni, start: { at: [0, -0.75] }, actions: [{ gesture: 'wave', start: 3, end: 4.2, target: { actor: 'arif' } }] },
+  ujang: { character: ujang, walks: [{ to: { actor: 'arif', distance: 1.15 }, at: 14.3 }] },
+} })
+```
+
+- `ActorSpec` holds the per-character fields: `character`, `start`, `walks`, `actions`, `looks`, `expressions`,
+  `blinks`, `speech`, `seed`. The table, the objects, the camera and the stage are shared.
+- **Targets on other actors.** `{ actor, part? }` (`part`: head (default), chest, body, hand.L, hand.R).
+  - `looks[].at`: the gaze follows the actor as they move.
+  - `actions[].target`: wave, point and palm aim at where the actor is when the gesture starts.
+  - `walks[].to = { actor, distance? }`: walks to `distance` metres (default 0.9) from where that actor is when the
+    walk starts, and faces them.
+- **Shared objects, one owner at a time.** While an actor handles an object, the world's prop transform is that
+  actor's; otherwise the object rests. Two actors handling the same object at overlapping times are refused
+  (handovers are not supported yet). `WorldEvaluation.owner(id, frame)` tells who holds it.
+- **Refused with a message that names the field:** unknown or self targets, walks towards actors that form a
+  cycle, and overlapping use of one hand.
+- **Evaluation.** Each actor is evaluated by `evaluateScene()`, so the motion is the same as in a single-actor
+  scene. An actor that looks or gestures at others is evaluated twice: first for its motion, then with targets on
+  the other actors' motion. Walks towards actors are resolved before either pass.
+- **Not supported yet:** handovers, collision avoidance between actors (place and time walks so they do not cross),
+  several tables, and one actor reacting automatically to another (direct reactions with times).
+- **Composition.** Per actor, these run together: walking, speaking, gaze, expressions, and one action per hand,
+  for example walking while waving, holding a cup while waving with the other hand, or speaking while pointing.
+
+## `@usemosio/rigo/three` (Stable v1, new in V5.4)
+
+Rigo characters as ordinary Three.js objects. The host owns:
+- the renderer and the canvas;
+- the camera, the lights and the environment;
+- post-processing;
+- the master timeline.
+
+Rigo owns the characters and their performance. It creates no canvas, no renderer, no scene, no loop and no clock.
+
+```ts
+import { createCast } from '@usemosio/rigo/three'
+const cast = createCast(story, { castShadow: true, blobShadows: false })   // evaluation runs once, here
+world.add(cast.object)                                                     // any THREE.Scene or THREE.Group
+function renderAt(t) { cast.evaluate(t); renderer.render(world, camera) } // pure: any t, any order
+```
+
+- `createActor(characterSpec | sceneSpec | scene | evaluation, options?)` gives one actor. A bare character idles.
+- `createCast(sceneSpec | scene | worldEvaluation, options?)` gives every actor of a scene plus its furniture.
+- `Actor` members:
+  - `object`: a `THREE.Group`;
+  - `evaluate(seconds)`, `evaluateFrame(frame)`, `apply(frame)`;
+  - `socket(name, out?)`, in world space; names are `grip.L`, `grip.R`, `head.center`, `head.top`, `chest.front`,
+    `sole.L`, …;
+  - `sockets`, `dispose()`, `disposed`.
+- `Cast` members: `object`, `actors`, `props`, `evaluate`, `evaluateFrame`, `bindProp(id, yourObject3D)`,
+  `dispose()`, `disposed`, `evaluation`.
+- **Transforms.** The host may move, rotate and scale `actor.object` and `cast.object`; Rigo never writes their
+  own transform, only their children. Scene coordinates (start points, walks, the table, objects) are the local
+  coordinates of that object: metres, y up, floor at y = 0. Root motion (walking) moves the body inside it.
+  Sockets are returned in world space through the parent transforms.
+- **Depth, lights and shadows.** Depth, lights and shadows are the host's, because the characters are ordinary
+  meshes in its scene.
+  - Rigo uses standard materials (MeshStandard and MeshToon).
+  - `castShadow` and `receiveShadow` opt into shadow maps.
+  - `blobShadows: false` turns off Rigo's soft contact shadows when the host draws real ones.
+- **Objects.** By default Rigo draws the scene's table and objects. `furniture: { table: false }` leaves the table
+  to the host (put the host's at the same place). `bindProp(id, obj)` makes a host mesh follow an object and hides
+  Rigo's model of it.
+- **Disposal.** `dispose()` frees only the geometry and materials Rigo made, detaches the group and is idempotent.
+  The host's objects, bound props and renderer are never disposed. Using an actor after disposal throws.
+- **three.js.** A required peer dependency, `>=0.170 <0.188` (tested r172 and r187; Mosio pins r187). Rigo
+  imports `three` and `three/examples/jsm/geometries/RoundedBoxGeometry.js`. Keep both external when you bundle, so
+  your app and Rigo share one three.js. In a Mosio scene the import map maps them to `/_lib/three@0.187.0/…`.
+- **Timing.** `evaluate()` needs no camera and keeps no history, so independent render workers give identical
+  frames.
 
 ## `@usemosio/rigo/player` (Stable v1)
 
@@ -82,6 +164,9 @@ default camera, y up, z towards the default camera; the floor is y = 0.
     context, and later use throws. A disposed canvas cannot hold a new player (browsers refuse to restore a released
     context): use a new `<canvas>`;
   - `disposed`.
+- `player.world` (every actor) and `player.cast` (the Three.js objects) expose the shared implementation. A
+  multi-actor scene plays like a single-actor one; its orthographic camera keys can name the actor an aim refers
+  to (`actor`).
 - Creating a player on a canvas that already has one retires the old player (its subscriptions and GPU memory) and
   reuses the context. A failed setup cleans up after itself and leaves the canvas usable.
 - `connectMosio(player, { host?, offset? })` draws from `window.__mosio.onSeek((t) => …)` and returns `stop()`.
@@ -108,6 +193,16 @@ The contract followed is the one in Mosio's composition guide and its runtime (`
 - frames wait for `__mosio.delayFrame(label).done()`; `__mosio.fail(code)` marks a frame as failed;
 - no `requestAnimationFrame`, timers, `Date` or unseeded `Math.random` in the scene; the default rate is 30 fps.
 
+There are two ways to embed Rigo in Mosio.
+- **Native (recommended with a 3D world).** Add a cast to the `mosio-three` scene:
+  - `createCast(story)` in `setup(ctx)`, which runs under Mosio's frame barrier;
+  - `ctx.scene.add(cast.object)`;
+  - `cast.evaluate(t)` in `update(t)`.
+
+  One renderer, one camera, shared depth and shadows. Bundle the Rigo layer as an ES module with `three` external.
+  Example: `examples/mosio/warung-kopi`.
+- **Layer.** `mountMosio(canvas, scene)` draws into a transparent canvas of its own above or below HTML layers.
+
 `mountMosio()` implements all of this. The Rigo layer is an esbuild bundle that ships with the Mosio project as a
 shared asset (`shared/rigo-*.js`); no CDN is needed. It carries its own three.js, independent of the version Mosio
 pins for `mosio-three`.
@@ -115,6 +210,10 @@ pins for `mosio-three`.
 **Transparency.** `background: 'transparent'` gives a premultiplied-alpha canvas; the layers behind it (HTML, CSS,
 SVG, a 3D canvas) show wherever Rigo draws nothing. **Deterministic seeking.** `seek(t)` depends only on `t`, so
 `"seek": "direct"` is safe: frames requested out of order are pixel-identical to a sequential replay.
+
+Verified (V5.4, `node tools/mosio-clean.ts warung-kopi` with `MOSIO_BIN`): the four-character native project from
+a clean install of the tarball passes check, frames (direct = replayed hashes), stills and render. The render used
+3 workers that each seek independently.
 
 Verified (V5.2.1, `node tools/joni-clean.ts` with `MOSIO_BIN` set, against the Mosio CLI built from source):
 - `examples/mosio/joni-taman` installed from the packed tarball in a clean folder, then `mosio check`, `mosio frames`,

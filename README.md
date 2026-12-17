@@ -19,6 +19,26 @@ await mountMosio(canvas, tea, { background: 'transparent' })
 // Elsewhere: const p = await createPlayer(canvas, tea); p.seek(seconds)
 ```
 
+**Native Three.js (V5.4).** Characters are ordinary `THREE.Group`s in your scene. You own the renderer, camera,
+lights and timeline; Rigo poses its characters when you ask, with no canvas, loop or clock of its own. Several
+characters share one world: they look at, point at and walk towards each other, and share objects (one owner at a
+time).
+
+```ts
+import { createCast } from '@usemosio/rigo/three'
+import { scene } from '@usemosio/rigo/scene'
+const story = scene({ duration: 20, table, objects, actors: {
+  arif: { character: arif, walks: [{ to: 'table', at: 0.6 }], actions: [{ object: 'kopi', hand: 'L', use: 'drink', start: 7, end: 12.6 }] },
+  joni: { character: joni, start: { at: [0, -0.75] }, looks: [{ at: { actor: 'arif' }, start: 1.6, end: 12 }] },
+} })
+const cast = createCast(story)          // evaluation runs once
+world.add(cast.object)                  // your THREE.Scene
+cast.evaluate(t); renderer.render(world, camera)   // any t, any order
+```
+
+Four-character Mosio short, built this way: `examples/mosio/warung-kopi` ("Kopi Siapa?", 20 s, seven camera
+setups). Plain Three.js: `examples/three/shop.ts`.
+
 Pass `camera: (t) => ({ position, target, fov })` (Experimental) to draw with the host's perspective camera: give the
 same function to a `mosio-three` layer and the character stands in that 3D world. Working example:
 `examples/mosio/joni-taman` (Mosio project; 3D park + Joni).

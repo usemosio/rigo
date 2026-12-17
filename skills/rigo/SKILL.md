@@ -1,6 +1,6 @@
 ---
 name: rigo
-description: Create original animated character videos in code with Rigo (@usemosio/rigo), the character animation engine of the Mosio ecosystem. Generate or customize a character as versioned JSON from four foundations (stylized, cartoon, stickman, blocky), discover what it can do, describe a scene (a character walks, looks, gestures, takes/shows/drinks from objects, speaks with lip-sync, changes expression) in seconds, preview it, embed it in a Mosio composition with HTML/CSS layers, render MP4 and verify. Also covers the multi-actor shot API (stickman, grandpa, bean card, custom anatomies).
+description: Create original animated character videos in code with Rigo (@usemosio/rigo), the character animation engine of the Mosio ecosystem. Add characters as ordinary objects to a Three.js scene (or a Mosio mosio-three scene), direct several characters in one shared world (looking at, pointing at and walking towards each other, sharing objects), cut between camera shots, and render the video. Generate or customize a character as versioned JSON from four foundations (stylized, cartoon, stickman, blocky), discover what it can do, describe a scene (a character walks, looks, gestures, takes/shows/drinks from objects, speaks with lip-sync, changes expression) in seconds, preview it, embed it in a Mosio composition with HTML/CSS layers, render MP4 and verify. Also covers the multi-actor shot API (stickman, grandpa, bean card, custom anatomies).
 ---
 
 # Rigo — character scenes for agents
@@ -8,13 +8,24 @@ description: Create original animated character videos in code with Rigo (@usemo
 You describe **what the character does and when** (seconds, metres). Rigo does the walking, balance, reaching,
 grasping, fingers, gaze, blinking and lip-sync. Never set bones, IK, finger angles or renderer internals.
 
-**Loop (always):** pick or generate a character → check `capabilities()` → write `scene.ts` → `npx rigo verify core scene.ts` → `npx rigo still scene.ts --frames …` →
-**look at the PNGs** → fix → render → `npx rigo verify full`. Passing numbers are not proof: look at the frames.
+**Loop (always):**
+1. Pick or generate the characters and check `capabilities()`.
+2. Write the story with `scene({ actors })`.
+3. Run `npx rigo verify core story.ts`.
+4. Put the cast into your Three.js or Mosio scene.
+5. Take stills of key frames and **look at the PNGs**.
+6. Fix what is wrong.
+7. Render, then verify.
+
+Passing numbers are not proof: look at the frames.
+
+**A video (several characters, your world, your cameras)** goes in [production.md](production.md): native Three.js,
+multi-actor stories, shots and cuts, Mosio, revisions, performance and common problems.
 
 ## 1. Install
 
 ```bash
-npm install ./usemosio-rigo-<version>.tgz three@0.172.0 esbuild playwright@1.63.0
+npm install ./usemosio-rigo-<version>.tgz three esbuild playwright@1.63.0   # three: one copy shared with your app (r170–r187)
 npx playwright install chromium   # the Chromium that matches this Playwright; skip if already installed
 npx rigo doctor
 ```
@@ -108,11 +119,13 @@ layer so the character stands in that world. Seeking is pure, so `"seek": "direc
 
 ## 6. Limitations
 
-One character per scene; one table; box/cylinder/sphere objects, one hand at a time. Object handling needs articulated
-hands (stylized, cartoon). Stickman and blocky use the basic motion path (Experimental): simpler walk, no objects,
-no fists. Lip-sync from `text` is approximate (pass `phones` from your TTS); no audio inside Rigo. The scene camera
-is orthographic; a perspective camera comes from the host (`camera` option, Experimental). First evaluation takes
-0.5–10 s. Several actors, sets and custom anatomies → the shot API below.
+- **Characters:** any number per scene (`actors`). No handovers, no automatic avoidance between characters, one table.
+- **Objects:** box, cylinder or sphere, one hand per object. Handling needs articulated hands (stylized, cartoon);
+  stickman and blocky use the basic motion path (Experimental): a simpler walk, no objects, no fists.
+- **Speech:** lip-sync from `text` is approximate; pass `phones` from your TTS. Rigo plays no audio.
+- **Cameras:** the scene file's own camera is orthographic. Perspective cameras and cuts are yours (Three.js or
+  Mosio).
+- **Setup time:** evaluating the story takes about 0.5–2 s per scene.
 
 # Shot API (multi-actor, other characters and styles)
 

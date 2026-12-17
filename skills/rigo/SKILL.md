@@ -19,6 +19,10 @@ grasping, fingers, gaze, blinking and lip-sync. Never set bones, IK, finger angl
 
 Passing numbers are not proof: look at the frames.
 
+**Animated, not stiff:** add `acting: 'cartoon'` to the scene or to an actor. It gives poses on every phrase,
+cartoon timing, accents, and squash and stretch. You can define your own poses and keywords:
+[acting-style.md](acting-style.md).
+
 **A video (several characters, your world, your cameras)** goes in [production.md](production.md): native Three.js,
 multi-actor stories, shots and cuts, Mosio, revisions, performance and common problems.
 

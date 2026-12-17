@@ -63,6 +63,13 @@ export type ActingOptions = {
   readonly keywords?: readonly { readonly words: readonly string[]; readonly pose: string }[]
   /** Poses the automatic acting cycles through when no keyword matches (default: explain, present, presentBoth, emphasis, count). */
   readonly talk?: readonly string[]
+  /**
+   * Nods and brow pops on stressed words. Default false: measured hand-animated shorts do not pulse on words (it reads
+   * as jitter); the acting follows the meaning instead.
+   */
+  readonly accents?: boolean
+  /** Face life between poses: eyes dart and the brows shift every 0.3–0.8 s (default true). */
+  readonly faceLife?: boolean
 }
 
 type Line = { readonly start: number; readonly end?: number; readonly text?: string }
@@ -169,7 +176,11 @@ export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[]
   const cues = [...auto, ...explicit].sort((a, b) => a.at - b.at)
   const library: Record<string, ActingPose> = { ...ACTING_POSES, ...(o.poses ?? {}) }
   const poseOf = (c: ActingCue | undefined): ActingPose => !c ? library.idle : typeof c.pose === 'string' ? (library[c.pose] ?? library.idle) : c.pose
-  const accents = accentsFromSpeech(lines)
+  const accents = o.accents ? accentsFromSpeech(lines) : []
+  // Face life: eye darts and small brow shifts at seeded times 0.3–0.8 s apart (held between, eased in 0.08 s).
+  const darts: { t: number; x: number; y: number; b: number }[] = []
+  if (o.faceLife !== false) { let r = hash(`life:${seed}`), tt = 0; const rnd = () => { r = Math.imul(r ^ (r >>> 13), 1274126177) >>> 0; return r / 4294967296 }; while (tt < 600) { tt += 0.3 + 0.5 * rnd(); darts.push({ t: tt, x: (rnd() - 0.5) * 0.7, y: (rnd() - 0.5) * 0.35, b: (rnd() - 0.5) * 0.3 }) } }
+  const dartAt = (t: number) => { let lo = 0, hi = darts.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (darts[m].t <= t) { k = m; lo = m + 1 } else hi = m - 1 } if (k < 0) return { x: 0, y: 0, b: 0 }; const a = k > 0 ? darts[k - 1] : { x: 0, y: 0, b: 0 }, c = darts[k], u = smoother(clamp((t - c.t) / 0.08)); return { x: a.x + (c.x - a.x) * u, y: a.y + (c.y - a.y) * u, b: a.b + (c.b - a.b) * u } }
   const ph = (hash(`sway:${seed}`) % 1000) / 1000 * 6.283
   const sideArms = rig.joints.some(j => j.id === 'shoulder.L')
   return (t: number, pose: Pose, face: Record<string, number>): ActingFrame => {
@@ -211,6 +222,7 @@ export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[]
     const fa = from.face ?? {}, fb = to.face ?? {}
     for (const key of new Set([...Object.keys(fa), ...Object.keys(fb)])) face[key] = (face[key] ?? 0) + ((fa as Record<string, number>)[key] ?? 0) * (1 - ww) + ((fb as Record<string, number>)[key] ?? 0) * ww
     face['brow.L'] = (face['brow.L'] ?? 0) + 0.35 * energy * acc; face['brow.R'] = (face['brow.R'] ?? 0) + 0.35 * energy * acc
+    if (darts.length) { const d = dartAt(t); face['eye.x'] = (face['eye.x'] ?? 0) + d.x; face['eye.y'] = (face['eye.y'] ?? 0) + d.y; face['brow.L'] += d.b; face['brow.R'] += d.b * 0.6 }
     // Squash and stretch: stretch while moving into a pose, squash on landing, plus the pose's own.
     const moving = i >= 0 ? Math.max(0, Math.min(1, (t - cues[i].at) / 0.2)) : 1
     face['body.stretch'] = P('stretch') + 0.05 * energy * Math.sin(Math.PI * moving) * (moving < 1 ? 1 : 0) - 0.03 * energy * acc + 0.006 * breath

@@ -4,7 +4,8 @@
 import type { CharacterSpec } from '../author/character.ts'
 import { CHARACTER_SCHEMA_ID, type FoundationName, FOUNDATION_NAMES, validateCharacter, type CharacterDiagnostic } from './schema.ts'
 
-export const GENERATOR = { name: 'rigo.generate', version: 1 } as const
+/** Version 2 (V5.4): characters with articulated hands are generated inside the proportions where object handling is proven. */
+export const GENERATOR = { name: 'rigo.generate', version: 2 } as const
 
 export type Foundation = {
   readonly id: FoundationName
@@ -76,9 +77,11 @@ export function generateCharacter(o: GenerateOptions): Generated {
   type Mutable<T> = { -readonly [K in keyof T]: T[K] }
   const gen: Mutable<Partial<CharacterSpec>> = {
     proportions: {
-      height: range(foundation === 'stickman' ? 1.4 : 1.35, 1.8),
-      headRatio: foundation === 'blocky' ? range(0.2, 0.26) : range(0.24, foundation === 'cartoon' ? 0.36 : 0.33),
-      ...(foundation === 'stickman' ? {} : { build: range(0.2, 0.75), belly: range(0, 0.65), shoulders: range(0.35, 0.9) }),
+      // Articulated hands (stylized, cartoon): heights, heads and bellies where taking objects from a table is proven
+      // (see docs/v54/REPORT.md); other foundations keep the wider ranges.
+      height: human ? range(1.42, 1.6) : range(foundation === 'stickman' ? 1.4 : 1.35, 1.8),
+      headRatio: foundation === 'blocky' ? range(0.2, 0.26) : range(0.24, human ? 0.32 : 0.33),
+      ...(foundation === 'stickman' ? {} : { build: range(0.2, 0.75), belly: range(0, human ? 0.3 : 0.65), shoulders: range(0.35, 0.9) }),
       legRatio: range(foundation === 'blocky' ? 0.47 : 0.4, foundation === 'blocky' ? 0.53 : 0.52),
     },
     personality: pick(['neutral', 'confident', 'energetic', 'playful', 'nervous', 'lazy', 'elderly'] as const),

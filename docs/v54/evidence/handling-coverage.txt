@@ -1,0 +1,33 @@
+stylized, table 0.758 m: 19/20 (8 with clearance warnings)
+stylized, table at 0.49 × height: 20/20 (9 with clearance warnings)
+cartoon, table 0.758 m: 18/20 (8 with clearance warnings)
+cartoon, table at 0.49 × height: 19/20 (9 with clearance warnings)
+{
+ "stylized, table 0.758 m": {
+  "succeed": "19/20",
+  "withClearanceWarnings": 8,
+  "failed": [
+   "cover-17 (h 1.566, head 0.247, belly 0.171): UNREACHABLE_TARGET,APPROACH_CLEARANCE"
+  ]
+ },
+ "stylized, table at 0.49 × height": {
+  "succeed": "20/20",
+  "withClearanceWarnings": 9,
+  "failed": []
+ },
+ "cartoon, table 0.758 m": {
+  "succeed": "18/20",
+  "withClearanceWarnings": 8,
+  "failed": [
+   "cover-4 (h 1.599, head 0.253, belly 0.221): UNREACHABLE_TARGET,APPROACH_CLEARANCE",
+   "cover-6 (h 1.489, head 0.24, belly 0.185): UNREACHABLE_TARGET,APPROACH_CLEARANCE"
+  ]
+ },
+ "cartoon, table at 0.49 × height": {
+  "succeed": "19/20",
+  "withClearanceWarnings": 9,
+  "failed": [
+   "cover-6 (h 1.489, head 0.24, belly 0.185): UNREACHABLE_TARGET,APPROACH_CLEARANCE"
+  ]
+ }
+}

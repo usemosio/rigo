@@ -394,7 +394,8 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   const actingOpt: ActingOptions | undefined = sc.acting === 'cartoon' ? { style: 'cartoon' } : sc.acting
   const handOf = (x: SceneAction) => x.hand ?? (isGestureAction(x) ? 'R' : 'L')
   const busy = (side: 'L' | 'R', tt: number) => Math.max(0, ...(sc.actions ?? []).filter(x => handOf(x) === side).map(x => Math.min(clampU((tt - x.start + 0.35) / 0.35), clampU((x.end + 0.35 - tt) / 0.35))))
-  const act = actingOpt ? cartoonActing(rig, actingOpt, sc.speech ?? [], sc.seed ?? 1, busy) : undefined
+  const headScale = (recipe as { style?: { figure?: { head?: { scale?: [number, number, number] } } } }).style?.figure?.head?.scale
+  const act = actingOpt ? cartoonActing(rig, actingOpt, sc.speech ?? [], sc.seed ?? 1, busy, { headScale }) : undefined
   const sample = (n0: number): SceneFrame => {
     if (!Number.isFinite(n0)) throw new Error(`scene: frame ${n0} is not a number`)
     const n = clampFrame(n0), t = n / fps

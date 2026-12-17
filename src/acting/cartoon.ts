@@ -10,6 +10,8 @@ import type { Pose, Rig } from '../core/types.ts'
 import type { Anchor } from '../core/math.ts'
 import { type Q, type V3, QI, clamp, qMul, qNorm, qSlerp, qX, qY, qZ, smoother } from '../core/math.ts'
 import { socketPoint, worldJoints } from '../core/rig.ts'
+import { trunkDistance } from '../core/handling.ts'
+import { qConj, qRotate } from '../core/math.ts'
 import { handShape, handPoseToChannels, type HandShapeName } from '../core/handmodel.ts'
 import { mixHand } from '../core/grasp.ts'
 
@@ -174,7 +176,40 @@ export type ActingFrame = { readonly pose: Pose; readonly world: Record<string, 
  * Build the acting layer for one character. `busy(side, t)` says when a hand belongs to a scripted action (the
  * layer then leaves that arm to the motion system). Returns a pure function that turns a frame into the acted frame.
  */
-export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[], seed: number, busy: (side: 'L' | 'R', t: number) => number) {
+export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[], seed: number, busy: (side: 'L' | 'R', t: number) => number, body: { readonly headScale?: readonly [number, number, number] } = {}) {
+  // Keep the acting hands out of the head and the torso: how deep (metres) the forearm and hand of an arm are inside
+  // the head ellipsoid or the trunk, for a candidate local pose (> 0: inside; the margin makes the hand rest on the surface).
+  const d = rig.dims, hs3 = body.headScale ?? [1, 1, 1], MARGIN = 0.018
+  const radii: V3 = [d.headRadius * hs3[0] + MARGIN, d.headRadius * hs3[1] + MARGIN, d.headRadius * hs3[2] + MARGIN]
+  const handLen = Math.max(0.05, (d as { gripDistance?: number }).gripDistance ?? d.headRadius * 0.5)
+  const penetration = (pose: Pose, side: 'L' | 'R'): number => {
+    const w = worldJoints(rig, pose), hd = w.head, sh = w[`shoulder.${side}`], el = w[`elbow.${side}`], wr = w[`wrist.${side}`]
+    if (!hd || !el || !wr || !sh) return -1
+    const c = add3(hd.p, qRotate(hd.q, [0, d.headCenter, 0])), qi = qConj(hd.q)
+    const fore = sub3(wr.p, el.p), dir = scale3(fore, 1 / Math.max(1e-6, Math.hypot(fore[0], fore[1], fore[2])))
+    const pts: V3[] = [lerp3(el.p, wr.p, 0.5), wr.p, add3(wr.p, scale3(dir, handLen * 0.6)), add3(wr.p, scale3(dir, handLen * 1.15))]
+    let pen = -1
+    for (const p of pts) {
+      const l = qRotate(qi, sub3(p, c)), e = Math.hypot(l[0] / radii[0], l[1] / radii[1], l[2] / radii[2])
+      pen = Math.max(pen, (1 - e) * Math.min(radii[0], radii[1], radii[2]))
+      const tdist = trunkDistance(d, w, p, 0.025); if (Number.isFinite(tdist)) pen = Math.max(pen, -tdist)
+    }
+    return pen
+  }
+  /** Smallest change of flexion and abduction that brings the arm out (a few Gauss–Newton steps: smooth in time). */
+  const clearArm = (side: 'L' | 'R', arm: Arm, pose: Pose, local: Record<string, Anchor>): Arm => {
+    const at = (a: Arm) => { const q = armQ(side, a), l = { ...local }; for (const [id, qq] of [[`shoulder.${side}`, q.shoulder], [`elbow.${side}`, q.elbow]] as const) { const b = l[id]; if (b) l[id] = { p: b.p, q: qq } } return penetration({ ...pose, local: l }, side) }
+    let a = arm, p = at(a)
+    for (let it = 0; it < 5 && p > 0; it++) {
+      const h = 0.02, gf = (at({ ...a, flex: a.flex + h }) - p) / h, ga = (at({ ...a, abd: a.abd + h }) - p) / h, g2 = gf * gf + ga * ga
+      if (g2 < 1e-8) { a = { ...a, abd: a.abd + 0.1 }; p = at(a); continue }
+      // Newton step to rest 3 mm outside the surface, at most 0.35 rad.
+      let df = -gf * (p + 0.003) / g2, da = -ga * (p + 0.003) / g2
+      const m = Math.hypot(df, da); if (m > 0.35) { df *= 0.35 / m; da *= 0.35 / m }
+      a = { ...a, flex: a.flex + df, abd: a.abd + da }; p = at(a)
+    }
+    return a
+  }
   const energy = clamp(o.energy ?? 1, 0, 1.5)
   const explicit = (o.cues ?? []).flatMap(c => c.hold ? [c, { pose: 'idle', at: c.at + c.hold }] : [c])
   // Explicit cues win: automatic ones within 0.6 s of an explicit cue are dropped.
@@ -215,7 +250,7 @@ export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[]
       const b = clamp(busy(side, t)); if (b >= 1) continue
       const arm = mixArm(from[side], to[side], ww)
       // Hands keep a little life in the hold.
-      const life = { ...arm, flex: arm.flex + 0.05 * energy * Math.sin(1.7 * t + (side === 'L' ? 0 : 2) + ph), elbow: arm.elbow + 0.06 * energy * Math.sin(1.9 * t + (side === 'L' ? 1 : 3) + ph) }
+      const life = clearArm(side, { ...arm, flex: arm.flex + 0.05 * energy * Math.sin(1.7 * t + (side === 'L' ? 0 : 2) + ph), elbow: arm.elbow + 0.06 * energy * Math.sin(1.9 * t + (side === 'L' ? 1 : 3) + ph) }, pose, local)
       const q = armQ(side, life), k = 1 - b
       for (const [id, target] of [[`shoulder.${side}`, q.shoulder], [`elbow.${side}`, q.elbow]] as const) { const base = local[id]; if (base) local[id] = { p: base.p, q: qSlerp(base.q, target, k) } }
       // Fingers: the pose's hand shape (articulated hands); open/point channels for simpler hands.
@@ -278,3 +313,8 @@ export function actingProblems(o: ActingOptions, duration: number): string[] {
   return out
 }
 function lev(a: string, b: string) { const d = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { let p = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (a[i - 1] === b[j - 1] ? 0 : 1)); p = t } } return d[b.length] }
+
+const add3 = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+const sub3 = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+const scale3 = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k]
+const lerp3 = (a: V3, b: V3, u: number): V3 => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u]

@@ -17,7 +17,7 @@ for (const f of ['README.md', 'docs/API.md', 'docs/INSTALL.md', 'docs/SDK.md', '
 copy('docs/v55/evidence', 'evidence')
 for (const p of ['examples/mosio/kopi-terakhir', 'examples/mosio/warung-kopi', 'examples/three/vanilla-kopi']) copy(p, path.join('projects', path.basename(p)))
 fs.mkdirSync(path.join(dir, 'videos'), { recursive: true })
-for (const v of ['kopi-terakhir.mp4', 'kopi-terakhir-v1.mp4', 'vanilla-kopi.mp4', 'kopi-siapa.mp4', 'gerak-tangan-overlap.mp4']) { const s = path.join(ROOT, 'out/v53', v); if (fs.existsSync(s)) fs.copyFileSync(s, path.join(dir, 'videos', v)) }
+for (const v of ['kopi-terakhir.mp4', 'kopi-terakhir-v1.mp4', 'vanilla-kopi.mp4', 'kopi-siapa.mp4', 'gerak-tangan-overlap.mp4', 'dialog-ekspresi.mp4', 'fresh-agent-taman.mp4']) { const s = path.join(ROOT, 'out/v53', v); if (fs.existsSync(s)) fs.copyFileSync(s, path.join(dir, 'videos', v)) }
 fs.writeFileSync(path.join(dir, 'REPRODUCE.md'), `# Rigo release ${sha}
 
 Contents:

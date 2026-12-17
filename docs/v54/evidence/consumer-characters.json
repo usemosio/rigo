@@ -1,0 +1,78 @@
+{
+  "tarball": "usemosio-rigo-0.1.0.tgz",
+  "mosio": "<mosio>",
+  "seekHashesEqual": true,
+  "results": [
+    {
+      "step": "build library",
+      "ok": true,
+      "ms": 5001
+    },
+    {
+      "step": "npm pack",
+      "ok": true,
+      "ms": 6012
+    },
+    {
+      "step": "install tarball",
+      "ok": true,
+      "ms": 2134
+    },
+    {
+      "step": "character workflow",
+      "ok": true,
+      "ms": 438
+    },
+    {
+      "step": "rigo verify core",
+      "ok": true,
+      "ms": 1521
+    },
+    {
+      "step": "rigo still",
+      "ok": true,
+      "ms": 2492
+    },
+    {
+      "step": "rigo render",
+      "ok": true,
+      "ms": 51127
+    },
+    {
+      "step": "rigo verify full",
+      "ok": true,
+      "ms": 13733
+    },
+    {
+      "step": "build Mosio layer",
+      "ok": true,
+      "ms": 197
+    },
+    {
+      "step": "mosio check",
+      "ok": true,
+      "ms": 68
+    },
+    {
+      "step": "mosio frames (replayed)",
+      "ok": true,
+      "ms": 2476
+    },
+    {
+      "step": "mosio frames (direct, scrambled)",
+      "ok": true,
+      "ms": 3278
+    },
+    {
+      "step": "mosio stills",
+      "ok": true,
+      "ms": 2500
+    },
+    {
+      "step": "mosio render",
+      "ok": true,
+      "ms": 36134
+    }
+  ],
+  "pass": true
+}

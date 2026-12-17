@@ -1,5 +1,12 @@
 {
   "schema": "rigo.character/1",
+  "accessories": [
+    {
+      "color": "#42251d",
+      "kind": "glasses",
+      "shape": "round"
+    }
+  ],
   "bottom": {
     "color": "#5b3a29",
     "kind": "long-skirt",
@@ -7,12 +14,12 @@
   },
   "face": {
     "eyes": {
-      "height": 0.087,
-      "size": 0.193,
-      "spacing": 0.407
+      "height": 0.115,
+      "size": 0.179,
+      "spacing": 0.355
     },
     "mouth": {
-      "drop": 0.461
+      "drop": 0.429
     }
   },
   "foundation": "stylized",
@@ -20,11 +27,11 @@
     "foundation": "stylized",
     "name": "rigo.generate",
     "seed": "bu-sri",
-    "version": 1
+    "version": 2
   },
   "hair": {
-    "color": "#2b1d16",
-    "style": "long"
+    "color": "#7a4b2a",
+    "style": "short"
   },
   "hands": "articulated",
   "headwear": {
@@ -35,19 +42,19 @@
   "outline": false,
   "personality": "elderly",
   "proportions": {
-    "belly": 0.064,
-    "build": 0.222,
+    "belly": 0.238,
+    "build": 0.719,
     "headDrop": 0.14,
-    "headRatio": 0.309,
-    "height": 1.718,
-    "legRatio": 0.447,
-    "shoulders": 0.595
+    "headRatio": 0.308,
+    "height": 1.475,
+    "legRatio": 0.422,
+    "shoulders": 0.67
   },
-  "shoes": "#7a2d2d",
-  "skin": "#8d5a3b",
+  "shoes": "#f0f0f0",
+  "skin": "#d08b5b",
   "top": {
     "buttons": 5,
-    "collar": "#123d3d",
+    "collar": "#8d2b4c",
     "color": "#e9c46a",
     "colors": [
       "#c0392b",

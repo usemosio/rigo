@@ -59,7 +59,7 @@ default camera, y up, z towards the default camera; the floor is y = 0.
 | `name` | file name | Output names |
 | `actors` | none | Multi-actor scene: `{ [id]: ActorSpec }` instead of `character` (see below) |
 | `character` | required (or `actors`) | Character JSON (`character()` spec). A missing `hands` means `'articulated'` (the handling path). Other hands take the basic motion path (Experimental); actions the character cannot do are refused, see `capabilities()` |
-| `start` | `{ at: [0, 0], facing: 0 }` | |
+| `start` | `{ at: [0, 0], facing: 0 }` | `facing` is a yaw in radians: 0 faces +z (towards the default camera), π/2 faces +x (screen right) |
 | `walks` | none | `{ to: [x, z] \| 'table', at, face? }`. `'table'` (first walk only) picks the spot every object is reachable from (on the basic path: the spot in front of the table) |
 | `table` | none | `{ center, size: [width, thickness, depth], yaw?, color? }` |
 | `objects` | none | `{ id, shape, at, yaw?, look?, color? }`. Shapes: box, cylinder, sphere |

@@ -1,0 +1,38 @@
+{
+ "1": {
+  "prepareMs": 200,
+  "buildMs": 23,
+  "firstFrameMs": 102,
+  "evaluateMsPerFrame": 3.41,
+  "renderMsPerFrame": 11.68,
+  "geometries": 89,
+  "textures": 2,
+  "drawCalls": 87,
+  "triangles": 88404,
+  "heapMB": 53
+ },
+ "2": {
+  "prepareMs": 693,
+  "buildMs": 31,
+  "firstFrameMs": 92,
+  "evaluateMsPerFrame": 6.34,
+  "renderMsPerFrame": 18.71,
+  "geometries": 168,
+  "textures": 3,
+  "drawCalls": 216,
+  "triangles": 214818,
+  "heapMB": 65
+ },
+ "4": {
+  "prepareMs": 675,
+  "buildMs": 39,
+  "firstFrameMs": 122,
+  "evaluateMsPerFrame": 7.82,
+  "renderMsPerFrame": 25.06,
+  "geometries": 225,
+  "textures": 5,
+  "drawCalls": 286,
+  "triangles": 295966,
+  "heapMB": 53
+ }
+}

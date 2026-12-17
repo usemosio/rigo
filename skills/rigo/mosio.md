@@ -1,4 +1,13 @@
-# Embedding in Mosio (`@usemosio/rigo/player`)
+# Embedding in Mosio
+
+**Which way?**
+- **Native, one world.** Your scene has a Three.js world (`mosio-three`) and the characters should stand in it with
+  shared depth, light and camera cuts. Use [production.md](production.md): `createCast` in `setup()` and
+  `cast.evaluate(t)` in `update()`. This is the default for stories.
+- **Layer.** The characters sit over or under HTML, CSS or SVG with no 3D world: `mountMosio` on a transparent canvas
+  (this page). It can follow a host 3D camera with `camera:`, but two renderers then draw separately (no shared depth).
+
+# The layer way (`@usemosio/rigo/player`)
 
 Mosio owns the timeline, the composition and the final render; Rigo draws one character layer into a canvas.
 The integration follows the scene-file contract from Mosio's composition guide:
@@ -52,7 +61,7 @@ mountMosio(canvas, joni, { background: 'transparent', camera: cameraAt })   // R
 ```
 
 The character then stands in the 3D world's coordinates: place it with `start`/`walks` in those metres. The complete
-working project is `examples/mosio/joni-taman` (3D park + Joni).
+working project is `examples/mosio/joni-taman` in the Rigo repository (github.com/usemosio/rigo); it is not in the npm package.
 
 - `background: 'transparent'` gives a premultiplied-alpha canvas: HTML behind it shows wherever Rigo draws nothing.
   Keep a `floor` colour (with `floorRadius`) when the character should stand on something.

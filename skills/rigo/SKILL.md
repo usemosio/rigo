@@ -25,7 +25,7 @@ multi-actor stories, shots and cuts, Mosio, revisions, performance and common pr
 ## 1. Install
 
 ```bash
-npm install ./usemosio-rigo-<version>.tgz three esbuild playwright@1.63.0   # three: one copy shared with your app (r170–r187)
+npm install ./usemosio-rigo-<version>.tgz three esbuild playwright@1.63.0   # or @usemosio/rigo from npm once published; three r170–r187, one copy shared with your app
 npx playwright install chromium   # the Chromium that matches this Playwright; skip if already installed
 npx rigo doctor
 ```

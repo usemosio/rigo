@@ -11,7 +11,7 @@ the floor is y = 0. Facing 0 means the character looks at the camera. Its LEFT h
 | `walks: [{ to: [x, z] \| 'table', at, face? }]` | Walk, stop, face `face`. `'table'` = the spot every object is reachable from (first walk only) |
 | `table: { center, size: [w, thickness, d], yaw?, color? }` | Objects rest on it. Top = `center[1] + thickness / 2` |
 | `objects: [{ id, shape, at, yaw?, look?, color? }]` | Shapes `{kind:'cylinder', radius, height}`, `{kind:'sphere', radius}`, `{kind:'box', size:[x,y,z]}`. `at` = centre: y = table top + half height. `look`: bottle, cup, fruit, box, plain |
-| `actions` | `{ object, hand, start, end, use: 'show' \| 'drink', present? }`: take, present or drink, put back, release; `{ gesture: 'wave' \| 'point' \| 'palm' \| 'fist', hand, start, end, target?, cycles? }` |
+| `actions` | `{ object, hand, start, end, use: 'show' \| 'drink', present?, place? }`: take, present or drink, put back (or at `place` on the table), release. Multi-actor handover: the giver `{ object, hand, start, end, give: { actor, at? } }`, the receiver `{ object, hand, from: '<giver>', end, use?, place? }` (no start: derived); `{ gesture: 'wave' \| 'point' \| 'palm' \| 'fist', hand, start, end, target?, cycles? }` |
 | `looks: [{ at, start, end }]` | `at`: `'camera'`, an object id, or a point. Eyes lead, the head follows |
 | `expressions: [{ name, amount, start, end }]` | neutral, happy, joy, surprise, sad, angry, laugh; they fade in and out and add up |
 | `blinks` | `'auto'` (default), a list of times, or `false` |

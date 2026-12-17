@@ -54,6 +54,24 @@ export default scene({
   - The giver holds the object out from about 2.2 s into its action. Make that moment readable: a close-up of the
     hands (`aim: [x, y, z]` at the handover point), with both actors looking at the object or at each other.
   - `place: [x, y, z]` on the receiver's action puts the object down somewhere else on the table.
+- **Diagnostics:** `evaluateWorld(story).diagnostics` (or `npx rigo verify core story.ts`) lists items of the form
+  `{ code, severity: 'info' | 'warning' | 'error', actor, frame, target?, observed?, unit?, suggestion }`.
+  - `frame` is a frame number at the scene's fps, and `suggestion` says what to change.
+  - `verify core` prints the same codes with a `PLAN_` prefix (`PLAN_UNREACHABLE_TARGET`); search the docs without
+    the prefix.
+  - The approach margins (`APPROACH_MARGIN`, `APPROACH_CLEARANCE`) are measured against the other objects, the table
+    and the sleeve.
+- **Checking a video your own renderer made** (Three.js, Mosio). `rigo verify full` compares against a render by
+  Rigo's own player, so it cannot check your MP4. Check these instead:
+  1. `diagnostics` has no warnings or errors you did not expect.
+  2. A few frames sampled in a scrambled order give the same pixels as in order (your renderer must be a pure
+     function of t).
+  3. Stills of every shot, which you look at: faces, hands at the objects, nothing inside a body, no back of a head
+     in a close-up.
+  4. The audio, captions and cuts line up with the `speech` times.
+- **Editing a line changes more than the mouth.** The acting layer and the listeners' nods and gaze come from the
+  words. With `acting`, a new text can move that speaker's arms for the length of the line. Through gaze and the
+  handover point, the other characters can shift by a few millimetres around it. A colour change moves nothing.
 - **Space:** characters do not steer around each other or the table. `ACTORS_OVERLAP` and `ACTOR_IN_TABLE` warn
   with the time; move a start point or a walk, or time the walks so they do not cross.
 - **Object handling** needs articulated hands (`stylized`, `cartoon`). Keep the table top near 0.735 m, or about

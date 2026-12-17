@@ -1,7 +1,9 @@
 # Props and interactions (shot API)
 
-> This page is the multi-actor `shot()` API (carry, place, hand over…). Scene files (`scene()`, `actors`) take
-> objects with `actions: [{ object, hand, use }]` only: see [scenes.md](scenes.md) and [production.md](production.md).
+> This page is the multi-actor `shot()` API (carry, place, hand over…). Scene files (`scene()`, `actors`) have their
+> own object actions: `{ object, hand, start, end, use?, present?, place? }`, a handover with `give: { actor, at? }`
+> on the giver and `{ object, hand, from, end }` on the receiver. See [scenes.md](scenes.md) and
+> [production.md](production.md).
 
 ```ts
 import { anchor, type PropDef } from '@usemosio/rigo'

@@ -145,7 +145,7 @@
     "examples/mosio/kopi-terakhir/build.mjs",
     "examples/mosio/kopi-terakhir/tools",
     "examples/mosio/kopi-terakhir/package.json",
-    "examples/three/vanilla-kopi"
+    "examples/acting/dialog.scene.ts"
   ],
   "sideEffects": false,
   "peerDependencies": {

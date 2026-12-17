@@ -31,6 +31,7 @@ const b = generateCharacter({ foundation: 'stylized', seed: 'bu-sri', overrides:
   personality: 'elderly' } })
 const c = fromFoundation('blocky', { id: 'robo', skin: '#9bb0c4' })                 // no randomness
 writeFileSync('bu-sri.character.json', saveCharacter(b.spec))                        // sorted keys, schema first
+// Round-trip: saveCharacter(loadCharacter(text).spec) === text (the saved text is identical; compare text, not objects, whose key order differs)
 const back = loadCharacter(readFileSync('bu-sri.character.json', 'utf8')).spec     // throws on errors
 ```
 

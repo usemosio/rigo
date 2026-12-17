@@ -279,6 +279,92 @@ Verified (V5.2.1, `node tools/joni-clean.ts` with `MOSIO_BIN` set, against the M
 - WebGL behaviour on a CPU-only (software) renderer in Mosio's cloud; locally Chromium uses its own GL;
 - `camera` combined with the scene's orthographic framing helpers (`view()` is orthographic only).
 
+## Levels of control and extension points (V5.5)
+
+Rigo raises the floor and leaves the ceiling where raw Three.js puts it. You can stop at any of three levels and mix
+them in one scene. The rule between layers: **later wins**, and every layer is a pure function of time, so offline
+renders and seeks stay deterministic.
+
+**1. Semantic direction.** Say what happens; Rigo moves the body.
+- `walks`, `actions` (take, show, drink, `place`, `give` / `from`), `looks`, `speech`;
+- `expressions`: the classic presets, plus 40 FACS catalog names;
+- `head` gestures, `acting: 'cartoon'`, and `listen`.
+
+**2. Creative parameters.** Adjust how it moves.
+- Acting: `energy`, `timing: 'snappy' | 'smooth'`, `overlap`, custom `poses`, `keywords`, `talk` cycles, `accents`
+  and `faceLife`.
+- Expressions: `amount`; custom `aus` (Action Unit weights, `_L` / `_R` for one side); catalog beats with their own
+  envelopes.
+- Head gestures: `amount` and `speed`.
+- Character: `personality`, `proportions` and everything in the character schema.
+
+**3. Low-level deterministic overrides.**
+- `faceKeys: [{ channel, keys: [[t, v], …], ease?, blend? }]` sets any face channel. This covers custom channels and
+  `body.stretch` (squash and stretch).
+- `poseKeys: [{ joint, keys: [[t, [x, y, z]], …], mode?: 'add' | 'set', ease?, blend? }]` rotates any joint.
+- Inside its keys an override wins exactly. Outside, it blends back to the procedural motion over `blend` seconds.
+- Held objects follow an overridden wrist, and sockets follow the overridden pose.
+- `ease`: 'smooth' (default), 'linear' or 'step'.
+
+**Precedence, lowest to highest:**
+1. locomotion and handling (motion);
+2. the acting layer;
+3. classic expressions, blinks, lip-sync, then catalog expressions (their mouth part gives way to speech);
+4. `head` gestures;
+5. `poseKeys` and `faceKeys`;
+6. whatever the host writes to Three.js objects after `evaluate(t)`.
+
+The host comes last. `actor.evaluate(t)` sets the transforms of Rigo's own child objects on every call; edits to
+them after that stay until the next call. Make such edits a function of `t` as well, and they stay deterministic.
+
+**Using capabilities on their own** (supported, public exports):
+
+| Capability | Entry | What you get |
+|---|---|---|
+| Skeleton evaluation (walk, gaze, gestures, expressions, overrides) | `evaluateScene(scene).sampleAt(t)` from `@usemosio/rigo/scene` | `world` (joint anchors), `sockets`, `pose.face` (channels). Put your own geometry on the joints you choose (adapter pattern); nothing of Rigo's look is needed |
+| Locomotion only | `bakeLocomotion(rig, …)`, `locomotionWorld(track, frame)` from `@usemosio/rigo/locomotion` | A baked, seekable walk |
+| IK | `solveTwoBone(root, target, a, b, pole)` from `@usemosio/rigo` | Two-bone chains for anything (arms, legs, cables, tails) |
+| Hand solving | `handModel(dims, side)`, `solveHand(…)`, `graspFrame(…)` from `@usemosio/rigo` | Finger curls that stop on a shape's surface |
+| Expressions as numbers | `EXPRESSIONS`, `FACIAL_EXPRESSIONS`, `facsToChannels(aus)` from `@usemosio/rigo` and `@usemosio/rigo/scene` | Face channel values to drive your own face (blendshapes, shaders, sprites) |
+| Native rendering | `createActor` / `createCast` from `@usemosio/rigo/three` | Rigo's procedural characters as `THREE.Group`s |
+
+- **Custom character geometry and shaders.** Two ways:
+  - Rigo's look, extended: `defineAnatomy` and `parts` (see `skills/rigo/modeling.md`).
+  - Your own look, Rigo's motion: `examples/three/custom-character.ts`, the lamp robot "Lumo", which has its own
+    meshes, an LED-face shader, IK on a cable and keyframed overrides (validated by `node tools/three-custom.ts`).
+- **Custom skeletons.** Map your bones onto Rigo's joint names with your own adapter (as Lumo does).
+  - Bones Rigo does not have are yours to animate with `solveTwoBone` or keyframes.
+  - Retargeting arbitrary imported skinned rigs is not provided.
+
+Not supported yet:
+- importing glTF skeletons as Rigo rigs;
+- per-vertex deformation beyond the stretch channel;
+- easing curves other than smooth, linear and step for overrides.
+
+## Acting direction: FACS catalog, head gestures, listening (V5.5)
+
+- **The 40 catalog expressions** are named in `FACIAL_EXPRESSION_NAMES`, for example curious, skeptical, wistful,
+  pleading, nervous, relieved, proud, shy, amused, confused, pensive, disappointed, wink, raise_eyebrows, eyeroll,
+  look_up and close_eyes.
+  - They are adopted from motion-engine (MIT, `src/adopted/facs`).
+  - Each is a set of FACS Action Unit weights, mapped onto Rigo's face channels. Stylized, cartoon and simplified
+    faces each draw the channels their own way, and a channel a face does not have is simply not shown.
+  - The classic names happy, sad, surprise, angry, laugh, joy and neutral keep their earlier presets.
+- **Beats** (wink, raise_eyebrows, eyeroll, laugh, yawn, …) play an in/hold/out envelope from `start`.
+- **Moods** fade in and out, and relax to about 75 % when held for long.
+- **While speaking**, the mouth-opening part of an expression drops to 30 % and the lip corners to 50 %, so the
+  lip-sync stays readable.
+- **`head: [{ gesture, at, amount?, speed? }]`:** nod, nod_small, shake, tilt or bow, one at a time (an overlap is
+  refused with a fix).
+- **`listen: true`** (multi-actor): while someone else speaks, the listener:
+  - looks at them;
+  - gives a small nod at the end of each of their phrases;
+  - flashes the brows after a question.
+
+  Generated cues skip any time your own cues cover. `{ nods: false }` or `{ gaze: false }` turns a part off.
+- **Nothing is inferred at runtime.** There is no classifier, API key or server: the agent chooses the emotions,
+  gestures and timing while writing the scene, and Rigo plays them back exactly.
+
 ## Character system (`@usemosio/rigo`, new in V5.3)
 
 A character is plain, versioned JSON (`"schema": "rigo.character/1"`); existing definitions without the field stay

@@ -9,3 +9,4 @@ export { character, defineAnatomy, getAnatomy, humanoidProportions, HUMANOID, RO
 export type { FigureSpec, FaceSpec, PartSpec, MaterialSpec, Pattern, PatternKind, Color } from './author/figure.ts'
 export { framing, overShoulder, establishing, sequence, dollyIn, subject, type ShotSize } from './cinema.ts'
 export * from './characters/index.ts'
+export { AU_CHANNELS, FACIAL_EXPRESSIONS, FACIAL_EXPRESSION_NAMES, HEAD_GESTURES, HEAD_GESTURE_NAMES, facsToChannels } from './acting/facs.ts'

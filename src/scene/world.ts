@@ -4,6 +4,7 @@
 import type { Anchor, Diagnostic } from '../core/index.ts'
 import { type V3, dist, qY } from '../core/math.ts'
 import { halfHeight } from '../core/grasp.ts'
+import { headGestureDuration } from '../acting/facs.ts'
 import { type HandModel, type HandPose, handSdf } from '../core/handmodel.ts'
 import { HANDOVER, SCENE_VERSION, evaluateScene, isScene, receiveTiming, scene, type ActorRef, type HandoverDetail, type ReceiveObject, type SceneAction, type ActorSpec, type CameraAim, type CameraKey, type FloorPoint, type HandleObject, type Scene, type SceneEvaluation, type SceneFrame, type SceneSpec, type View, type ViewAdjust, type Walk, type WalkToActor } from './index.ts'
 
@@ -49,10 +50,10 @@ export function evaluateWorld(input: SceneSpec | Scene): WorldEvaluation {
   const sc = isScene(input) ? input : scene(input)
   const fps = sc.fps, frames = sc.frames
   if (!sc.actors) return worldOf(evaluateScene(sc))
-  const specs = sc.actors, ids = Object.keys(specs)
+  const ids = Object.keys(sc.actors), specs = withListening(sc.actors, sc.duration)
   const actorScene = (id: string, a: ActorSpec, over: Partial<ActorSpec>): Scene => freeze({
     duration: sc.duration, fps, size: sc.size, seed: a.seed ?? (sc.seed ?? 1) + ids.indexOf(id), name: `${sc.name ?? 'scene'}-${id}`,
-    character: a.character, start: a.start, walks: a.walks, actions: a.actions, looks: a.looks, expressions: a.expressions, blinks: a.blinks, speech: a.speech, acting: a.acting ?? sc.acting,
+    character: a.character, start: a.start, walks: a.walks, actions: a.actions, looks: a.looks, expressions: a.expressions, head: a.head, faceKeys: a.faceKeys, poseKeys: a.poseKeys, blinks: a.blinks, speech: a.speech, acting: a.acting ?? sc.acting,
     table: sc.table, objects: sc.objects, stage: sc.stage, camera: 'follow', ...over,
   }, sc)
 
@@ -254,4 +255,42 @@ export function worldOf(ev: SceneEvaluation): WorldEvaluation {
     sampleAt: sec => { const s = ev.sampleAt(sec); return { frame: s.frame, t: s.t, actors: { [id]: s }, props: s.props } },
     view: ev.view,
   }
+}
+
+/**
+ * Listening (ActorSpec.listen): while another actor speaks, the listener looks at them where no look of its own covers
+ * that time, gives a small nod at the end of each of their phrases and a brow flash after a question. Generated cues
+ * never overlap the listener's own (they are skipped instead), so authored direction always wins. Deterministic.
+ */
+function withListening(actors: Readonly<Record<string, ActorSpec>>, duration: number): Readonly<Record<string, ActorSpec>> {
+  const ids = Object.keys(actors)
+  if (!ids.some(id => actors[id].listen)) return actors
+  const out: Record<string, ActorSpec> = { ...actors }
+  for (const id of ids) {
+    const a = actors[id], opt = a.listen === true ? {} : a.listen
+    if (!opt) continue
+    const looks = [...(a.looks ?? [])], heads = [...(a.head ?? [])], exprs = [...(a.expressions ?? [])]
+    const own = (a.speech ?? []).map(l => [l.start - 0.2, (l.end ?? l.start + 0.068 * (l.text?.length ?? 10)) + 0.2] as const)
+    const free = (t0: number, t1: number, spans: readonly (readonly [number, number])[]) => !spans.some(([x, y]) => t0 < y && x < t1) && !own.some(([x, y]) => t0 < y && x < t1)
+    const headSpans = () => heads.map(h => [h.at, h.at + headGestureDuration(h)] as const)
+    for (const other of ids) {
+      if (other === id) continue
+      for (const line of actors[other].speech ?? []) {
+        const end = line.end ?? line.start + 0.068 * (line.text?.length ?? 10)
+        if (opt.gaze !== false) { const t0 = Math.max(0, line.start - 0.15), t1 = Math.min(duration, end + 0.6); if (free(t0, t1, looks.map(l => [l.start, l.end] as const))) looks.push({ at: { actor: other }, start: t0, end: t1 }) }
+        if (opt.nods === false || !line.text) continue
+        // Ends of phrases, spread over the line like the letters are.
+        const text = line.text, ends: { t: number; q: boolean }[] = []
+        for (let i = 0; i < text.length; i++) if (/[,.!?;]/.test(text[i]) && (i === text.length - 1 || /\s/.test(text[i + 1]))) ends.push({ t: line.start + ((i + 1) / text.length) * (end - line.start), q: text[i] === '?' })
+        if (!ends.length || ends[ends.length - 1].t < end - 0.05) ends.push({ t: end, q: false })
+        for (const e of ends) {
+          const nod = { gesture: 'nod_small', at: +(e.t + 0.12).toFixed(3), amount: 0.9 }
+          if (!e.q && nod.at + headGestureDuration(nod) < duration && free(nod.at, nod.at + headGestureDuration(nod), headSpans())) heads.push(nod)
+          if (e.q && e.t + 1 < duration && !exprs.some(x => x.start < e.t + 1 && (x.end ?? x.start + 1) > e.t)) exprs.push({ name: 'raise_eyebrows', start: +(e.t + 0.05).toFixed(3) })
+        }
+      }
+    }
+    out[id] = { ...a, looks, head: heads.sort((x, y) => x.at - y.at), expressions: exprs }
+  }
+  return out
 }

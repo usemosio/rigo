@@ -4,7 +4,7 @@
 //            where the evaluator says something moves (intentional holds are allowed).
 //   full   — core + render for every listed video + reference captures and expectation files must exist and match.
 // Every failure is a coded problem; the CLI exits non-zero when any problem is found.
-import { evaluateScene, type Scene } from '../scene/index.ts'
+import { evaluateWorld, type Scene } from '../scene/index.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -42,19 +42,20 @@ export function verifyCore(s: Shot): Report {
 export function verifyScene(sc: Scene): Report {
   const problems: Problem[] = []
   let ev
-  try { ev = evaluateScene(sc) } catch (e) { return report([{ code: 'COMPILE_FAILED', detail: (e as Error).message }]) }
+  try { ev = evaluateWorld(sc) } catch (e) { return report([{ code: 'COMPILE_FAILED', detail: (e as Error).message }]) }
   // An authored action that will not happen (out of reach, blocked, table at shoulder height) fails the check;
   // other warnings are printed but do not fail it; info diagnostics (a corrective step) are listed in info.
   const FAILS = ['UNREACHABLE_TARGET', 'BLOCKED_APPROACH', 'SUPPORT_TOO_HIGH']
-  for (const d of ev.diagnostics) problems.push({ code: `PLAN_${d.code}`, severity: d.severity === 'error' || FAILS.includes(d.code) ? 'error' : d.severity === 'info' ? 'info' : 'warning', detail: `${(d.frame / ev.fps).toFixed(2)} s${d.target ? ` (${d.target})` : ''}: ${d.suggestion}` })
-  const rec = (f: number) => { const s = ev.sample(f); return JSON.stringify([s.pose.root, s.pose.local, s.pose.face, s.props]) }
+  for (const d of ev.diagnostics) problems.push({ code: `PLAN_${d.code}`, severity: d.severity === 'error' || FAILS.includes(d.code) ? 'error' : d.severity === 'info' ? 'info' : 'warning', detail: `${sc.actors ? `${d.actor}: ` : ''}${(d.frame / ev.fps).toFixed(2)} s${d.target ? ` (${d.target})` : ''}: ${d.suggestion}` })
+  const key = (w: ReturnType<typeof ev.sample>) => JSON.stringify([Object.keys(w.actors), Object.values(w.actors).map(s => [s.pose.root, s.pose.local, s.pose.face]), w.props])
+  const rec = (f: number) => key(ev.sample(f))
   const frames = [...new Set([0, ev.frames - 1, Math.floor(ev.frames / 2), ...Array.from({ length: 12 }, (_, i) => Math.floor(((i + 0.5) * ev.frames) / 12))])]
   const forward = frames.map(rec), reverse = [...frames].reverse().map(rec).reverse()
   if (forward.some((x, i) => x !== reverse[i])) problems.push({ code: 'NONDETERMINISTIC', detail: 'sampling order changed a pose' })
-  const fresh = evaluateScene(sc)
-  if (frames.some(f => JSON.stringify((({ pose, props }) => [pose.root, pose.local, pose.face, props])(fresh.sample(f))) !== rec(f))) problems.push({ code: 'NONDETERMINISTIC', detail: 'a second evaluation gave different poses' })
+  const fresh = evaluateWorld(sc)
+  if (frames.some(f => key(fresh.sample(f)) !== rec(f))) problems.push({ code: 'NONDETERMINISTIC', detail: 'a second evaluation gave different poses' })
   for (let f = 0; f < ev.frames; f++) if (rec(f).includes('null')) { problems.push({ code: 'NON_FINITE', detail: `frame ${f}` }); break }
-  return { ok: !problems.some(p => (p.severity ?? 'error') === 'error'), problems, info: { diagnostics: ev.diagnostics.map(d => `${d.severity}:${d.code}@${(d.frame / ev.fps).toFixed(2)}s`), frames: ev.frames, fps: ev.fps } }
+  return { ok: !problems.some(p => (p.severity ?? 'error') === 'error'), problems, info: { diagnostics: ev.diagnostics.map(d => `${sc.actors ? `${d.actor}:` : ''}${d.severity}:${d.code}@${(d.frame / ev.fps).toFixed(2)}s`), frames: ev.frames, fps: ev.fps, actors: ev.ids } }
 }
 
 export type MediaOptions = { blankFraction?: number; frozenRun?: number; frozenFraction?: number; motionEpsilon?: number; requireReferences?: boolean }

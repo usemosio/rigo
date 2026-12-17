@@ -1,0 +1,59 @@
+// Multi-actor scenes (scene({ actors }) + evaluateWorld): validation, targets on actors, ownership, determinism.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { scene, evaluateScene, evaluateWorld, type SceneSpec } from '../src/scene/index.ts'
+import type { CharacterSpec } from '../src/index.ts'
+import stylized from '../examples/foundations/stylized.character.json' with { type: 'json' }
+import cartoon from '../examples/foundations/cartoon.character.json' with { type: 'json' }
+import stickman from '../examples/foundations/stickman.character.json' with { type: 'json' }
+import cup from '../examples/scenes/pak-arif-cup.scene.ts'
+
+const table = { center: [0, 0.735, 0] as [number, number, number], size: [1.2, 0.046, 0.4] as [number, number, number] }
+const objects = [{ id: 'cup', shape: { kind: 'cylinder' as const, radius: 0.036, height: 0.095 }, at: [0.15, 0.8055, -0.05] as [number, number, number] }]
+const base: SceneSpec = {
+  duration: 8, fps: 30, size: [640, 360], table, objects,
+  actors: {
+    arif: { character: stylized as CharacterSpec, start: { at: [-2, 1], facing: Math.PI / 2 }, walks: [{ to: 'table', at: 0.3 }], actions: [{ object: 'cup', hand: 'L', use: 'drink', start: 4, end: 7.8 }], looks: [{ at: { actor: 'joni' }, start: 2.5, end: 3.8 }] },
+    joni: { character: cartoon as CharacterSpec, start: { at: [0, -0.7] }, looks: [{ at: { actor: 'arif' }, start: 0.5, end: 7.5 }], actions: [{ gesture: 'wave', hand: 'R', start: 2, end: 3, target: { actor: 'arif' } }] },
+    ujang: { character: stickman as CharacterSpec, start: { at: [2.2, 1.4], facing: -Math.PI / 2 }, walks: [{ to: { actor: 'arif', distance: 1.1 }, at: 3.2 }] },
+  },
+}
+
+test('multi-actor scene(): precise errors', () => {
+  const a = base.actors!
+  assert.throws(() => scene({ ...base, character: stylized as CharacterSpec }), /either character/)
+  assert.throws(() => scene({ ...base, actors: { ...a, joni: { ...a.joni, looks: [{ at: { actor: 'budi' }, start: 0, end: 1 }] } } }), /actors\.joni\.looks\[0\]\.at targets actor "budi"/)
+  assert.throws(() => scene({ ...base, actors: { ...a, joni: { ...a.joni, looks: [{ at: { actor: 'joni' }, start: 0, end: 1 }] } } }), /cannot target itself/)
+  assert.throws(() => scene({ ...base, actors: { ...a, joni: { ...a.joni, walks: [{ to: 'table', at: 0 }], actions: [{ object: 'cup', start: 5, end: 7 }] } } }), /handled by arif .* and joni .* at the same time/)
+  assert.throws(() => scene({ ...base, actors: { ...a, arif: { ...a.arif, walks: [{ to: { actor: 'ujang' }, at: 0.3 }], actions: [] } } }), /cycle: .*arif → ujang → arif|cycle: .*ujang → arif → ujang/)
+  assert.throws(() => scene({ duration: 2, character: stylized as CharacterSpec, looks: [{ at: { actor: 'x' }, start: 0, end: 1 }] }), /single-actor scene/)
+  assert.throws(() => evaluateScene(scene(base)), /evaluateWorld/)
+})
+
+test('evaluateWorld: targets on actors, ownership, determinism in any order', () => {
+  const w = evaluateWorld(base), w2 = evaluateWorld(base)
+  assert.deepEqual(w.ids, ['arif', 'joni', 'ujang'])
+  assert.ok(!w.diagnostics.some(d => d.severity === 'error'), JSON.stringify(w.diagnostics))
+  // ujang walked towards arif and stopped ~1.1 m from him, facing him.
+  const end = w.sample(w.frames - 1), U = end.actors.ujang.world.pelvis.p, A = end.actors.arif.world.pelvis.p
+  assert.ok(Math.abs(Math.hypot(U[0] - A[0], U[2] - A[2]) - 1.1) < 0.25, `distance ${Math.hypot(U[0] - A[0], U[2] - A[2])}`)
+  // The cup belongs to arif while he drinks and rests otherwise; the world props follow its owner.
+  assert.equal(w.owner('cup', 6 * 30), 'arif'); assert.equal(w.owner('cup', 1 * 30), undefined)
+  assert.deepEqual(w.sample(180).props.cup, w.actors.arif.sample(180).props.cup)
+  assert.ok(w.sample(180).props.cup.p[1] > objects[0].at[1] + 0.05, 'cup lifted while drinking')
+  // joni's gaze follows arif: his eyes turn as arif walks in (gaze channels change between 1 s and 2.5 s).
+  const gaze = (f: number) => w.sample(f).actors.joni.pose.face['eye.x'] ?? 0
+  assert.notEqual(gaze(30).toFixed(3), gaze(75).toFixed(3))
+  const key = (e: typeof w, f: number) => JSON.stringify(e.sample(f))
+  const fr = [0, 199, 57, 238, 120, 13]
+  assert.deepEqual(fr.map(f => key(w, f)), [...fr].reverse().map(f => key(w2, f)).reverse())
+  assert.equal(JSON.stringify(w.view(100, 16 / 9)), JSON.stringify(w2.view(100, 16 / 9)))
+})
+
+test('a single-actor scene through evaluateWorld is exactly evaluateScene', () => {
+  const w = evaluateWorld(cup), e = evaluateScene(cup)
+  for (const f of [0, 150, 359]) {
+    assert.equal(JSON.stringify(w.sample(f).actors[w.ids[0]]), JSON.stringify(e.sample(f)))
+    assert.equal(JSON.stringify(w.view(f, 9 / 16)), JSON.stringify(e.view(f, 9 / 16)))
+  }
+})

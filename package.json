@@ -37,7 +37,8 @@
     "doctor": "node src/cli/main.ts doctor",
     "test:integration": "node tools/integration.ts",
     "test:player": "node tools/player-lifecycle.ts",
-    "docs:characters": "node tools/character-docs.ts"
+    "docs:characters": "node tools/character-docs.ts",
+    "test:three": "node tools/three-native.ts"
   },
   "dependencies": {
     "three": "^0.172.0"
@@ -102,6 +103,11 @@
       "source": "./src/player/index.ts",
       "types": "./dist/src/player/index.d.ts",
       "default": "./dist/src/player/index.js"
+    },
+    "./three": {
+      "source": "./src/three/index.ts",
+      "types": "./dist/src/three/index.d.ts",
+      "default": "./dist/src/three/index.js"
     },
     "./player/boot": {
       "source": "./src/player/boot.ts",

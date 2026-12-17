@@ -42,7 +42,8 @@ export type GestureAction = {
 }
 export type ArmAction = HandleAction | GestureAction
 /** Scene gaze cue: look at a world point (e.g. the camera) for a while; eyes lead, the head follows. */
-export type LookCue = { readonly at: V3; readonly start: number; readonly end: number }
+/** A gaze cue in frames. `track` (seconds → point) follows a moving target, e.g. another actor's head; `at` is used otherwise. */
+export type LookCue = { readonly at: V3; readonly start: number; readonly end: number; readonly track?: (seconds: number) => V3 }
 export type HandlingInput = {
   readonly fps: number
   readonly objects: readonly HandledObject[]
@@ -891,7 +892,7 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
     let best: { at: V3; w: number } | undefined
     for (const lc of plan.looks) {
       const t0 = lc.start / fps, t1 = lc.end / fps, w = smoother((tt - t0) / 0.3) - smoother((tt - (t1 - 0.3)) / 0.3)
-      if (w > 0 && (!best || w > best.w)) best = { at: lc.at, w }
+      if (w > 0 && (!best || w > best.w)) best = { at: lc.track ? lc.track(tt) : lc.at, w }
     }
     const acts = plan.actions
     if (acts.length) {

@@ -105,6 +105,35 @@ Bundle it (esbuild) into the project's `shared/` folder, put the canvas between 
 GSAP. With a 3D background, pass the same `camera: (t) => ({ position, target, fov })` to `mountMosio` and to the 3D
 layer so the character stands in that world. Seeking is pure, so `"seek": "direct"` works. Details: [mosio.md](mosio.md).
 
+## 4b. Directing the acting (you are the director)
+
+You decide every emotion, gesture, reaction and its timing while writing the scene. Rigo plays it back exactly:
+it does no inference at runtime.
+- **One clear intention per beat.** Give each line a facial cue that matches its subtext, not only its words:
+  `expressions: [{ name: 'nervous', start, end }]`. The catalog has 40 names (`FACIAL_EXPRESSION_NAMES`): curious,
+  skeptical, pleading, relieved, wistful, proud, shy, amused, confused, pensive, …
+- **Beats punctuate:** `{ name: 'wink' | 'raise_eyebrows' | 'eyeroll' | 'look_down', start }` play their own short
+  envelope. Use one or two per line at most.
+- **Head gestures carry yes, no and doubt:** `head: [{ gesture: 'nod' | 'nod_small' | 'shake' | 'tilt' | 'bow', at }]`,
+  one at a time. Put them on the stressed word or just after it.
+- **The listener matters as much as the speaker.** Set `listen: true` on everyone in a dialogue: they look at the
+  speaker, nod at phrase ends, and flash their brows at questions. Then add the one reaction that tells the story
+  (a surprise, a skeptical brow), placed 0.2–0.4 s after the line that causes it.
+- **Change emotion on a cut or a turn, not mid-word.** Overlap an expression change by about 0.3 s with the line
+  that causes it.
+- **Close-ups need a face cue.** A neutral face in a close-up reads as dead. In a wide shot, the body (acting poses,
+  gestures) carries more than the face.
+- **Exaggerate in proportion to the style.** Cartoon faces take `amount: 1–1.3` and `acting: { energy: 1.2 }`;
+  calm or holding scenes take `timing: 'smooth'`.
+- **Full control when you need it:**
+  - `aus: { AU1: 0.5, AU12_L: 0.4 }` builds your own expression;
+  - `faceKeys` and `poseKeys` key any channel or joint;
+  - overrides always win, and blend back afterwards.
+- **Check close-ups in stills:** brows, lids, the mouth during speech, and gaze direction.
+
+Example: `examples/acting/dialog.scene.ts`. Details, precedence and extension points: `docs/API.md`
+(Levels of control; Acting direction) and [acting-style.md](acting-style.md).
+
 ## 5. Troubleshooting
 
 | Symptom | Fix |
@@ -129,7 +158,12 @@ layer so the character stands in that world. Seeking is pure, so `"seek": "direc
 - **Speech:** lip-sync from `text` is approximate; pass `phones` from your TTS (`phonesFromAlignment(alignment, offset)` for ElevenLabs timestamps). Rigo plays no audio.
 - **Cameras:** the scene file's own camera is orthographic. Perspective cameras and cuts are yours (Three.js or
   Mosio).
-- **Setup time:** evaluating the story takes about 0.5–2 s per scene.
+- **Setup time:** evaluating the story takes about 0.5–4 s per scene on a laptop-class CPU, and longer with object
+  handling and handovers (planning searches the arm paths).
+- **Known look issues:**
+  - The cartoon foundation's cap brim can show a stray line in profile.
+  - The far eye can poke past the head outline in steep three-quarter views on the cartoon and stylized faces.
+  - Check close-ups in stills.
 
 # Shot API (multi-actor, other characters and styles)
 

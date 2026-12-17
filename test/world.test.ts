@@ -224,3 +224,60 @@ test('an object put somewhere else is taken from there next (single actor, and a
   for (let f = 1; f < w.frames; f++) { const p = w.sample(f).props.cup.p; assert.ok(Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]) < 0.07, `jump at ${f}`); prev = p }
   assert.ok(w.sample(15 * 30).props.cup.p[1] > 0.85, 'joni lifts it from where arif put it')
 })
+
+// FACS catalog, head gestures, listening, and low-level overrides.
+test('facial catalog: names, custom AUs, beats, speech precedence, precise errors', () => {
+  const base = { duration: 6, fps: 30, size: [320, 240] as [number, number], character: cartoon as CharacterSpec }
+  const ev = evaluateScene({ ...base, expressions: [{ name: 'skeptical', start: 0.5, end: 3 }, { name: 'wink', start: 4 }, { aus: { AU12_L: 0.6 }, start: 5, end: 6 }] })
+  const f1 = ev.sampleAt(2).pose.face, f2 = ev.sampleAt(4.3).pose.face
+  assert.ok((f1['brow.L'] ?? 0) - (f1['brow.R'] ?? 0) > 0.3, 'skeptical raises one brow')
+  assert.ok((f2['lid.L'] ?? 0) > 0.8 && (f2['lid.R'] ?? 0) < 0.3, 'wink closes one eye')
+  assert.ok((ev.sampleAt(5.1).pose.face['lid.L'] ?? 0) < 0.3, 'the wink beat is over')
+  assert.ok((ev.sampleAt(5.6).pose.face.smile ?? 0) > 0.2)
+  // While speaking, the mouth part of an expression gives way to the lip-sync.
+  const quiet = evaluateScene({ ...base, expressions: [{ name: 'curious', start: 0, end: 6 }] }), talking = evaluateScene({ ...base, expressions: [{ name: 'curious', start: 0, end: 6 }], speech: [{ start: 1, end: 5, text: 'aaaa aaaa' }] })
+  assert.ok(Math.abs((quiet.sampleAt(3).pose.face['brow.L'] ?? 0) - (talking.sampleAt(3).pose.face['brow.L'] ?? 0)) < 1e-9, 'brows unaffected by speech')
+  assert.throws(() => scene({ ...base, expressions: [{ name: 'skeptic', start: 0, end: 1 }] }), /unknown expression "skeptic" \(did you mean "skeptical"\?\)/)
+  assert.throws(() => scene({ ...base, expressions: [{ aus: { AU99: 1 }, start: 0, end: 1 }] }), /unknown Action Unit AU99/)
+  // Classic names keep their classic preset (backward compatible).
+  const happy = evaluateScene({ ...base, expressions: [{ name: 'happy', start: 0, end: 6 }] }).sampleAt(3).pose.face.smile ?? 0
+  assert.ok(Math.abs(happy - 0.62) < 0.05, `classic happy ${happy}`)
+})
+
+test('head gestures: a nod pitches the head down and back; overlaps refused; deterministic', () => {
+  const base = { duration: 4, fps: 30, size: [320, 240] as [number, number], character: stylized as CharacterSpec, blinks: false as const }
+  const plain = evaluateScene(base), nod = evaluateScene({ ...base, head: [{ gesture: 'nod', at: 1 }] })
+  const fwdY = (e: typeof plain, t: number) => { const q = e.sampleAt(t).world.head.q, x = q[0], y = q[1], z = q[2], w = q[3]; return 2 * (y * z - w * x) }
+  assert.ok(fwdY(nod, 1.26) < fwdY(plain, 1.26) - 0.1, 'head pitched down at the nod')
+  assert.ok(Math.abs(fwdY(nod, 2.5) - fwdY(plain, 2.5)) < 1e-9, 'back after the nod')
+  assert.equal(JSON.stringify(nod.sampleAt(1.3)), JSON.stringify(evaluateScene({ ...base, head: [{ gesture: 'nod', at: 1 }] }).sampleAt(1.3)))
+  assert.throws(() => scene({ ...base, head: [{ gesture: 'shake', at: 1 }, { gesture: 'nod', at: 1.5 }] }), /one head gesture at a time/)
+  assert.throws(() => scene({ ...base, head: [{ gesture: 'nood', at: 1 }] }), /did you mean "nod"/)
+})
+
+test('overrides: faceKeys and poseKeys win over procedural motion, blend back, follow held objects, stay seekable', () => {
+  const base = { duration: 5, fps: 30, size: [320, 240] as [number, number], character: stylized as CharacterSpec, blinks: false as const, expressions: [{ name: 'happy' as const, start: 0, end: 5 }] }
+  const ev = evaluateScene({ ...base, faceKeys: [{ channel: 'smile', keys: [[1, -0.8], [2, -0.8]] }, { channel: 'body.stretch', keys: [[3, 0.3]], ease: 'step' }], poseKeys: [{ joint: 'elbow.R', keys: [[1, [-1.2, 0, 0]], [2, [-1.2, 0, 0]]] }] })
+  const plain = evaluateScene(base)
+  assert.ok(Math.abs((ev.sampleAt(1.5).pose.face.smile ?? 0) + 0.8) < 1e-9, 'override wins inside the keys')
+  assert.ok(Math.abs((ev.sampleAt(2.5).pose.face.smile ?? 0) - (plain.sampleAt(2.5).pose.face.smile ?? 0)) < 1e-9, 'procedural after the blend')
+  assert.ok(Math.abs((ev.sampleAt(3).pose.face['body.stretch'] ?? 0) - 0.3) < 1e-9)
+  const w = (e: typeof ev, t: number) => e.sampleAt(t).world['wrist.R'].p
+  assert.ok(Math.hypot(...w(ev, 1.5).map((v, i) => v - w(plain, 1.5)[i]) as [number, number, number]) > 0.05, 'elbow override moves the hand')
+  assert.ok(Math.hypot(...ev.sampleAt(1.5).sockets['grip.R'].map((v, i) => v - w(ev, 1.5)[i]) as [number, number, number]) < 0.2, 'sockets follow the overridden pose')
+  assert.equal(JSON.stringify(ev.sampleAt(1.7)), JSON.stringify(evaluateScene({ ...base, faceKeys: [{ channel: 'smile', keys: [[1, -0.8], [2, -0.8]] }, { channel: 'body.stretch', keys: [[3, 0.3]], ease: 'step' }], poseKeys: [{ joint: 'elbow.R', keys: [[1, [-1.2, 0, 0]], [2, [-1.2, 0, 0]]] }] }).sampleAt(1.7)))
+})
+
+test('listening: nods at the speaker\'s phrase ends and looks at them, never over authored cues', () => {
+  const spec: SceneSpec = { duration: 8, fps: 30, size: [320, 240], actors: {
+    a: { character: stylized as CharacterSpec, start: { at: [-0.6, 0], facing: 1.3 }, speech: [{ start: 0.5, end: 3, text: 'Halo, apa kabar? Aku baik.' }] },
+    b: { character: cartoon as CharacterSpec, start: { at: [0.6, 0], facing: -1.3 }, listen: true, head: [{ gesture: 'shake', at: 2.5 }] },
+  } }
+  const w = evaluateWorld(spec), bs = w.actors.b.scene
+  const nods = (bs.head ?? []).filter(h => h.gesture === 'nod_small')
+  assert.ok(nods.length >= 1, JSON.stringify(bs.head))
+  assert.ok((bs.head ?? []).some(h => h.gesture === 'shake' && h.at === 2.5), 'authored gesture kept')
+  assert.ok((bs.expressions ?? []).some(e => e.name === 'raise_eyebrows'), 'brow flash after the question')
+  assert.ok((bs.looks ?? []).some(l => typeof l.at === 'object' && !Array.isArray(l.at) && (l.at as { actor: string }).actor === 'a'))
+  assert.throws(() => scene({ duration: 2, character: stylized as CharacterSpec, listen: true } as SceneSpec), /single-actor scene/)
+})

@@ -8,13 +8,16 @@
 import { character, type CharacterSpec } from '../author/character.ts'
 import { rigFromRecipe } from '../core/recipe.ts'
 import { EXPRESSIONS, NEUTRAL } from '../core/face.ts'
-import { type Anchor, type V3, compose, invert, qY } from '../core/math.ts'
+import { type Anchor, type Q, type V3, compose, invert, qMul, qNorm, qSlerp, qX, qY, qZ } from '../core/math.ts'
+import { socketPoint, worldJoints } from '../core/rig.ts'
 import type { Diagnostic, Pose, Recipe, Rig } from '../core/types.ts'
 import type { Shape } from '../core/grasp.ts'
 import { type ArmAction, type GestureName, type HandleAction, type HandledObject, type Presentation, type Support, RECEIVE_HOLD_U, realTime, warpFor } from '../core/handling.ts'
 import { handlingPerformance, type HandlingPerformance, type HandlingSample } from '../locomotion/performance.ts'
 import { capabilities, withSceneDefaults, type SceneActionName } from '../characters/capabilities.ts'
 import { actingProblems, cartoonActing, type ActingOptions } from '../acting/cartoon.ts'
+import { applyFacs, headAt, isFacialExpression, unknownAus, FACIAL_EXPRESSIONS, HEAD_GESTURES, HEAD_GESTURE_NAMES, headGestureDuration, type FacsCue, type HeadCue } from '../acting/facs.ts'
+export { AU_CHANNELS, FACIAL_EXPRESSIONS, FACIAL_EXPRESSION_NAMES, HEAD_GESTURES, HEAD_GESTURE_NAMES, facsToChannels } from '../acting/facs.ts'
 export { ACTING_POSES, ACTING_POSE_NAMES, actingProblems, cuesFromSpeech, type ActingCue, type ActingOptions, type ActingPose, type ActingPoseName } from '../acting/cartoon.ts'
 import { evaluateShot, performance as shotPerformance, shot, fixedCamera } from '../shot.ts'
 import { sample as sampleShot } from '../core/sample.ts'
@@ -108,7 +111,28 @@ export type Walk = {
 export type Look = { readonly at: Point | string | ActorRef; readonly start: number; readonly end: number }
 
 export type ExpressionName = 'neutral' | 'happy' | 'joy' | 'surprise' | 'sad' | 'angry' | 'laugh'
-export type ExpressionCue = { readonly name: ExpressionName; readonly amount?: number; readonly start: number; readonly end: number }
+/**
+ * A facial expression from `start` to `end` (seconds). `name` is one of the classic presets (happy, joy, surprise,
+ * sad, angry, laugh, neutral) or one of the FACS catalog (FACIAL_EXPRESSION_NAMES: curious, skeptical, wistful,
+ * pleading, wink, raise_eyebrows, …); or give `aus` (Action Unit weights, e.g. { AU1: 0.4, AU12_L: 0.3 }) for your
+ * own. Catalog beats (wink, raise_eyebrows, …) play their own envelope from `start`, so `end` is optional for them.
+ */
+export type ExpressionCue = { readonly name?: ExpressionName | (string & {}); readonly aus?: Readonly<Record<string, number>>; readonly amount?: number; readonly start: number; readonly end?: number }
+/** A head gesture (HEAD_GESTURE_NAMES: nod, nod_small, shake, tilt, bow) at `at` seconds; `amount` scales, `speed` > 1 is faster. */
+export type HeadGesture = HeadCue
+/**
+ * Low-level override of face channels with keyframes `[seconds, value]` (deterministic, seekable). Between its first
+ * and last key the channel follows the keys exactly ('smooth' or 'linear' between keys, 'step' holds); outside, it
+ * blends back to the procedural value over `blend` seconds (default 0.2). Any channel, including custom ones and
+ * `body.stretch` (squash and stretch, + stretches).
+ */
+export type FaceKeys = { readonly channel: string; readonly keys: readonly (readonly [number, number])[]; readonly ease?: 'smooth' | 'linear' | 'step'; readonly blend?: number }
+/**
+ * Low-level override of a joint's local rotation with keyframes `[seconds, [x, y, z]]` (radians, XYZ Euler).
+ * 'add' (default) adds to the procedural rotation; 'set' replaces it. Joints: the rig's ids (pelvis, spine, chest,
+ * neck, head, shoulder.L/R, elbow.L/R, wrist.L/R, hip.L/R, knee.L/R, ankle.L/R). Outside the keys it blends back.
+ */
+export type PoseKeys = { readonly joint: string; readonly keys: readonly (readonly [number, readonly [number, number, number]])[]; readonly mode?: 'add' | 'set'; readonly ease?: 'smooth' | 'linear' | 'step'; readonly blend?: number }
 
 /** One phoneme (IPA-like, as produced by common TTS aligners) from `start` to `end` seconds. */
 export type Phone = readonly [start: number, end: number, phone: string]
@@ -149,6 +173,12 @@ export type SceneSpec = {
   readonly actions?: readonly SceneAction[]
   readonly looks?: readonly Look[]
   readonly expressions?: readonly ExpressionCue[]
+  /** Head gestures from the catalog (nod, nod_small, shake, tilt, bow). One at a time. */
+  readonly head?: readonly HeadGesture[]
+  /** Low-level face channel keyframes; they win over everything procedural (see FaceKeys). */
+  readonly faceKeys?: readonly FaceKeys[]
+  /** Low-level joint rotation keyframes; applied after every procedural layer (see PoseKeys). */
+  readonly poseKeys?: readonly PoseKeys[]
   /** 'auto' (default): natural blinking; or the blink times in seconds; or false. */
   readonly blinks?: 'auto' | readonly number[] | false
   readonly speech?: readonly SpeechLine[]
@@ -175,6 +205,12 @@ export type SceneSpec = {
 export type Scene = SceneSpec & { readonly kind: 'rigo.scene'; readonly version: typeof SCENE_VERSION; readonly fps: number; readonly size: readonly [number, number]; readonly frames: number }
 
 const isGestureAction = (a: SceneAction): a is Gesture => 'gesture' in a
+/** ' (did you mean "x"?)' for a close name, else ''. */
+function near(name: string, names: readonly string[]): string {
+  const lev = (a: string, b: string) => { const d = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { let p = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (a[i - 1] === b[j - 1] ? 0 : 1)); p = t } } return d[b.length] }
+  const best = [...names].sort((a, b) => lev(name, a) - lev(name, b))[0]
+  return best && lev(name, best) <= Math.max(2, name.length / 3) ? ` (did you mean "${best}"?)` : ''
+}
 
 /** Times (seconds) of a give action: the object reaches the handover point, the giver's fingers start and finish opening. */
 export function giveMarks(g: { readonly start: number; readonly end: number }) {
@@ -300,7 +336,24 @@ function checkActor(spec: SceneSpec, a: ActorSpec, where: string, fail: (m: stri
   }
   const acting = (a as ActorSpec).acting ?? (where ? undefined : spec.acting)
   if (acting !== undefined && acting !== 'cartoon') { if (!acting || typeof acting !== 'object') fail(`${at('acting')} must be 'cartoon' or { style: 'cartoon', … }`); const bad = actingProblems(acting, spec.duration); if (bad.length) fail(`${at('acting')}: ${bad.join('; ')}`) }
-  for (const [i, e] of (a.expressions ?? []).entries()) { inTime(at(`expressions[${i}]`), e.start, e.end); if (!(e.name in EXPRESSIONS)) fail(`${at(`expressions[${i}]`)}: unknown expression "${e.name}" (${Object.keys(EXPRESSIONS).join(', ')})`) }
+  for (const [i, e] of (a.expressions ?? []).entries()) {
+    const w = at(`expressions[${i}]`), legacy = e.name !== undefined && e.name in EXPRESSIONS && !e.aus, beat = e.name !== undefined && FACIAL_EXPRESSIONS[e.name]?.kind === 'beat'
+    if (e.name === undefined && !e.aus) fail(`${w}: give a name or aus`)
+    if (e.name !== undefined && !(e.name in EXPRESSIONS) && !isFacialExpression(e.name)) { const all = [...Object.keys(EXPRESSIONS), ...Object.keys(FACIAL_EXPRESSIONS)]; fail(`${w}: unknown expression "${e.name}"${near(e.name, all)} (${all.join(', ')})`) }
+    if (e.aus) { const bad = unknownAus(e.aus); if (bad.length) fail(`${w}.aus: unknown Action Unit ${bad.join(', ')} (AU1, AU2, AU4–AU7, AU9, AU10, AU12, AU14, AU15, AU17–AU20, AU23, AU25, AU26, AU43, AU61–AU64; _L/_R for one side)`) }
+    if (legacy || e.end !== undefined || !beat) inTime(w, e.start, e.end ?? (beat ? spec.duration : e.start + 2))
+    else if (!(e.start >= 0 && e.start < spec.duration)) fail(`${w}.start must be inside the scene`)
+  }
+  const heads = [...(a.head ?? [])].map((h, i) => ({ h, i })).sort((x, y) => x.h.at - y.h.at)
+  for (const { h, i } of heads) {
+    if (!HEAD_GESTURES[h.gesture]) fail(`${at(`head[${i}]`)}: unknown head gesture "${h.gesture}"${near(h.gesture, HEAD_GESTURE_NAMES)} (${HEAD_GESTURE_NAMES.join(', ')})`)
+    if (!(h.at >= 0 && h.at < spec.duration)) fail(`${at(`head[${i}]`)}.at must be inside the scene`)
+    if (h.speed !== undefined && !(h.speed > 0.2 && h.speed <= 4)) fail(`${at(`head[${i}]`)}.speed must be in (0.2, 4]`)
+  }
+  for (let k = 1; k < heads.length; k++) { const p = heads[k - 1], q = heads[k]; if (p.h.at + headGestureDuration(p.h) > q.h.at + 1e-9) fail(`${at(`head[${p.i}]`)} (${p.h.gesture}, until ${(p.h.at + headGestureDuration(p.h)).toFixed(2)} s) and ${at(`head[${q.i}]`)} overlap; one head gesture at a time: start the second later or speed the first up`) }
+  for (const [i, k] of (a.faceKeys ?? []).entries()) { if (typeof k.channel !== 'string' || !k.keys?.length) fail(`${at(`faceKeys[${i}]`)} needs a channel and at least one key`); for (let j = 1; j < k.keys.length; j++) if (!(k.keys[j][0] > k.keys[j - 1][0])) fail(`${at(`faceKeys[${i}]`)}.keys must be in increasing time order`) }
+  for (const [i, k] of (a.poseKeys ?? []).entries()) { if (typeof k.joint !== 'string' || !k.keys?.length) fail(`${at(`poseKeys[${i}]`)} needs a joint and at least one key`); for (let j = 1; j < k.keys.length; j++) if (!(k.keys[j][0] > k.keys[j - 1][0])) fail(`${at(`poseKeys[${i}]`)}.keys must be in increasing time order`) }
+  if ((a as ActorSpec).listen !== undefined && !actors) fail(`${at('listen')}: listening reacts to other actors; this is a single-actor scene`)
   for (const [i, l] of (a.looks ?? []).entries()) { inTime(at(`looks[${i}]`), l.start, l.end); ref(at(`looks[${i}].at`), l.at) }
   if ((a.walks ?? []).length && caps.actions.walk.support === 'unsupported') fail(`${at('walks')}: character "${a.character.id}" cannot walk (${caps.actions.walk.note})`)
   for (const [i, w] of (a.walks ?? []).entries()) {
@@ -321,6 +374,15 @@ export type ActorSpec = {
   readonly actions?: readonly SceneAction[]
   readonly looks?: readonly Look[]
   readonly expressions?: readonly ExpressionCue[]
+  readonly head?: readonly HeadGesture[]
+  readonly faceKeys?: readonly FaceKeys[]
+  readonly poseKeys?: readonly PoseKeys[]
+  /**
+   * Multi-actor scenes: listen while others speak. The listener looks at whoever is speaking (unless a look of yours
+   * covers that time), gives small nods at the ends of their phrases and a brow flash at their questions. Your own
+   * cues (looks, head, expressions) win. `nods: false` keeps the gaze only.
+   */
+  readonly listen?: boolean | { readonly nods?: boolean; readonly gaze?: boolean }
   readonly blinks?: 'auto' | readonly number[] | false
   readonly speech?: readonly SpeechLine[]
   /** Experimental: acting style for this actor (see SceneSpec.acting). */
@@ -488,7 +550,10 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   })
   const blinks = sc.blinks === false ? [] : Array.isArray(sc.blinks) ? sc.blinks : autoBlinks(sc.seed ?? 1, sc.duration)
   const phones: Phone[] = (sc.speech ?? []).flatMap(l => l.phones ?? (l.text ? phonesFromText(l.text, l.start, l.end) : []))
-  const cues = sc.expressions ?? []
+  // Classic presets (byte-identical to before) and FACS catalog cues (catalog names or custom Action Units).
+  const isLegacy = (c: ExpressionCue) => c.name !== undefined && c.name in EXPRESSIONS && !c.aus
+  const cues = (sc.expressions ?? []).filter(isLegacy) as (ExpressionCue & { name: string; end: number })[]
+  const facs: FacsCue[] = (sc.expressions ?? []).filter(c => !isLegacy(c))
   const face = (t: number, engine: Readonly<Record<string, number>>, m: HandlingSample['metrics']): Record<string, number> => {
     const f: Record<string, number> = { ...NEUTRAL }
     for (const c of cues) {
@@ -504,6 +569,7 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
     if (m.sip > 0) { f['lid.L'] += 0.45 * m.sip; f['lid.R'] += 0.45 * m.sip; f['mouth.round'] = Math.max(f['mouth.round'], 0.55 * m.sip); f['mouth.open'] = Math.max(f['mouth.open'], 0.12 * m.sip); f.smile *= 1 - 0.7 * m.sip }
     f['brow.L'] += 0.3 * (m.lean ?? 0)
     if (phones.length) lipSync(f, t, phones)
+    if (facs.length) { let sp = 0; for (const [a, b] of phones) if (t > a - 0.08 && t < b + 0.08) { sp = 1; break } applyFacs(f, facs, t, sp) }
     return f
   }
   const clampFrame = (n: number) => Math.min(frames - 1, Math.max(0, n))
@@ -513,7 +579,7 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   const busy = (side: 'L' | 'R', tt: number) => Math.max(0, ...(sc.actions ?? []).filter(x => handOf(x) === side).map(x => Math.min(clampU((tt - x.start! + 0.35) / 0.35), clampU((x.end + 0.35 - tt) / 0.35))))
   const headScale = (recipe as { style?: { figure?: { head?: { scale?: [number, number, number] } } } }).style?.figure?.head?.scale
   const act = actingOpt ? cartoonActing(rig, actingOpt, sc.speech ?? [], sc.seed ?? 1, busy, { headScale }) : undefined
-  const sample = (n0: number): SceneFrame => {
+  const sample0 = (n0: number): SceneFrame => {
     if (!Number.isFinite(n0)) throw new Error(`scene: frame ${n0} is not a number`)
     const n = clampFrame(n0), t = n / fps
     const s = perf.sample(n)
@@ -531,6 +597,48 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
     }
     return { frame: n, t, pose: { ...s.pose, face: f }, world: s.world, sockets: s.sockets, props: s.props, metrics: s.metrics }
   }
+  // Directed head gestures and low-level overrides, applied last (precedence: motion < acting < expressions < head
+  // gestures < poseKeys / faceKeys). Pure functions of time, so frames stay seekable and deterministic.
+  const heads = sc.head ?? [], fkeys = sc.faceKeys ?? [], pkeys = sc.poseKeys ?? []
+  const keyTrack = <T,>(keys: readonly (readonly [number, T])[], t: number, ease: string | undefined, blend: number, mix: (a: T, b: T, u: number) => T): { v: T; w: number } => {
+    const first = keys[0], last = keys[keys.length - 1]
+    const w = t < first[0] ? smoother(t, first[0] - blend, first[0]) : t > last[0] ? 1 - smoother(t, last[0], last[0] + blend) : 1
+    if (t <= first[0]) return { v: first[1], w }
+    if (t >= last[0]) return { v: last[1], w }
+    let i = 0; while (keys[i + 1][0] <= t) i++
+    const a = keys[i], b = keys[i + 1], u = (t - a[0]) / (b[0] - a[0])
+    return { v: ease === 'step' ? a[1] : mix(a[1], b[1], ease === 'linear' ? u : u * u * (3 - 2 * u)), w }
+  }
+  const finish = (fr: SceneFrame): SceneFrame => {
+    if (!heads.length && !fkeys.length && !pkeys.length) return fr
+    const t = fr.t, local: Record<string, Anchor> = { ...fr.pose.local }
+    let moved = false
+    const rot = (id: string, q: Q) => { const b = local[id]; if (b) { local[id] = { p: b.p, q: qNorm(qMul(b.q, q)) }; moved = true } }
+    if (heads.length) {
+      const h = headAt(heads, t)
+      if (h.pitch || h.yaw || h.roll) { rot('neck', qMul(qX(0.3 * h.pitch), qY(0.3 * h.yaw))); rot('head', qMul(qMul(qX(0.7 * h.pitch), qY(0.7 * h.yaw)), qZ(h.roll))) }
+      if (h.body) { rot('spine', qX(0.6 * h.body)); rot('chest', qX(0.4 * h.body)) }
+    }
+    for (const k of pkeys) {
+      const b = local[k.joint]; if (!b) continue
+      const r = keyTrack(k.keys, t, k.ease, k.blend ?? 0.2, (x, y, u) => [x[0] + (y[0] - x[0]) * u, x[1] + (y[1] - x[1]) * u, x[2] + (y[2] - x[2]) * u] as const)
+      if (r.w <= 0) continue
+      const e = (v: readonly number[], w: number) => qMul(qMul(qX(v[0] * w), qY(v[1] * w)), qZ(v[2] * w))
+      local[k.joint] = { p: b.p, q: k.mode === 'set' ? qNorm(qSlerp(b.q, e(r.v, 1), r.w)) : qNorm(qMul(b.q, e(r.v, r.w))) }; moved = true
+    }
+    const face = { ...fr.pose.face }
+    for (const k of fkeys) { const r = keyTrack(k.keys, t, k.ease, k.blend ?? 0.2, (x, y, u) => x + (y - x) * u); if (r.w > 0) face[k.channel] = (face[k.channel] ?? 0) * (1 - r.w) + r.v * r.w }
+    if (!moved) return { ...fr, pose: { ...fr.pose, face } }
+    const pose: Pose = { ...fr.pose, local, face }, world = worldJoints(rig, pose)
+    const sockets: Record<string, V3> = {}
+    for (const id of Object.keys(rig.sockets)) { const p = socketPoint(rig, world, id); if (p) sockets[id] = p }
+    // An object in a hand follows the overridden wrist.
+    let props = fr.props
+    const m = fr.metrics
+    if (m.object && m.hand && fr.props[m.object]) { const w = `wrist.${m.hand}`; props = { ...fr.props, [m.object]: compose(world[w], compose(invert(fr.world[w]), fr.props[m.object])) } }
+    return { ...fr, pose, world, sockets, props }
+  }
+  const sample = (n: number): SceneFrame => finish(sample0(n))
   const keys: readonly CameraKey[] = Array.isArray(sc.camera) ? [...sc.camera].sort((a, b) => a.at - b.at) : [{ at: 0, aim: 'body', size: rig.height * 1.3, angle: 0 }]
   const view = (n: number, aspect: number, adjust: ViewAdjust = {}): View => {
     const s = perf.sample(clampFrame(n)), t = clampFrame(n) / fps, w = s.world, m = s.metrics

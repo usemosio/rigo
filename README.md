@@ -146,4 +146,13 @@ npm run test:integration                # clean install → pack → consumer �
 node src/cli/main.ts render examples/benchmarks/c-street-food.ts
 ```
 
-In the repository: status, measurements and known limitations in `docs/EVIDENCE.md` and `docs/M8-BENCHMARKS.md`.
+In the repository: the current status, evidence and known limitations are in `docs/v55/REPORT.md` (V5.5). Earlier
+milestones are in `docs/v54/`, `docs/v53/`, `docs/EVIDENCE.md` and `docs/M8-BENCHMARKS.md`.
+
+Known limitations (V5.5):
+- Characters do not steer around each other or obstacles. `ACTORS_OVERLAP` and `ACTOR_IN_TABLE` say when.
+- One table per scene.
+- A handover is between two hands.
+- Lip-sync is exact only with `phones` (from your TTS timing). From text it is approximate.
+- Stickman and blocky use the simpler motion path: no object handling.
+- No license has been chosen yet (`docs/LICENSING.md`).

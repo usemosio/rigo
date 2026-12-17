@@ -5,7 +5,7 @@
 | Use | Needs |
 |---|---|
 | Core only (`compile`, `sample`, authoring, verification of plans) | Node >= 20.19 (CI tests 22 and 24). No runtime dependencies. |
-| Rendering in your own page (`@usemosio/rigo/render`) | a browser with WebGL + `three` (peer range 0.170–0.179; tested with 0.172) |
+| Rendering in your own page (`@usemosio/rigo/render`) | a browser with WebGL + `three` (required peer `>=0.170 <0.188`; tested with r172 and r187) |
 | CLI preview / still / render | `esbuild` (>= 0.20, tested 0.24) and `playwright` (>= 1.40, tested 1.63) as optional peers + Chromium |
 | MP4 export and media verification | `ffmpeg` and `ffprobe` on PATH (or `FFMPEG_PATH` / `FFPROBE_PATH`) |
 | Developing Rigo itself (tests run `.ts` directly) | Node >= 22.18 |

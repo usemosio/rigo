@@ -11,7 +11,7 @@ import { EXPRESSIONS, NEUTRAL } from '../core/face.ts'
 import { type Anchor, type V3, compose, invert, qY } from '../core/math.ts'
 import type { Diagnostic, Pose, Recipe, Rig } from '../core/types.ts'
 import type { Shape } from '../core/grasp.ts'
-import { type ArmAction, type GestureName, type HandledObject, type Presentation, type Support, RECEIVE_HOLD_U, realTime, warpFor } from '../core/handling.ts'
+import { type ArmAction, type GestureName, type HandleAction, type HandledObject, type Presentation, type Support, RECEIVE_HOLD_U, realTime, warpFor } from '../core/handling.ts'
 import { handlingPerformance, type HandlingPerformance, type HandlingSample } from '../locomotion/performance.ts'
 import { capabilities, withSceneDefaults, type SceneActionName } from '../characters/capabilities.ts'
 import { actingProblems, cartoonActing, type ActingOptions } from '../acting/cartoon.ts'
@@ -463,6 +463,15 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   const actions: ArmAction[] = (sc.actions ?? []).map(a => isGestureAction(a)
     ? { gesture: a.gesture, hand: a.hand, start: a.start * fps, end: a.end * fps, target: pointOf(a.target, a.start + 0.4), cycles: a.cycles }
     : { object: a.object, hand: a.hand, start: a.start! * fps, end: a.end * fps, use: a.use, present: a.present, ...handoverOf(a, objects) })
+  // Single-actor scenes: an object put somewhere else (place) is taken from there next time.
+  if (!(sc.actions ?? []).some(a => (a as { [HANDOVER]?: unknown })[HANDOVER])) {
+    const loc = new Map<string, Anchor>()
+    actions.map((a, i) => ({ a, i })).filter(x => !('gesture' in x.a)).sort((x, y) => x.a.start - y.a.start).forEach(({ a, i }) => {
+      const h = a as HandleAction, here = loc.get(h.object)
+      if (here) actions[i] = { ...h, from: here, to: h.to ?? here }
+      const end = (actions[i] as HandleAction).to; if (end) loc.set(h.object, end)
+    })
+  }
   const start = sc.start?.at ?? [0, 0]
   const walks = sc.walks ?? []
   const first = walks[0]

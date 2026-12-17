@@ -145,12 +145,25 @@ export function evaluateWorld(input: SceneSpec | Scene): WorldEvaluation {
     detail.set(`${p.receiver}|${p.ri}`, { from: { p: H, q }, to: place ? { p: place, q } : undefined, pause: tm.pause, avoid })
     released.set(`${p.giver}|${p.gi}`, tm.released); released.set(`${p.receiver}|${p.ri}`, tm.released)
   }
-  const withHandovers = (id: string, a: ActorSpec): ActorSpec => !involved.has(id) ? a : { ...a, actions: (a.actions ?? []).map((x, i) => { const dd = detail.get(`${id}|${i}`); return dd ? { ...x, [HANDOVER]: dd } as unknown as SceneAction : x }) }
+  // An object moved by an earlier action (a handover, a place) is taken from where it was left, by any actor.
+  {
+    const loc = new Map<string, Anchor>(), restOf = (o: string) => { const x = (sc.objects ?? []).find(y => y.id === o)!; return { p: [x.at[0], x.at[1], x.at[2]] as V3, q: qY(x.yaw ?? 0) } }
+    const all = ids.flatMap(id => (specs[id].actions ?? []).flatMap((x, i) => isHand(x) ? [{ id, i, x }] : [])).sort((a, b) => a.x.start - b.x.start || Number(!!a.x.give) - Number(!!b.x.give))
+    for (const { id, i, x } of all) {
+      const key = `${id}|${i}`, dd = detail.get(key), here = loc.get(x.object)
+      if (here && !dd?.from) detail.set(key, { ...dd, from: here, ...(dd?.to || x.give ? {} : { to: x.place ? { p: [x.place[0], x.place[1], x.place[2]], q: here.q } : here }) })
+      const now = detail.get(key)
+      if (x.give) continue // the receive (from) takes over; its place is where the object ends
+      const end = now?.to ?? (x.place ? { p: [x.place[0], x.place[1], x.place[2]] as V3, q: (now?.from ?? restOf(x.object)).q } : now?.from)
+      if (end) loc.set(x.object, end)
+    }
+  }
+  const withHandovers = (id: string, a: ActorSpec): ActorSpec => !detail.size || ![...detail.keys()].some(k => k.startsWith(`${id}|`)) ? a : { ...a, actions: (a.actions ?? []).map((x, i) => { const dd = detail.get(`${id}|${i}`); return dd ? { ...x, [HANDOVER]: dd } as unknown as SceneAction : x }) }
 
   // Pass 2, "final": actors with targets on other actors (or a handover), evaluated against the others' motion. The rest reuse pass 1.
   const actors: Record<string, SceneEvaluation> = {}
   const order = [...ids].sort((a, b) => Number(pairs.some(p => p.receiver === a)) - Number(pairs.some(p => p.receiver === b)))
-  for (const id of order) actors[id] = hasTargets(specs[id]) || involved.has(id) ? evaluateScene(actorScene(id, withHandovers(id, specs[id]), { walks: resolvedWalks(id) }), hasTargets(specs[id]) ? track : undefined) : motionOf(id)
+  for (const id of order) actors[id] = hasTargets(specs[id]) || involved.has(id) || [...detail.keys()].some(k => k.startsWith(`${id}|`)) ? evaluateScene(actorScene(id, withHandovers(id, specs[id]), { walks: resolvedWalks(id) }), hasTargets(specs[id]) ? track : undefined) : motionOf(id)
   // A handover that cannot happen (either hand cannot reach the point) is an error: the object would float.
   for (const p of pairs) for (const [who, i] of [[p.giver, p.gi], [p.receiver, p.ri]] as const) {
     const x = specs[who].actions![i] as HandleObject

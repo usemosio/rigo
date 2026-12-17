@@ -3,7 +3,7 @@
 // fingers that are checked against an object are exactly the fingers that are drawn.
 // Proportions follow the clothed-arm study of the Pak Arif V5 reference (hand length b, fingers along −Y,
 // palm facing −s·X, thumb towards +Z); the articulation idea is from procedural-arm-rig (no code copied).
-import { type Q, type V3, add, qMul, qRotate, qX, qZ } from './math.ts'
+import { type Anchor, type Q, type V3, add, dot, len, qConj, qMul, qRotate, qX, qZ, scale, sub, transformPoint } from './math.ts'
 import { sideSign } from './rig.ts'
 import type { Rig, Side } from './types.ts'
 
@@ -68,6 +68,24 @@ export function thumbFrames(m: HandModel, pose: HandPose['thumb']): { proximal: 
   const q1 = qEulerXYZ(pose.x, 0, pose.z)
   const o2 = add(m.thumb.base, qRotate(q1, m.thumb.tipJoint)), q2 = qMul(q1, qZ(pose.tip))
   return { proximal: { origin: m.thumb.base, q: q1 }, distal: { origin: o2, q: q2 } }
+}
+
+/**
+ * Approximate signed distance (metres, < 0 inside) from a world point to a posed hand: finger capsules, palm and
+ * thumb ellipsoids. Used to keep one hand's fingers out of another hand (a handover).
+ */
+export function handSdf(m: HandModel, wrist: Anchor, p: HandPose): (q: V3) => number {
+  const caps: { a: V3; b: V3; r: number }[] = []
+  m.fingers.forEach((f, i) => { for (const c of fingerChain(m, f, p.spread, p.curls[i])) caps.push({ a: transformPoint(wrist, c.start), b: transformPoint(wrist, c.end), r: c.radius }) })
+  const th = thumbFrames(m, p.thumb)
+  const ells: { c: V3; q: Q; r: V3 }[] = [...m.palm.map(e => ({ c: transformPoint(wrist, e.center), q: wrist.q, r: e.radii }))]
+  for (const [fr, e] of [[th.proximal, m.thumb.proximal], [th.distal, m.thumb.distal]] as const) ells.push({ c: transformPoint(wrist, add(fr.origin, qRotate(fr.q, e.center))), q: qMul(wrist.q, fr.q), r: e.radii })
+  return (x: V3) => {
+    let d = Infinity
+    for (const c of caps) { const ab = sub(c.b, c.a), t = Math.max(0, Math.min(1, dot(sub(x, c.a), ab) / Math.max(1e-12, dot(ab, ab)))); d = Math.min(d, len(sub(x, add(c.a, scale(ab, t)))) - c.r) }
+    for (const e of ells) { const l = qRotate(qConj(e.q), sub(x, e.c)), k = Math.hypot(l[0] / e.r[0], l[1] / e.r[1], l[2] / e.r[2]); d = Math.min(d, (k - 1) * Math.min(e.r[0], e.r[1], e.r[2])) }
+    return d
+  }
 }
 
 /** Channel names for one hand's articulated pose in Pose.face. */

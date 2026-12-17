@@ -123,10 +123,10 @@ layer so the character stands in that world. Seeking is pure, so `"seek": "direc
 
 ## 6. Limitations
 
-- **Characters:** any number per scene (`actors`). No handovers, no automatic avoidance between characters, one table.
+- **Characters:** any number per scene (`actors`), one table. Handover between two actors: `give` + `from` (production.md). Characters do not steer around each other: `ACTORS_OVERLAP` / `ACTOR_IN_TABLE` warn with the time.
 - **Objects:** box, cylinder or sphere, one hand per object. Handling needs articulated hands (stylized, cartoon);
   stickman and blocky use the basic motion path (Experimental): a simpler walk, no objects, no fists.
-- **Speech:** lip-sync from `text` is approximate; pass `phones` from your TTS. Rigo plays no audio.
+- **Speech:** lip-sync from `text` is approximate; pass `phones` from your TTS (`phonesFromAlignment(alignment, offset)` for ElevenLabs timestamps). Rigo plays no audio.
 - **Cameras:** the scene file's own camera is orthographic. Perspective cameras and cuts are yours (Three.js or
   Mosio).
 - **Setup time:** evaluating the story takes about 0.5–2 s per scene.

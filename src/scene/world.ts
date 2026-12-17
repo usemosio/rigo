@@ -2,8 +2,10 @@
 // motion system as a single-actor scene); this module resolves what connects them: targets on other actors (look,
 // point, walk towards), the shared objects (one owner at a time) and the world camera.
 import type { Anchor, Diagnostic } from '../core/index.ts'
-import type { V3 } from '../core/math.ts'
-import { SCENE_VERSION, evaluateScene, isScene, scene, type ActorRef, type ActorSpec, type CameraAim, type CameraKey, type FloorPoint, type HandleObject, type Scene, type SceneEvaluation, type SceneFrame, type SceneSpec, type View, type ViewAdjust, type Walk, type WalkToActor } from './index.ts'
+import { type V3, dist, qY } from '../core/math.ts'
+import { halfHeight } from '../core/grasp.ts'
+import { type HandModel, type HandPose, handSdf } from '../core/handmodel.ts'
+import { HANDOVER, SCENE_VERSION, evaluateScene, isScene, receiveTiming, scene, type ActorRef, type HandoverDetail, type ReceiveObject, type SceneAction, type ActorSpec, type CameraAim, type CameraKey, type FloorPoint, type HandleObject, type Scene, type SceneEvaluation, type SceneFrame, type SceneSpec, type View, type ViewAdjust, type Walk, type WalkToActor } from './index.ts'
 
 export type WorldFrame = {
   readonly frame: number
@@ -70,6 +72,16 @@ export function evaluateWorld(input: SceneSpec | Scene): WorldEvaluation {
     })
     walksOf.set(id, out); return out
   }
+  // Handovers: a give on one actor, the matching receive (from) on another.
+  const isHand = (x: SceneAction): x is HandleObject => 'object' in x
+  const pairs: { giver: string; gi: number; receiver: string; ri: number; object: string }[] = []
+  for (const id of ids) (specs[id].actions ?? []).forEach((x, gi) => {
+    if (!isHand(x) || !x.give) return
+    const receiver = x.give.actor, ri = (specs[receiver].actions ?? []).findIndex(y => isHand(y) && (y as unknown as ReceiveObject).from === id && y.object === x.object)
+    pairs.push({ giver: id, gi, receiver, ri, object: x.object })
+  })
+  const involved = new Set(pairs.flatMap(p => [p.giver, p.receiver]))
+  const isHandover = (x: SceneAction) => isHand(x) && (!!x.give || typeof (x as unknown as ReceiveObject).from === 'string')
   const hasTargets = (a: ActorSpec) => (a.looks ?? []).some(l => isRef(l.at)) || (a.actions ?? []).some(x => 'gesture' in x && isRef(x.target))
   function motionOf(id: string): SceneEvaluation {
     let ev = motion.get(id); if (ev) return ev
@@ -77,7 +89,7 @@ export function evaluateWorld(input: SceneSpec | Scene): WorldEvaluation {
     ev = evaluateScene(actorScene(id, a, {
       walks: resolvedWalks(id),
       looks: (a.looks ?? []).filter(l => !isRef(l.at)),
-      actions: (a.actions ?? []).map(x => 'gesture' in x && isRef(x.target) ? { ...x, target: undefined } : x),
+      actions: (a.actions ?? []).filter(x => !isHandover(x)).map(x => 'gesture' in x && isRef(x.target) ? { ...x, target: undefined } : x),
     }))
     motion.set(id, ev); return ev
   }
@@ -99,19 +111,87 @@ export function evaluateWorld(input: SceneSpec | Scene): WorldEvaluation {
     const x = Math.min(frames - 1, Math.max(0, seconds * fps)), i = Math.floor(x), j = Math.min(frames - 1, i + 1), u = x - i
     return [arr[i * 3] + (arr[j * 3] - arr[i * 3]) * u, arr[i * 3 + 1] + (arr[j * 3 + 1] - arr[i * 3 + 1]) * u, arr[i * 3 + 2] + (arr[j * 3 + 2] - arr[i * 3 + 2]) * u]
   }
-  // Pass 2, "final": actors with targets on other actors, evaluated against the others' motion. The rest reuse pass 1.
-  const actors: Record<string, SceneEvaluation> = {}
-  for (const id of ids) actors[id] = hasTargets(specs[id]) ? evaluateScene(actorScene(id, specs[id], { walks: resolvedWalks(id) }), track) : motionOf(id)
+  // Handover points from where the two stand (pass 1) when the giver holds the object out.
+  const apart = new Map<string, { d: number; ok: number }>(), detail = new Map<string, HandoverDetail>(), extraDiags: Diagnostic[] = [], released = new Map<string, number>()
+  for (const p of pairs) {
+    const g = specs[p.giver].actions![p.gi] as HandleObject, r = specs[p.receiver].actions![p.ri] as HandleObject
+    const tm = receiveTiming(g, r.end), gH = g.hand ?? 'L', rH = r.hand ?? 'L'
+    const gEv = motionOf(p.giver), rEv = motionOf(p.receiver)
+    const gs = gEv.sampleAt(tm.open).world[`shoulder.${gH}`].p, rs = rEv.sampleAt(tm.open).world[`shoulder.${rH}`].p
+    const armG = gEv.rig.dims.upperArm + gEv.rig.dims.forearm, armR = rEv.rig.dims.upperArm + rEv.rig.dims.forearm
+    const o = (sc.objects ?? []).find(x => x.id === p.object)!, q = qY(o.yaw ?? 0), half = halfHeight(o.shape)
+    const tb = sc.table, top = tb ? tb.center[1] + tb.size[1] / 2 : 0
+    let H: V3 = g.give!.at ? [g.give!.at[0], g.give!.at[1], g.give!.at[2]] : [(gs[0] + rs[0]) / 2, (gs[1] + rs[1]) / 2 - 0.35 * (armG + armR) / 2, (gs[2] + rs[2]) / 2]
+    if (tb && !g.give!.at) H = [H[0], Math.max(H[1], top + half + 0.15), H[2]]
+    apart.set(`${p.giver}|${p.receiver}|${p.object}`, { d: dist(gs, rs), ok: 0.9 * (armG + armR) })
+    // Where the receiver puts it down: the table under the handover point, a little towards the receiver.
+    let place: V3 | undefined = r.place ? [r.place[0], r.place[1], r.place[2]] : undefined
+    if (!place && tb) {
+      const pel = rEv.sampleAt(r.end).world.pelvis.p, dx = pel[0] - H[0], dz = pel[2] - H[2], dl = Math.hypot(dx, dz) || 1
+      const c = Math.cos(tb.yaw ?? 0), sn = Math.sin(tb.yaw ?? 0), ox = H[0] + (dx / dl) * 0.12 - tb.center[0], oz = H[2] + (dz / dl) * 0.12 - tb.center[2]
+      const m = Math.max(0.06, 1.3 * (o.shape.kind === 'box' ? Math.max(o.shape.size[0], o.shape.size[2]) / 2 : o.shape.radius))
+      const lx = Math.max(-tb.size[0] / 2 + m, Math.min(tb.size[0] / 2 - m, c * ox - sn * oz)), lz = Math.max(-tb.size[2] / 2 + m, Math.min(tb.size[2] / 2 - m, sn * ox + c * oz))
+      place = [tb.center[0] + c * lx + sn * lz, top + half, tb.center[2] - sn * lx + c * lz]
+    }
+    // While both hold it, the receiver's fingers close onto the object or the giver's hand, whichever comes first.
+    const giver = p.giver, win = [tm.start, tm.released + 0.1], cacheH = new Map<number, (x: V3) => number>()
+    const avoid = (t: number) => {
+      if (t < win[0] || t > win[1]) return undefined
+      const f = Math.round(t * fps); let fn = cacheH.get(f)
+      if (!fn) { const perf = actors[giver].performance as unknown as { plan: { hands: Record<'L' | 'R', HandModel> }; sample(f: number): { world: Record<string, Anchor>; hands: Record<'L' | 'R', HandPose> } }, s = perf.sample(f); fn = handSdf(perf.plan.hands[gH], s.world[`wrist.${gH}`], s.hands[gH]); cacheH.set(f, fn) }
+      return fn
+    }
+    detail.set(`${p.giver}|${p.gi}`, { to: { p: H, q }, give: true })
+    detail.set(`${p.receiver}|${p.ri}`, { from: { p: H, q }, to: place ? { p: place, q } : undefined, pause: tm.pause, avoid })
+    released.set(`${p.giver}|${p.gi}`, tm.released); released.set(`${p.receiver}|${p.ri}`, tm.released)
+  }
+  const withHandovers = (id: string, a: ActorSpec): ActorSpec => !involved.has(id) ? a : { ...a, actions: (a.actions ?? []).map((x, i) => { const dd = detail.get(`${id}|${i}`); return dd ? { ...x, [HANDOVER]: dd } as unknown as SceneAction : x }) }
 
-  const holds = ids.flatMap(id => (specs[id].actions ?? []).filter((a): a is HandleObject => 'object' in a).map(a => ({ id, o: a.object, a: a.start, b: a.end })))
+  // Pass 2, "final": actors with targets on other actors (or a handover), evaluated against the others' motion. The rest reuse pass 1.
+  const actors: Record<string, SceneEvaluation> = {}
+  const order = [...ids].sort((a, b) => Number(pairs.some(p => p.receiver === a)) - Number(pairs.some(p => p.receiver === b)))
+  for (const id of order) actors[id] = hasTargets(specs[id]) || involved.has(id) ? evaluateScene(actorScene(id, withHandovers(id, specs[id]), { walks: resolvedWalks(id) }), hasTargets(specs[id]) ? track : undefined) : motionOf(id)
+  // A handover that cannot happen (either hand cannot reach the point) is an error: the object would float.
+  for (const p of pairs) for (const [who, i] of [[p.giver, p.gi], [p.receiver, p.ri]] as const) {
+    const x = specs[who].actions![i] as HandleObject
+    const pa = (actors[who].performance as unknown as { plan?: { actions: readonly { object: string; start: number; reachable: boolean }[] } }).plan?.actions.find(a => a.object === x.object && Math.abs(a.start - x.start * fps) < 1e-6)
+    if (pa && !pa.reachable) extraDiags.push({ code: 'HANDOVER_INCOMPLETE', actor: who, frame: Math.round(x.start * fps), target: p.object, severity: 'error', observed: +(apart.get(`${p.giver}|${p.receiver}|${p.object}`)?.d ?? 0).toFixed(3), unit: 'm', suggestion: `${who} cannot reach the handover point of "${p.object}", so the handover does not happen (shoulders ${apart.get(`${p.giver}|${p.receiver}|${p.object}`)?.d.toFixed(2)} m apart). Bring ${p.giver} and ${p.receiver} closer (about ${apart.get(`${p.giver}|${p.receiver}|${p.object}`)?.ok.toFixed(2)} m or less), or set give: { at } where both can reach.` })
+  }
+
+  // Space: bodies that pass through each other or through the table (sampled every 0.1 s, one report per pair).
+  {
+    const step = Math.max(1, Math.round(fps / 10)), radius = (id: string) => Math.max(0.12, (actors[id].rig.dims.torsoDepth ?? 0.15) * 1.05)
+    const tb = sc.table, seen = new Set<string>()
+    for (let f = 0; f < frames; f += step) {
+      const pos = ids.map(id => actors[id].sample(f).world.pelvis.p)
+      for (let i = 0; i < ids.length; i++) {
+        for (let j = i + 1; j < ids.length; j++) {
+          const key = `${ids[i]}|${ids[j]}`, gap = Math.hypot(pos[i][0] - pos[j][0], pos[i][2] - pos[j][2]) - radius(ids[i]) - radius(ids[j])
+          if (gap < 0 && !seen.has(key)) { seen.add(key); extraDiags.push({ code: 'ACTORS_OVERLAP', actor: ids[i], frame: f, target: ids[j], observed: +(-gap).toFixed(3), unit: 'm', severity: 'warning', suggestion: `${ids[i]} and ${ids[j]} overlap by ${(-gap * 100).toFixed(0)} cm at ${(f / fps).toFixed(1)} s (characters do not steer around each other). Move a start point or a walk, time the walks so they do not cross, or use walks: [{ to: { actor, distance } }].` }) }
+        }
+        if (tb && !seen.has(`${ids[i]}|table`)) {
+          const c = Math.cos(tb.yaw ?? 0), sn = Math.sin(tb.yaw ?? 0), dx = pos[i][0] - tb.center[0], dz = pos[i][2] - tb.center[2]
+          const lx = Math.abs(c * dx - sn * dz) - tb.size[0] / 2, lz = Math.abs(sn * dx + c * dz) - tb.size[2] / 2
+          const out = Math.hypot(Math.max(0, lx), Math.max(0, lz)) + Math.min(0, Math.max(lx, lz)) - radius(ids[i]) * 0.8
+          if (out < 0) { seen.add(`${ids[i]}|table`); extraDiags.push({ code: 'ACTOR_IN_TABLE', actor: ids[i], frame: f, target: 'table', observed: +(-out).toFixed(3), unit: 'm', severity: 'warning', suggestion: `${ids[i]}'s body is ${(-out * 100).toFixed(0)} cm inside the table at ${(f / fps).toFixed(1)} s. Walks go straight: route around the table with an extra floor point, or move the start/stand point.` }) }
+        }
+      }
+    }
+  }
+
+  // Ownership: who holds each object when. A give holds until the giver's fingers have opened; its receive from then.
+  const holds = ids.flatMap(id => (specs[id].actions ?? []).flatMap((a, i) => isHand(a) ? [{ id, o: a.object, a: a.give ? a.start : released.get(`${id}|${i}`) ?? a.start, b: a.give ? released.get(`${id}|${i}`) ?? a.end : a.end }] : []))
   const clamp = (n: number) => Math.min(frames - 1, Math.max(0, n))
   const owner = (o: string, n: number) => { const t = clamp(n) / fps; return holds.find(h => h.o === o && t >= h.a && t <= h.b)?.id }
+  // Not held: where the last holder left it (its own evaluation keeps it there), else where the scene put it.
+  const lastHolder = (o: string, t: number) => { let best: { id: string; b: number } | undefined; for (const h of holds) if (h.o === o && h.b < t && (!best || h.b > best.b)) best = h; return best?.id }
   const sample = (n: number): WorldFrame => {
     if (!Number.isFinite(n)) throw new Error(`scene: frame ${n} is not a number`)
     const fr: Record<string, SceneFrame> = {}
     for (const id of ids) fr[id] = actors[id].sample(n)
     const first = fr[ids[0]], props: Record<string, Anchor> = { ...first.props }
-    for (const o of sc.objects ?? []) { const who = owner(o.id, n); if (who) props[o.id] = fr[who].props[o.id] }
+    const t = clamp(n) / fps
+    for (const o of sc.objects ?? []) { const who = owner(o.id, n) ?? lastHolder(o.id, t); if (who) props[o.id] = fr[who].props[o.id] }
     return { frame: first.frame, t: first.t, actors: fr, props }
   }
   const keys: readonly CameraKey[] | undefined = Array.isArray(sc.camera) ? [...sc.camera].sort((a, b) => a.at - b.at) : undefined
@@ -142,7 +222,7 @@ export function evaluateWorld(input: SceneSpec | Scene): WorldEvaluation {
   }
   return {
     scene: sc, fps, frames, duration: sc.duration, ids, actors,
-    diagnostics: ids.flatMap(id => actors[id].diagnostics.map(d => ({ ...d, actor: id }))),
+    diagnostics: [...ids.flatMap(id => actors[id].diagnostics.map(d => ({ ...d, actor: id }))), ...extraDiags],
     owner, sample, sampleAt: sec => sample(sec * fps), view,
   }
 }
@@ -152,7 +232,7 @@ export function worldOf(ev: SceneEvaluation): WorldEvaluation {
   const sc = ev.scene, fps = ev.fps, frames = ev.frames, id = sc.character?.id ?? 'lead'
   return {
     scene: sc, fps, frames, duration: sc.duration, ids: [id], actors: { [id]: ev }, diagnostics: ev.diagnostics,
-    owner: (o, n) => { const t = Math.min(frames - 1, Math.max(0, n)) / fps; return (sc.actions ?? []).some(a => 'object' in a && a.object === o && t >= a.start && t <= a.end) ? id : undefined },
+    owner: (o, n) => { const t = Math.min(frames - 1, Math.max(0, n)) / fps; return (sc.actions ?? []).some(a => 'object' in a && a.object === o && t >= (a.start ?? 0) && t <= a.end) ? id : undefined },
     sample: n => { const s = ev.sample(n); return { frame: s.frame, t: s.t, actors: { [id]: s }, props: s.props } },
     sampleAt: sec => { const s = ev.sampleAt(sec); return { frame: s.frame, t: s.t, actors: { [id]: s }, props: s.props } },
     view: ev.view,

@@ -126,3 +126,85 @@ test('acting hands never go through the head (big-headed and normal characters, 
     assert.ok(worst < 0.004, `${ch.id}: a hand is ${(worst * 1000).toFixed(0)} mm inside the head (${at})`)
   }
 })
+
+// Handover: a give on one actor and a receive (from) on the other.
+import { handSdf, handSurface } from '../src/core/handmodel.ts'
+import { sdfFn } from '../src/core/grasp.ts'
+import { transformPoint } from '../src/core/math.ts'
+const hoObjects = [{ id: 'cup', shape: { kind: 'cylinder' as const, radius: 0.036, height: 0.095 }, at: [0.12, 0.8055, -0.08] as [number, number, number] }]
+const handover: SceneSpec = {
+  duration: 13, fps: 30, size: [640, 360], table, objects: hoObjects,
+  actors: {
+    joni: { character: cartoon as CharacterSpec, start: { at: [0.05, -0.5], facing: 0 }, actions: [{ object: 'cup', hand: 'R', start: 1, end: 6.5, give: { actor: 'arif' } }] },
+    arif: { character: stylized as CharacterSpec, start: { at: [0.05, 0.52], facing: Math.PI }, actions: [{ object: 'cup', hand: 'R', from: 'joni', end: 12.5, use: 'drink' }] },
+  },
+}
+
+test('handover: precise errors', () => {
+  const a = handover.actors!
+  assert.throws(() => scene({ ...handover, actors: { ...a, arif: { ...a.arif, actions: [{ object: 'cup', hand: 'R', from: 'joni', start: 2, end: 12.5 }] } } }), /start is derived/)
+  assert.throws(() => scene({ ...handover, actors: { ...a, joni: { ...a.joni, actions: [{ object: 'cup', hand: 'R', start: 1, end: 6.5 }] } } }), /joni needs exactly one action .*give: \{ actor: 'arif' \}/)
+  assert.throws(() => scene({ ...handover, actors: { ...a, arif: { ...a.arif, actions: [] } } }), /arif needs an action \{ object: 'cup', from: 'joni', end \}/)
+  assert.throws(() => scene({ ...handover, actors: { ...a, arif: { ...a.arif, actions: [{ object: 'cup', hand: 'R', from: 'joni', end: 6 }] } } }), /needs at least .* as its end/)
+  assert.throws(() => scene({ ...handover, actors: { ...a, joni: { ...a.joni, actions: [{ object: 'cup', hand: 'R', start: 1, end: 6.5, use: 'drink', give: { actor: 'arif' } }] } } }), /cannot also drink/)
+  assert.throws(() => scene({ duration: 8, table, objects: hoObjects, character: stylized as CharacterSpec, actions: [{ object: 'cup', start: 1, end: 6, give: { actor: 'x' } }] }), /single-actor scene/)
+  assert.throws(() => scene({ duration: 8, table, objects: hoObjects, character: stylized as CharacterSpec, actions: [{ object: 'cup', start: 1, end: 6, place: [2, 0.8, 0] }] }), /must be on the table top/)
+})
+
+test('handover: derived timing, ownership, a still object at the exchange, no hand in a hand or in the cup, deterministic', () => {
+  const sc = scene(handover), r = sc.actors!.arif.actions![0] as { start: number }
+  assert.ok(r.start > 3 && r.start < 4.5, `derived start ${r.start}`)
+  const w = evaluateWorld(sc), w2 = evaluateWorld(handover)
+  assert.ok(!w.diagnostics.some(d => d.severity !== 'info'), JSON.stringify(w.diagnostics))
+  assert.equal(w.owner('cup', 20), undefined); assert.equal(w.owner('cup', 100), 'joni'); assert.equal(w.owner('cup', 300), 'arif'); assert.equal(w.owner('cup', 385), undefined)
+  // The object never jumps (≤ 5 cm per frame, the speed of a normal lift) and ends where arif put it down, on the table.
+  let prev = w.sample(0).props.cup.p
+  for (let f = 1; f < w.frames; f++) { const p = w.sample(f).props.cup.p; assert.ok(Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]) < 0.05, `jump at ${f}`); prev = p }
+  assert.ok(Math.abs(prev[1] - 0.8055) < 1e-6 && Math.hypot(prev[0] - 0.12, prev[2] + 0.08) > 0.1, `placed at ${prev}`)
+  // From arif's contact to joni's release the object is held still at the handover point (both evaluations agree).
+  const still = w.actors.joni.sample(150).props.cup.p
+  for (let f = 150; f <= 175; f++) { const j = w.actors.joni.sample(f).props.cup.p, a = w.actors.arif.sample(f).props.cup.p; assert.ok(Math.hypot(j[0] - still[0], j[1] - still[1], j[2] - still[2]) < 1e-3 && Math.hypot(a[0] - still[0], a[1] - still[1], a[2] - still[2]) < 1e-3, `frame ${f}`) }
+  // Neither hand enters the other or the cup while both hold it.
+  let inHand = 0, inCup = 0
+  for (let f = 130; f < 200; f += 2) {
+    const cs = sdfFn(hoObjects[0].shape, w.sample(f).props.cup)
+    for (const [A, B] of [['arif', 'joni'], ['joni', 'arif']]) {
+      const pa = w.actors[A].performance as any, pb = w.actors[B].performance as any, sa = pa.sample(f), sb = pb.sample(f)
+      const sd = handSdf(pb.plan.hands.R, sb.world['wrist.R'], sb.hands.R)
+      for (const v of handSurface(pa.plan.hands.R, sa.hands.R, true)) { const p = transformPoint(sa.world['wrist.R'], v); inHand = Math.max(inHand, -sd(p)); inCup = Math.max(inCup, -cs(p)) }
+    }
+  }
+  assert.ok(inHand < 5e-4 && inCup < 5e-4, `hand in hand ${inHand}, hand in cup ${inCup}`)
+  const fr = [0, 330, 160, 90, 175, 389]
+  assert.deepEqual(fr.map(f => JSON.stringify(w.sample(f))), [...fr].reverse().map(f => JSON.stringify(w2.sample(f))).reverse())
+})
+
+test('handover out of reach is reported as an error with the distance to close', () => {
+  const a = handover.actors!
+  const w = evaluateWorld({ ...handover, actors: { ...a, arif: { ...a.arif, start: { at: [0.05, 1.4], facing: Math.PI } } } })
+  const d = w.diagnostics.find(x => x.code === 'HANDOVER_INCOMPLETE')
+  assert.ok(d && d.severity === 'error' && /closer/.test(d.suggestion), JSON.stringify(w.diagnostics))
+})
+
+test('space: bodies passing through each other or the table are reported with the time and a fix', () => {
+  const w = evaluateWorld({ duration: 3, fps: 30, size: [320, 240], table, actors: {
+    a: { character: stylized as CharacterSpec, start: { at: [-1.5, 1] }, walks: [{ to: [1.5, 1], at: 0.2 }] },
+    b: { character: cartoon as CharacterSpec, start: { at: [0, 1] } },
+    c: { character: stickman as CharacterSpec, start: { at: [0.3, 0] } },
+  } })
+  const o = w.diagnostics.find(d => d.code === 'ACTORS_OVERLAP'), t = w.diagnostics.find(d => d.code === 'ACTOR_IN_TABLE')
+  assert.ok(o && o.actor === 'a' && o.target === 'b' && /do not cross/.test(o.suggestion), JSON.stringify(w.diagnostics))
+  assert.ok(t && t.actor === 'c', JSON.stringify(w.diagnostics))
+})
+
+test('phonesFromAlignment: TTS character timing drives the mouth at the voice\'s exact times', async () => {
+  const { phonesFromAlignment } = await import('../src/scene/index.ts')
+  const al = { characters: ['M', 'a', ' ', 'u', '!'], character_start_times_seconds: [0, 0.1, 0.2, 0.25, 0.4], character_end_times_seconds: [0.1, 0.2, 0.25, 0.4, 0.45] }
+  const ph = phonesFromAlignment(al, 2)
+  assert.deepEqual(ph.map(p => p[2]), ['m', 'a', 'u'])
+  assert.deepEqual(ph.map(p => +p[0].toFixed(3)), [2, 2.1, 2.25])
+  assert.throws(() => phonesFromAlignment({ ...al, character_end_times_seconds: [0] }), /same length/)
+  const ev = evaluateScene({ duration: 3, character: stylized as CharacterSpec, speech: [{ start: 2, phones: ph }] })
+  assert.ok((ev.sampleAt(2.15).pose.face['mouth.open'] ?? 0) > (ev.sampleAt(1).pose.face['mouth.open'] ?? 0) + 0.1)
+  assert.ok((ev.sampleAt(2.03).pose.face['mouth.open'] ?? 1) < 0.1, 'lips sealed on m')
+})

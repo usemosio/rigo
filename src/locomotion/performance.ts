@@ -100,7 +100,7 @@ export function handlingPerformance(rig: Rig, o: HandlingPerformanceOptions): Ha
     const tried = new Set<number>()
     // Greedy, in action order: a step is kept only if the whole performance gets better with it.
     for (let iter = 0; iter < 6; iter++) {
-      const failing = handles.map((a, i) => ({ a, i })).filter(({ a, i }) => !tried.has(i) && built.plan.diagnostics.some(dg => (dg.code === 'UNREACHABLE_TARGET' || dg.code === 'BLOCKED_APPROACH' || dg.code === 'APPROACH_CLEARANCE') && dg.target === a.object && Math.abs(dg.frame - a.start) < 1e-6))
+      const failing = handles.map((a, i) => ({ a, i })).filter(({ a, i }) => !tried.has(i) && !a.from && !a.give && !a.pause && built.plan.diagnostics.some(dg => (dg.code === 'UNREACHABLE_TARGET' || dg.code === 'BLOCKED_APPROACH' || dg.code === 'APPROACH_CLEARANCE') && dg.target === a.object && Math.abs(dg.frame - a.start) < 1e-6))
       if (!failing.length) break
       const { a, i } = failing[0]
       tried.add(i)

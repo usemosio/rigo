@@ -77,6 +77,12 @@ export type ActingOptions = {
   readonly timing?: 'snappy' | 'smooth'
   /** Face life between poses: eyes dart and the brows shift every 0.3–0.8 s (default true). */
   readonly faceLife?: boolean
+  /**
+   * Overlapping action (default true): in a pose change the shoulder leads, the elbow follows ~0.05 s later, the hand
+   * and fingers later still (fingers one after another), the arm that moves less starts a little after the other,
+   * and the hand travels on an outward arc instead of a straight line. false: every joint moves together.
+   */
+  readonly overlap?: boolean
 }
 
 type Line = { readonly start: number; readonly end?: number; readonly text?: string }
@@ -226,15 +232,34 @@ export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[]
   const sideArms = rig.joints.some(j => j.id === 'shoulder.L')
   /** `held`: an object in a hand this frame and how far it is from its rest (metres). Near the table the body acting
    *  fades out, so the hand reaches and releases exactly; once the object is up, the body acts in full. */
-  return (t: number, pose: Pose, face: Record<string, number>, held?: { readonly offset: number }): ActingFrame => {
-    const busyMax = Math.max(clamp(busy('L', t)), clamp(busy('R', t)))
-    const body = 1 - busyMax * (1 - (held ? smoother(clamp((held.offset - 0.02) / 0.26)) : busyMax > 0 ? 0 : 1))
-    // Which cue are we in, and how far from the previous pose?
+  const stateAt = (t: number) => {
     let i = -1; while (i + 1 < cues.length && cues[i + 1].at - 0.1 <= t) i++
     const cur = poseOf(cues[i]), prev = poseOf(cues[i - 1]), w = i >= 0 ? transition(t - cues[i].at, energy, o.timing === 'smooth') : 1
     const next = cues[i + 1], wn = next ? transition(t - next.at, energy, o.timing === 'smooth') : 0
     // Before the next cue starts we are already anticipating it (wn < 0): blend the anticipation into the hold.
-    const from = wn < 0 ? cur : prev, to = wn < 0 ? poseOf(next) : cur, ww = wn < 0 ? wn : w
+    return { i, from: wn < 0 ? cur : prev, to: wn < 0 ? poseOf(next) : cur, ww: wn < 0 ? wn : w }
+  }
+  // Overlapping action: per-joint delays (seconds), shorter with more energy.
+  const overlap = o.overlap !== false, lagK = 1 / Math.max(0.6, energy)
+  const LAG = { elbow: 0.05 * lagK, hand: 0.09 * lagK, finger: 0.022 * lagK, follower: 0.07 * lagK }
+  const armDelta = (a: Arm, b: Arm) => Math.abs(a.abd - b.abd) + Math.abs(a.flex - b.flex) + 0.5 * Math.abs(a.elbow - b.elbow)
+  /** The acted arm at time t with overlapping action: shoulder angles, elbow (later), and an outward arc mid-move. */
+  const armAt = (side: 'L' | 'R', t: number): { arm: Arm; handT: number } => {
+    const now = stateAt(t)
+    if (!overlap) return { arm: mixArm(now.from[side], now.to[side], now.ww), handT: t }
+    const other = side === 'L' ? 'R' : 'L'
+    const follower = armDelta(now.from[side], now.to[side]) + 0.05 < armDelta(now.from[other], now.to[other]) ? LAG.follower : 0
+    const sh = stateAt(t - follower), el = stateAt(t - follower - LAG.elbow)
+    const a = mixArm(sh.from[side], sh.to[side], sh.ww), e = mixArm(el.from[side], el.to[side], el.ww)
+    // Arc: the hand swings out (abduction) in the middle of a move, in proportion to how far the arm travels.
+    const span = armDelta(sh.from[side], sh.to[side]), mid = Math.sin(Math.PI * clamp(sh.ww))
+    return { arm: { ...a, elbow: e.elbow, abd: a.abd + 0.09 * Math.min(1.2, span) * mid }, handT: t - follower - LAG.hand }
+  }
+  return (t: number, pose: Pose, face: Record<string, number>, held?: { readonly offset: number }): ActingFrame => {
+    const busyMax = Math.max(clamp(busy('L', t)), clamp(busy('R', t)))
+    const body = 1 - busyMax * (1 - (held ? smoother(clamp((held.offset - 0.02) / 0.26)) : busyMax > 0 ? 0 : 1))
+    // Which cue are we in, and how far from the previous pose?
+    const { i, from, to, ww } = stateAt(t)
     const P = (k: 'lean' | 'tilt' | 'turn' | 'nod' | 'headTilt' | 'headTurn' | 'stretch') => num(from, k) + (num(to, k) - num(from, k)) * ww
     // Moving hold: never perfectly still.
     const sway = 0.035 * energy * Math.sin(1.3 * t + ph), breath = Math.sin(2.1 * t + ph * 0.7)
@@ -248,15 +273,18 @@ export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[]
     add('head', qMul(qMul(qX(P('nod') + 0.06 * energy * acc), qZ(P('headTilt') + sway * 0.8)), qY(P('headTurn'))))
     if (sideArms) for (const side of ['L', 'R'] as const) {
       const b = clamp(busy(side, t)); if (b >= 1) continue
-      const arm = mixArm(from[side], to[side], ww)
+      const { arm, handT } = armAt(side, t)
       // Hands keep a little life in the hold.
       const life = clearArm(side, { ...arm, flex: arm.flex + 0.05 * energy * Math.sin(1.7 * t + (side === 'L' ? 0 : 2) + ph), elbow: arm.elbow + 0.06 * energy * Math.sin(1.9 * t + (side === 'L' ? 1 : 3) + ph) }, pose, local)
       const q = armQ(side, life), k = 1 - b
       for (const [id, target] of [[`shoulder.${side}`, q.shoulder], [`elbow.${side}`, q.elbow]] as const) { const base = local[id]; if (base) local[id] = { p: base.p, q: qSlerp(base.q, target, k) } }
       // Fingers: the pose's hand shape (articulated hands); open/point channels for simpler hands.
-      const hs = (ww > 0.5 ? to : from)[side].hand
+      // The hand follows the arm, the fingers one after another (index first).
+      const hsAt = (tt: number) => { const st = stateAt(tt); return { hs: (st.ww > 0.5 ? st.to : st.from)[side].hand, ww: st.ww } }
+      const hn = hsAt(handT), hs = hn.hs
       if (hs && b === 0) {
-        const hp = mixHand(handShape(side, 'relaxed', t), handShape(side, hs, t), k * clamp(Math.abs(ww) * 1.4))
+        const hp = mixHand(handShape(side, 'relaxed', t), handShape(side, hs, t), k * clamp(Math.abs(hn.ww) * 1.4))
+        if (overlap) for (let f = 1; f < hp.curls.length; f++) { const hf = hsAt(handT - f * LAG.finger); if (hf.hs) (hp.curls as unknown as number[][])[f] = mixHand(handShape(side, 'relaxed', t), handShape(side, hf.hs, t), k * clamp(Math.abs(hf.ww) * 1.4)).curls[f] as unknown as number[] }
         handPoseToChannels(side, hp, face)
         face[`hand.${side}.open`] = hs === 'fist' ? 0 : hs === 'point' ? 0.2 : 1
         face[`hand.${side}.point`] = hs === 'point' ? 1 : 0

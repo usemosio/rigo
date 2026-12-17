@@ -1,0 +1,9 @@
+{
+  "name": "rigo-mosio-warung-kopi",
+  "private": true,
+  "type": "module",
+  "description": "Kopi Siapa? — a four-character short: Mosio host (mosio-three) with Rigo characters added natively to the same Three.js scene. In the repository @usemosio/rigo links to the root (run `npm run build:lib` there first); elsewhere install the packed tarball.",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": { "@usemosio/rigo": "file:../../.." },
+  "devDependencies": { "esbuild": "0.24.2" }
+}

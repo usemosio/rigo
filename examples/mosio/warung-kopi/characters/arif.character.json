@@ -1,0 +1,64 @@
+{
+  "schema": "rigo.character/1",
+  "accessories": [
+    {
+      "color": "#42251d",
+      "kind": "glasses",
+      "shape": "round",
+      "size": 1.45
+    }
+  ],
+  "bottom": {
+    "color": "#283f53",
+    "kind": "pants"
+  },
+  "face": {
+    "brows": {
+      "color": "#583528"
+    },
+    "eyes": {
+      "height": 0.107,
+      "size": 0.209,
+      "spacing": 0.365
+    },
+    "mouth": {
+      "drop": 0.49
+    }
+  },
+  "foundation": "stylized",
+  "hair": {
+    "color": "#c7bab0",
+    "style": "short"
+  },
+  "hands": "articulated",
+  "headwear": {
+    "color": "#184e49",
+    "kind": "beret"
+  },
+  "id": "arif",
+  "outline": false,
+  "proportions": {
+    "belly": 0.42,
+    "build": 0.44,
+    "headDrop": 0.142,
+    "headRatio": 0.3,
+    "height": 1.5,
+    "legRatio": 0.45,
+    "shoulders": 0.745
+  },
+  "shoes": "#472d26",
+  "skin": "#e6995c",
+  "top": {
+    "buttons": 5,
+    "collar": "#882d21",
+    "color": "#b83926",
+    "colors": [
+      "#cc4528",
+      "#772721",
+      "#f8b355"
+    ],
+    "kind": "shirt",
+    "pattern": "plaid",
+    "sleeves": "long"
+  }
+}

@@ -21,7 +21,7 @@
 
 | Component | How Rigo uses it | License | Distributed by Rigo? |
 |---|---|---|---|
-| three.js 0.172 | peer dependency; bundled into the preview/render page that `rigo` builds on the user's machine | MIT | No, installed by the user. Pages and MP4s built by users contain three.js code or its output. MIT requires the notice to be kept in copies of the software; video output is not a copy |
+| three.js r170–r187 (peer `>=0.170 <0.188`; tested with 0.172 in the repository, 0.187 in Mosio projects and the vanilla consumer) | required peer dependency; Rigo's bundles keep `three` external so the host's copy is used; bundled into the preview/render page that `rigo` builds on the user's machine | MIT | No, installed by the user. Pages and MP4s built by users contain three.js code or its output. MIT requires the notice to be kept in copies of the software; video output is not a copy |
 | esbuild 0.24 | optional peer; bundles shot files | MIT | No |
 | Playwright 1.63 / Chromium | optional peer; headless capture | Apache-2.0 (Playwright), BSD-style + others (Chromium) | No |
 | ffmpeg / ffprobe (libx264) | external executables called for encoding and probing | LGPL/GPL (x264 is GPL) | No, the user installs them. Rigo only spawns the binaries; it does not link or ship them. The encoded videos are not covered by the GPL |
@@ -39,6 +39,19 @@ Demo-only assets (not in the npm package): `examples/handling/pak-arif/assets/di
 (id_ID-news_tts-medium, pitch lowered). Its training data, INDspeech_NEWS_TTS (ATR Japan, Sakti et al.), is licensed
 CC BY-NC-SA 4.0: **non-commercial**. Do not ship that voice, the Piper model or the Pak Arif demo in a commercial
 product; use a recorded or licensed voice instead.
+
+Audio of the example videos: `examples/mosio/kopi-terakhir/tools/audio.mjs` makes the voice, the effects and the
+music from code (oscillators, noise and plucked strings). It uses no recordings, samples or third-party sounds, and
+the WAV files are generated, not committed. The voice of `out/shorts/kopi-mosio` (local only, not in the repository) is
+the user's own ElevenLabs output; its use follows the user's ElevenLabs plan.
+
+Style references studied for the shorts (a Ricks Clips style kit, TypeMotion videos): no characters, designs, text,
+code or assets from them are in the repository or the package. The kit's projects stayed in the ignored `out/`
+folder, and its rulebook was not copied into the skill.
+
+Mosio (the host used for the example productions) is a separate, private product. Rigo neither depends on it nor
+distributes it. The example projects only reference Mosio's pinned libraries (gsap, mosio-three, three) by name in
+`mosio.json`.
 
 Rigo ships no fonts, images, models or audio. Built-in characters, parts, props and sets are procedural code in this
 repository. The canvas text in sets uses the browser's default `sans-serif` font at render time.

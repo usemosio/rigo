@@ -695,8 +695,12 @@ const VISEME_OF: Record<string, string> = { a: 'A', e: 'E', ɛ: 'E', ə: 'E', i:
  * stickman, blocky and other characters without articulated hands. Objects are drawn but not handled (scene()
  * refuses handling actions for these characters).
  */
+/** Internal rate of the basic-path plan (a multiple of 24, 30 and 60). */
+const BASIC_RATE = 120
 function basicMotion(sc: Scene, rig: Rig, recipe: Recipe, viewer: () => Point, pointOf: (x: Point | string | ActorRef | undefined, seconds?: number) => Point): HandlingPerformance {
-  const fps = sc.fps, F = (t: number) => Math.round(t * fps)
+  // The plan is compiled at a fixed internal rate and sampled by time, so a scene looks the same at 24, 30 or 60 fps
+  // (event times are not snapped to the output frame grid, and per-frame smoothing runs at one rate).
+  const fps = BASIC_RATE, outFps = sc.fps, planFrames = Math.round(sc.duration * fps), F = (t: number) => Math.round(t * fps)
   const world: Record<string, V3> = { camera: viewer() }
   const tracks: TrackTuple[] = []
   let here: FloorPoint = sc.start?.at ?? [0, 0]
@@ -704,11 +708,11 @@ function basicMotion(sc: Scene, rig: Rig, recipe: Recipe, viewer: () => Point, p
   for (const [i, w] of (sc.walks ?? []).entries()) {
     const to: FloorPoint = w.to === 'table' ? [sc.table!.center[0], sc.table!.center[2] - sc.table!.size[2] / 2 - 0.4] : w.to as FloorPoint
     const d = Math.hypot(to[0] - here[0], to[1] - here[1])
-    const a = F(w.at), b = Math.min(sc.frames, a + Math.max(F(0.8), F(d / speed + 0.3)))
+    const a = F(w.at), b = Math.min(planFrames, a + Math.max(F(0.8), F(d / speed + 0.3)))
     world[`walk${i}`] = [to[0], 0, to[1]]
     tracks.push(['walkTo', a, b, { target: `walk${i}` }])
     const face = w.face ?? (w.to === 'table' ? 0 : undefined)
-    if (face !== undefined && b + F(0.7) <= sc.frames) tracks.push(['turn', b, b + F(0.7), { face }])
+    if (face !== undefined && b + F(0.7) <= planFrames) tracks.push(['turn', b, b + F(0.7), { face }])
     here = to
   }
   let k = 0
@@ -742,8 +746,8 @@ function basicMotion(sc: Scene, rig: Rig, recipe: Recipe, viewer: () => Point, p
   }
   const start = sc.start?.at ?? [0, 0]
   const s = shot({
-    fps, frames: sc.frames, size: [sc.size[0], sc.size[1]], seed: sc.seed ?? 1, cast: { lead: recipe }, camera: fixedCamera(), stage: { kind: 'studio' },
-    performance: shotPerformance('lead', tracks, { fps, frames: sc.frames, world, props: propDefs, start: { p: [start[0], 0, start[1]], yaw: sc.start?.facing ?? 0 } }),
+    fps, frames: planFrames, size: [sc.size[0], sc.size[1]], seed: sc.seed ?? 1, cast: { lead: recipe }, camera: fixedCamera(), stage: { kind: 'studio' },
+    performance: shotPerformance('lead', tracks, { fps, frames: planFrames, world, props: propDefs, start: { p: [start[0], 0, start[1]], yaw: sc.start?.facing ?? 0 } }),
   })
   const plan = evaluateShot(s).plans.lead
   const props = Object.fromEntries((sc.objects ?? []).map(o => [o.id, { p: [o.at[0], o.at[1], o.at[2]] as V3, q: qY(o.yaw ?? 0) }]))
@@ -752,9 +756,9 @@ function basicMotion(sc: Scene, rig: Rig, recipe: Recipe, viewer: () => Point, p
   return {
     rig, diagnostics, steps: [], stand: { position: start, heading: sc.start?.facing ?? 0 },
     sample: (frame: number) => {
-      const x = sampleShot(plan, frame), held = propDefs.length ? { ...props, ...(x.pose.props as Record<string, Anchor>) } : props
+      const x = sampleShot(plan, Math.min(planFrames, (frame * fps) / outFps)), held = propDefs.length ? { ...props, ...(x.pose.props as Record<string, Anchor>) } : props
       // Which object is in a hand now (for ownership, the acting layer and held-prop following).
-      const t = frame / fps, act = (sc.actions ?? []).find(a => !isGestureAction(a) && t >= a.start! && t <= a.end) as HandleObject | undefined
+      const t = frame / outFps, act = (sc.actions ?? []).find(a => !isGestureAction(a) && t >= a.start! && t <= a.end) as HandleObject | undefined
       const metrics = act ? { ...NEUTRAL_METRICS, object: act.object, hand: act.hand === 'R' ? 'R' : 'L', offset: Math.hypot(held[act.object].p[0] - props[act.object].p[0], held[act.object].p[1] - props[act.object].p[1], held[act.object].p[2] - props[act.object].p[2]) } : NEUTRAL_METRICS
       return { pose: x.pose, world: x.world, sockets: x.sockets, props: held, metrics, owners: {}, hands: undefined }
     },

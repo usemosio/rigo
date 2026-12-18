@@ -818,7 +818,9 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
       // Keep the hand clear of the head (big heads included): push the target out of a sphere around it.
       const headC = add(world.head.p, qRotate(world.head.q, [0, d.headCenter, 0])), keep = d.headRadius * 1.15 + 0.13 * (armLen / 0.4716)
       const off = sub(gt, headC), dl = len(off)
-      if (dl < keep) { const outDir = norm(add(off, scale(leftV, sd * 0.05)), scale(leftV, sd)); gt = add(headC, scale(outDir, keep)) }
+      // Faded in over the outer 4 cm of the sphere: the push direction leans sideways, so applying it all at once
+      // as the target crossed the surface made the hand jump (a visible pop mid-wave).
+      if (dl < keep) { const outDir = norm(add(off, scale(leftV, sd * 0.05)), scale(leftV, sd)); gt = lerp3(gt, add(headC, scale(outDir, keep)), smooth((keep - dl) / 0.04)) }
       target = lerp3(target, add(gt, shift), gw)
       wq = qSlerp(wq, qNorm(qMul(qBody, gq)), gw)
       shape = gs

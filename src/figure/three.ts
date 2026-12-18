@@ -60,6 +60,13 @@ const MITTEN_CURLS = [0.15, 0.6, 1.25] as const
 const mittenCache = new Map<string, THREE.BufferGeometry>()
 function mittenGeometry(hs: number, s: number, curl: number, round: boolean): THREE.BufferGeometry {
   const key = `${hs.toFixed(5)}|${s}|${curl}|${round}`, hit = mittenCache.get(key); if (hit) return hit
+  if (s < 0) {
+    // The left and right mittens are mirror images: mirror the right one (x negated, winding reversed).
+    const g = mittenGeometry(hs, 1, curl, round).clone(), p = g.attributes.position as THREE.BufferAttribute, n = g.attributes.normal as THREE.BufferAttribute, ix = g.index!
+    for (let i = 0; i < p.count; i++) { p.setX(i, -p.getX(i)); n.setX(i, -n.getX(i)) }
+    for (let i = 0; i < ix.count; i += 3) { const a = ix.getX(i + 1); ix.setX(i + 1, ix.getX(i + 2)); ix.setX(i + 2, a) }
+    g.deleteAttribute('outlineNormal'); g.userData = { rigoCached: true }; mittenCache.set(key, g); return g
+  }
   // The finger block hangs from the knuckle line (y = -0.88 hs) and rotates about it (z axis), like the finger group.
   const a = -s * curl, ky = -hs * 0.88, fy = -hs * 0.31
   const g = roundedBoxUnion([

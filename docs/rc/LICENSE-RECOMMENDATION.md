@@ -1,7 +1,7 @@
-# Root license: recommendation (decision pending with the owner)
+# Root license: recommendation
 
-The repository has no root license yet. Until the owner chooses one, all rights are reserved: others may read the
-code but not reuse it. **The public alpha is pending this decision.** Nothing here is chosen on the owner's behalf.
+**Decided (2026-12-18): MIT.** The owner chose MIT; `LICENSE` ("Copyright (c) 2026 Mosio") and `"license": "MIT"` are
+in place. This page keeps the reasoning that was presented before the decision.
 
 ## Recommendation: MIT
 
@@ -19,7 +19,7 @@ code but not reuse it. **The public alpha is pending this decision.** Nothing he
 | MPL-2.0 | Changes to Rigo's own files must stay open, while products using it can be closed | File-level copyleft; some companies avoid it |
 | Source-available or commercial (BSL, custom EULA) | Rigo should be monetised directly | Not "open source"; reduces adoption; the MIT notices of the adopted parts still apply |
 
-## Steps once chosen
+## Steps once chosen (done, except removing `private`, which waits for the publication)
 
 1. Add `LICENSE` with the chosen text and the copyright holder (for example "Copyright (c) 2026 Mosio").
 2. In `package.json`, set `"license"` and remove `"private": true`, which currently blocks accidental publication.

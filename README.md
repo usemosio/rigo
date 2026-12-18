@@ -194,8 +194,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY
 
 ## License and acknowledgements
 
-**License: pending the owner's decision** ([recommendation](docs/rc/LICENSE-RECOMMENDATION.md)). Until a license is
-added, all rights are reserved.
+**License: [MIT](LICENSE)** (Copyright (c) 2026 Mosio).
 
 Rigo adapts MIT-licensed work:
 - [three-procedural-locomotion](https://github.com/PabloMesquida/three-procedural-locomotion) by Pablo Mesquida

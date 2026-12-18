@@ -28,6 +28,10 @@ import { SmoothNoise } from '../core/noise.ts';
 import { createFootTarget, effectiveSwingEnd, evaluateSwing, type FootTarget, swingArc } from './FootTarget.ts';
 import { defaultLocomotionConfig, type LocomotionConfig } from './LocomotionConfig.ts';
 
+/** Rigo patch: seconds over which the first heel lift after standing still ramps in (see liftRamp). */
+const LIFT_RAMP_TIME = 0.16;
+/** Rigo patch: fraction of the first swing over which it joins the foot's actual take-off pose (see swingJoin). */
+const SWING_JOIN = 0.3;
 const DEG = Math.PI / 180;
 /**
  * Moment of the stance (fraction) with the knee most bent when taking the weight, and the one at which it
@@ -790,6 +794,22 @@ export class LocomotionController {
   private readonly leapDirection = new Vector3();
   /** Going idle: progress (0→1) of flattening the feet from their pose when stopping. */
   private settleBlend = 1;
+  /**
+   * Rigo patch (2026-12-18): 0 → 1 over LIFT_RAMP_TIME after starting to walk from idle. The phase resumes inside the
+   * trailing foot's LIFT window (it is wider than the double support), so its heel appeared half raised in one frame;
+   * the heel now rises from flat (the swing itself is unchanged).
+   */
+  private liftRamp = 1;
+  private readonly qJoin = new Quaternion();
+  /**
+   * Rigo patch: if a foot takes off while its heel is still ramping in (see liftRamp), the swing (planned from the full
+   * lift pose, unchanged) starts this far from where the foot is; the gap is blended out over the first SWING_JOIN of
+   * the swing, so the foot leaves from where it is without a jump.
+   */
+  private readonly swingJoin: Record<Side, { offset: Vector3; rotation: Quaternion; active: boolean }> = {
+    left: { offset: new Vector3(), rotation: new Quaternion(), active: false },
+    right: { offset: new Vector3(), rotation: new Quaternion(), active: false },
+  };
   private readonly settleFrom: Record<Side, { position: Vector3; rotation: Quaternion }> = {
     left: { position: new Vector3(), rotation: new Quaternion() },
     right: { position: new Vector3(), rotation: new Quaternion() },
@@ -1501,6 +1521,7 @@ export class LocomotionController {
       }
 
       if (this.settleBlend < 1) this.settleBlend = Math.min(this.settleBlend + dt / IDLE_SETTLE_TIME, 1);
+      if (this.liftRamp < 1) this.liftRamp = Math.min(this.liftRamp + dt / LIFT_RAMP_TIME, 1); // Rigo patch
 
       // 4. Pies: pose según el estado del gait.
       //    PLANT: aterriza de talón y baja la punta · PLANTED: plano
@@ -1515,6 +1536,12 @@ export class LocomotionController {
           foot.swing.t = this.gait.swingProgress(side);
           this.retargetSwing(foot);
           evaluateSwing(foot.swing, foot.swing.t, foot.swing.height, foot.position, foot.rotation, 1 - this.gait.blend, this.gait.pace);
+          const join = this.swingJoin[side]; // Rigo patch (see swingJoin)
+          if (join.active) {
+            const w = 1 - smoothstep(foot.swing.t / SWING_JOIN);
+            if (w <= 0) join.active = false;
+            else { foot.position.addScaledVector(join.offset, w); foot.rotation.premultiply(this.qJoin.identity().slerp(join.rotation, w)); }
+          }
           // En una cornisa, el pie en el aire tampoco se acerca a la pared más que donde se apoya (ver keepOnLedge): su
           // desvío para rodear el pie de apoyo iba hacia ella, con los dos pies pegados, y la atravesaba.
           if (this.ledgeFaced && this.ledgeBlend > 0) {
@@ -1537,7 +1564,7 @@ export class LocomotionController {
         }
         const k = smoothstep(this.gait.stateProgress(side));
         if (foot.phase !== 'LIFT') this.pushOff[side] = 0;
-        this.toeBend[side] = foot.phase === 'LIFT' ? Math.max(this.heelLift * this.liftCurve(this.gait.stateProgress(side)), this.pushOff[side]) : 0;
+        this.toeBend[side] = foot.phase === 'LIFT' ? Math.max(this.heelLift * this.liftCurve(this.gait.stateProgress(side)) * smoothstep(this.liftRamp), this.pushOff[side]) : 0;
         if (foot.phase === 'LIFT') roll.roll(foot.position, foot.rotation, 'toe', this.toeBend[side]);
         // Solo un pie que acaba de aterrizar baja la punta desde el talón: al echar a andar desde parado,
         // la fase puede reanudarse dentro de la ventana del PLANT con el pie ya plano (saltaba un frame).
@@ -2056,6 +2083,7 @@ export class LocomotionController {
    */
   private setGaitMode(mode: 'idle' | 'walk'): void {
     if (this.gait.mode === mode) return;
+    if (mode === 'walk' && this.gait.mode === 'idle') this.liftRamp = 0; // Rigo patch (see liftRamp)
     this.gait.mode = mode;
     this.settleCheck.valid = false;
     if (mode === 'idle') {
@@ -2092,11 +2120,16 @@ export class LocomotionController {
     // el swing empieza donde estaba el pie en ese instante, siguiendo la velocidad que traía (el
     // talón levantado gira sobre la punta). Si no, el pie se queda quieto un frame mientras el
     // cuerpo avanza, la pierna trasera se estira de más y, corriendo, tira de las caderas hacia abajo.
+    // Rigo patch (see swingJoin): remember where the foot is if its heel had not finished ramping in.
+    const join = this.swingJoin[foot.side];
+    join.active = foot.phase === 'LIFT' && this.liftRamp < 1;
+    if (join.active) { join.offset.copy(foot.position); join.rotation.copy(foot.rotation); }
     if (foot.phase === 'LIFT') {
       // Despega desde el LIFT: el swing empieza en la pose exacta del despegue (talón levantado del
       // todo sobre la articulación de los dedos), no en la del frame anterior extrapolada en línea recta
       // (el pie rígido avanzaba y la punta podía meterse en un borde que tuviera delante).
       this.liftPose(foot, 1, swing.start, swing.startRotation);
+      if (join.active) { join.offset.sub(swing.start); join.rotation.multiply(this.qJoin.copy(swing.startRotation).invert()); }
     } else if (this.lastFootDt > 0) {
       const velocity = this.tmp.subVectors(foot.position, this.footPrevious[foot.side]).divideScalar(this.lastFootDt);
       // Un salto de posición (teletransporte, reset) no es una velocidad.

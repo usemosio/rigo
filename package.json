@@ -2,6 +2,7 @@
   "name": "@usemosio/rigo",
   "version": "0.1.0-alpha.1",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Procedural character animation for programmatic video: original characters, multi-character scenes and deterministic performances inside your own Three.js world.",
   "repository": {
@@ -125,6 +126,7 @@
     }
   },
   "files": [
+    "LICENSE",
     "dist",
     "types/assets.d.ts",
     "README.md",

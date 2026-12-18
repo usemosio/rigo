@@ -5,7 +5,7 @@ minor versions may add features, and the scene contract stays at `version: 1`.
 
 ## 0.1.0-alpha.1 (release candidate, unpublished)
 
-First public alpha candidate.
+First public alpha candidate. MIT license.
 
 ### Characters and look
 - Four foundations: stylized, cartoon, stickman and blocky.

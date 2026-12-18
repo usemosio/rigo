@@ -235,10 +235,17 @@ export function sampleAt(plan: Plan, t: number, opt: SampleOptions = {}): Sample
       }
       return drop
     }
-    // The drop is taken as a weighted maximum over ±0.12 s, so the pelvis starts lowering before a long step lands
-    // and recovers after it (a hard per-frame constraint dropped it several cm in one frame). Still analytic in t.
+    // The drop is smoothed over ±0.12 s (triangular weights) and never less than what this instant needs: the pelvis
+    // lowers before a long step lands and rises gradually after the trailing foot leaves. (A weighted maximum of a few
+    // samples still let the pelvis jump up several mm in one 120 Hz tick at toe-off, where the trailing leg's need
+    // vanishes at once.) Gated by nearness to a move, so standing still costs one evaluation. Still analytic in t.
     let drop = dropAt(t, true)
-    if (loco > 0) for (const dt of [-0.12, -0.06, 0.06, 0.12]) drop = Math.max(drop, dropAt(t + dt, false) * (1 - Math.abs(dt) / 0.16))
+    const nearMove = plan.root.segs.some(sg => t > sg.t0 - 0.13 && t < sg.t1 + 0.13)
+    if (nearMove) {
+      let sum = 0, wsum = 0
+      for (let k = -4; k <= 4; k++) { const dt = k * 0.03, w = 1 - Math.abs(k) / 5; sum += w * (k === 0 ? drop : dropAt(t + dt, false)); wsum += w }
+      drop = Math.max(drop, sum / wsum)
+    }
     if (drop > 0) pelvisY -= drop
   }
   if (seatS.seat && seatS.w > 0) {

@@ -1,0 +1,54 @@
+{
+  "stylized": {
+    "fpsGridMm": 0.575,
+    "fpsOffGridMm": 0.575,
+    "popExcessCm": 10.53,
+    "popAt": 1.5,
+    "popJoint": "knee.R",
+    "wristSnapDeg": 0,
+    "wristAt": 0,
+    "idleJitterMm": 0.0146,
+    "plantedSlideCm": 7.21,
+    "slideAt": 4.15,
+    "diagnostics": []
+  },
+  "cartoon": {
+    "fpsGridMm": 0.618,
+    "fpsOffGridMm": 0.618,
+    "popExcessCm": 11.12,
+    "popAt": 1.5,
+    "popJoint": "knee.R",
+    "wristSnapDeg": 0,
+    "wristAt": 0,
+    "idleJitterMm": 0.0094,
+    "plantedSlideCm": 10.39,
+    "slideAt": 4.29,
+    "diagnostics": []
+  },
+  "stickman": {
+    "fpsGridMm": 73.584,
+    "fpsOffGridMm": 65.24,
+    "popExcessCm": 0.43,
+    "popAt": 1.71,
+    "popJoint": "knee.L",
+    "wristSnapDeg": 0,
+    "wristAt": 0,
+    "idleJitterMm": 1.3853,
+    "plantedSlideCm": 0.14,
+    "slideAt": 2.22,
+    "diagnostics": []
+  },
+  "blocky": {
+    "fpsGridMm": 77.026,
+    "fpsOffGridMm": 67.654,
+    "popExcessCm": 1.88,
+    "popAt": 3.42,
+    "popJoint": "knee.L",
+    "wristSnapDeg": 0,
+    "wristAt": 0,
+    "idleJitterMm": 1.2554,
+    "plantedSlideCm": 0.12,
+    "slideAt": 4.63,
+    "diagnostics": []
+  }
+}

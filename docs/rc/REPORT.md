@@ -5,7 +5,11 @@
 - **Version:** `0.1.0-alpha.1`.
 - **Git state:** local commits only. Nothing was pushed, merged or published.
 
-## Verdict: READY WITH DOCUMENTED LIMITATIONS, publication pending the owner's license choice
+## Verdict: READY WITH DOCUMENTED LIMITATIONS, pending the owner's visual review
+
+Update 2026-12-18: license decided (MIT). A visual quality hardening pass followed (outlines, construction, motion
+at 24/30/60 fps): see [`VISUAL-HARDENING.md`](VISUAL-HARDENING.md). The tables below are from the RC run; the
+hardening run's results (182/182 tests, all consumers, integration 49/49) are in that file.
 
 Engineering is release-candidate quality. The evidence:
 - all test suites pass;
@@ -114,7 +118,7 @@ Full numbers: `docs/v55/PERFORMANCE.md`.
   - the demo voice WAVs (CC BY-NC-SA);
   - the motion-engine demo avatar;
   - the Ricks-kit material.
-- Root license: pending (owner).
+- Root license: MIT (decided 2026-12-18).
 
 ## 7. Verified, experimental, unsupported, blocked
 

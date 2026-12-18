@@ -9,7 +9,7 @@ Branch `dev/rc1` (from `main` 2bb84b0). Local commits only: nothing pushed, merg
 | P0 issues | Resolved | `AUDIT.md` |
 | Root license | **MIT** (owner's decision, 2026-12-18): `LICENSE`, `"license": "MIT"` | `LICENSE`, `docs/LICENSING.md` |
 | Third-party notices in the package | Done | `THIRD_PARTY_NOTICES.md`, `src/adopted/*/LICENSE` in `files` |
-| Visual quality of the foundations | Improved (eyes, box hair, joints, shoulders) | `evidence/before-*.jpg`, `evidence/eyes-after.jpg`, `../media/characters.jpg` |
+| Visual quality of the foundations | Hardened: closed outlines, one-surface box hair and mittens, capsule blocky limbs, fps-independent basic motion, walk start/stop pops removed | `VISUAL-HARDENING.md`, `visual/` |
 | Generator v3, v2 reproducible | Done | `evidence/generator-v3-*.jpg`, tests |
 | Stickman and blocky hold objects | Done (simplified) | `evidence/basic-hold.jpg`, test |
 | Consumers | Vanilla Three.js, Vite, Mosio, an existing Three.js project (agent benchmark), the player | `REPORT.md` §Consumers |

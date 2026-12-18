@@ -507,7 +507,7 @@ export function planHandling(rig: Rig, input: HandlingInput, base: (frame: numbe
     // nothing is lifted (a corrective step may still make it possible: handlingPerformance tries one).
     const blocked = reachable && !chosen && bestHand < 0
     if (blocked) {
-      diags.push({ code: 'BLOCKED_APPROACH', actor: rig.id, frame: a.start, target: a.object, observed: +(bestHand * 1000).toFixed(1), unit: 'mm', severity: 'warning', suggestion: `Every way to take "${a.object}" puts the ${hand} hand ${(-bestHand * 1000).toFixed(1)} mm into a neighbouring object or the support. The actor reaches towards it only as far as the hand stays clear (not at all if no reach is clear) and withdraws; the object is not moved. Give the objects more room or place the actor elsewhere.` })
+      diags.push({ code: 'BLOCKED_APPROACH', actor: rig.id, frame: a.start, target: a.object, observed: +(bestHand * 1000).toFixed(1), unit: 'mm', severity: 'warning', suggestion: `Every way to take "${a.object}" puts the ${hand} hand ${(-bestHand * 1000).toFixed(1)} mm into a neighbouring object or the support. The actor reaches towards it only as far as the hand stays clear (not at all if no reach is clear) and withdraws; the object is not moved. Give the objects more room or place the actor elsewhere.${2 * halfHeight(obj.shape) < 0.08 * sizeScale ? ` "${a.object}" is only ${(200 * halfHeight(obj.shape)).toFixed(0)} cm tall: a side grip needs about ${(8 * sizeScale).toFixed(0)} cm; make it taller or use a cylinder.` : ''}` })
       plan = { ...plan, reachable: false, lean: LEAN_BASE + 0.06 }
       const attempt = Array.from({ length: 16 }, (_, i) => 0.3 + i * 0.13)
       let lastClear = -Infinity

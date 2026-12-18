@@ -26,6 +26,21 @@ cartoon timing, accents, and squash and stretch. You can define your own poses a
 **A video (several characters, your world, your cameras)** goes in [production.md](production.md): native Three.js,
 multi-actor stories, shots and cuts, Mosio, revisions, performance and common problems.
 
+## Recipes (verified, public imports only)
+
+| Task | Where |
+|---|---|
+| 1. Generate a character | §2 below; twelve customized examples in `examples/gallery/characters.ts` |
+| 2. Add characters to an existing Three.js scene | `README.md` "A minute to first frame", the code `tools/vite-clean.ts` builds and renders |
+| 3. Animate one character | §3 below (walk, table, take, drink, look, speak) |
+| 4. Several characters | [production.md](production.md) §2: `scene({ actors })`, looks and walks at actors |
+| 5. Dialogue and expressions | §4b below; `examples/acting/dialog.scene.ts` |
+| 6. Objects and handovers | [production.md](production.md) Objects: `give` / `from`, `place` |
+| 7. A custom look (your geometry and shaders) | `examples/three/custom-character.ts`; `docs/API.md` "Levels of control" |
+| 8. Mosio | [mosio.md](mosio.md); a complete project in `examples/mosio/kopi-terakhir` |
+| 9. Render and verify | §3 commands; for your own renderer, the checklist in [production.md](production.md) |
+| 10. Common errors | §5 below; diagnostic codes in [production.md](production.md) |
+
 ## 1. Install
 
 ```bash
@@ -37,19 +52,24 @@ npx rigo doctor
 ## 2. A character (JSON, `rigo.character/1`)
 
 ```ts
-import { FOUNDATIONS, generateCharacter, saveCharacter, loadCharacter, validateCharacter, capabilities } from '@usemosio/rigo'
+import { FOUNDATIONS, generateCharacter, fromFoundation, saveCharacter, loadCharacter, validateCharacter, capabilities, FACIAL_EXPRESSION_NAMES } from '@usemosio/rigo'
 Object.keys(FOUNDATIONS)                                  // stylized, cartoon, stickman, blocky
 const { spec, diagnostics } = generateCharacter({ foundation: 'cartoon', seed: 'ujang',   // same seed → same JSON
   overrides: { skin: '#c98a5e', hair: { style: 'bun', color: '#1d1410' } } })           // overrides always win
 writeFileSync('ujang.character.json', saveCharacter(spec))                              // reload: loadCharacter(text).spec
+generateCharacter({ foundation: 'cartoon', seed: 7, overrides: { headwear: null, accessories: [] } })   // null removes what the seed added
+fromFoundation('cartoon', { id: 'pip', hair: { style: 'bob', color: '#8c3b22' } })      // no randomness: exactly what you write
 validateCharacter(json)          // { ok, diagnostics: [{ code, severity, path, message, fix? }] }
 capabilities(spec).actions       // per action: 'full' | 'simplified' | 'unsupported' (+ note)
 ```
 
 - Only direct actions that `capabilities()` does not mark `unsupported`. `scene()` refuses the others with a message
   naming the action and the reason; it never substitutes a different motion.
-- `stylized` and `cartoon` (articulated hands) can walk, gesture and handle objects. `stickman` and `blocky` walk,
-  wave, point, look, react and speak, but cannot take objects or make fists.
+- `stylized` and `cartoon` (articulated hands) can walk, gesture and handle objects, including handovers.
+- `stickman` and `blocky` walk, wave, point, look, react and speak. They hold objects on the hand socket: take, show
+  or drink, put back, reported as `simplified`. They cannot do handovers or fists.
+- `generateCharacter` (v3) picks a coherent design archetype per seed. Pass `version: 2` to reproduce characters made
+  before the RC.
 - Parameters, ranges and rules: `characterSchema()` or `node_modules/@usemosio/rigo/docs/CHARACTER-SCHEMA.md`.
   Workflow and examples: [characters.md](characters.md).
 
@@ -109,7 +129,9 @@ layer so the character stands in that world. Seeking is pure, so `"seek": "direc
 
 You decide every emotion, gesture, reaction and its timing while writing the scene. Rigo plays it back exactly:
 it does no inference at runtime.
-- **One clear intention per beat.** Give each line a facial cue that matches its subtext, not only its words:
+- **One clear intention per beat.** Give each line a facial cue that matches its subtext, not only its words.
+  The names are in `FACIAL_EXPRESSION_NAMES`, plus the classic happy, joy, surprise, sad, angry, laugh and neutral.
+  An unknown name is refused, and the message lists the valid ones:
   `expressions: [{ name: 'nervous', start, end }]`. The catalog has 40 names (`FACIAL_EXPRESSION_NAMES`): curious,
   skeptical, pleading, relieved, wistful, proud, shy, amused, confused, pensive, …
 - **Beats punctuate:** `{ name: 'wink' | 'raise_eyebrows' | 'eyeroll' | 'look_down', start }` play their own short

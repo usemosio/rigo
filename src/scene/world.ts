@@ -126,7 +126,7 @@ export function evaluateWorld(input: SceneSpec | Scene): WorldEvaluation {
     // Over the table, the point stays well above it (the object and the receiving hand must clear the top).
     const overTable = (x: number, z: number) => { if (!tb) return false; const c = Math.cos(tb.yaw ?? 0), sn = Math.sin(tb.yaw ?? 0), dx = x - tb.center[0], dz = z - tb.center[2]; return Math.abs(c * dx - sn * dz) < tb.size[0] / 2 + 0.08 && Math.abs(sn * dx + c * dz) < tb.size[2] / 2 + 0.08 }
     if (tb && !g.give!.at && overTable(H[0], H[2])) H = [H[0], Math.max(H[1], top + half + 0.15), H[2]]
-    apart.set(`${p.giver}|${p.receiver}|${p.object}`, { d: dist(gs, rs), ok: 0.9 * (armG + armR) })
+    apart.set(`${p.giver}|${p.receiver}|${p.object}`, { d: dist(gs, rs), ok: 0.9 * (armG + armR) - 0.05 })
     // Where the receiver puts it down: the table under the handover point, a little towards the receiver; when the
     // point is not over the table, the spot on the table nearest the receiver's hand.
     let place: V3 | undefined = r.place ? [r.place[0], r.place[1], r.place[2]] : undefined

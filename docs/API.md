@@ -134,6 +134,14 @@ scene({ duration: 20, table, objects, actors: {
     - a give that also drinks, presents or places;
     - a receive that ends too early;
     - a handover in a single-actor scene.
+- **Stickman and blocky** (the basic motion path) hold objects on the hand socket. They take, show or drink, and put
+  back (or `place`); `capabilities()` reports this as `simplified`. There is no finger grasp and no handovers: a
+  handover with such a character is refused with a fix.
+- **Generator versions.** `generateCharacter` uses v3 (design archetypes) by default. `version: 2` reproduces the
+  V5.4–V5.5 output exactly.
+- **Plan cache.** Re-evaluating a scene whose character differs only in appearance (colours, patterns, hair,
+  clothing look) reuses the cached motion plan. The poses are identical and the re-evaluation is about 1 ms instead
+  of planning again.
 - **`place`** (any object action, single- or multi-actor): put the object down somewhere else on the table instead
   of where it was taken from.
 - **Refused with a message that names the field:** unknown or self targets, walks towards actors that form a

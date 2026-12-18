@@ -53,13 +53,15 @@ export type GenerateOptions = {
   readonly foundation?: FoundationName
   /** Any text or number; the same seed gives the same character (for this generator version). */
   readonly seed: string | number
-  /** Fields that win over the generated ones (deep-merged). */
-  readonly overrides?: Partial<CharacterSpec>
+  /** Fields that win over the generated ones (deep-merged). `null` removes a generated field: `{ headwear: null, accessories: [] }`. */
+  readonly overrides?: { readonly [K in keyof CharacterSpec]?: CharacterSpec[K] | null }
   /** Use another stable id instead of one derived from the seed. */
   readonly id?: string
   /** Generator version (default 3). 2 reproduces characters made with V5.4–V5.5 exactly. */
   readonly version?: 2 | 3
 }
+/** A null override removes the field (shoes: null keeps its meaning, "no shoes"). */
+const dropNulls = (x: unknown) => Object.fromEntries(Object.entries(x as Record<string, unknown>).filter(([k, v]) => v !== null || k === 'shoes'))
 export type Generated = { readonly spec: CharacterSpec; readonly diagnostics: readonly CharacterDiagnostic[] }
 
 const merge = (a: unknown, b: unknown): unknown => (b && typeof b === 'object' && !Array.isArray(b) && a && typeof a === 'object' && !Array.isArray(a)
@@ -82,7 +84,7 @@ export function generateCharacter(o: GenerateOptions): Generated {
     const r3 = mulberry32(hash(`${GENERATOR.name}/3:${foundation}:${seed}`))
     const rr = { pick: <T,>(xs: readonly T[]): T => xs[Math.floor(r3() * xs.length) % xs.length], range: (a: number, b: number, d = 3) => +(a + (b - a) * r3()).toFixed(d), chance: (p: number) => r3() < p }
     const { fields } = designV3(foundation, rr)
-    let spec3 = merge(merge(FOUNDATIONS[foundation].base, fields), o.overrides ?? {}) as CharacterSpec
+    let spec3 = dropNulls(merge(merge(FOUNDATIONS[foundation].base, fields), o.overrides ?? {})) as CharacterSpec
     const top3 = spec3.top as { kind?: string; buttons?: number } | undefined
     if (top3 && top3.kind !== 'shirt' && top3.buttons) spec3 = { ...spec3, top: { ...spec3.top!, buttons: 0 } }
     spec3 = { ...spec3, schema: CHARACTER_SCHEMA_ID, id: o.overrides?.id ?? id0, foundation, generator: { name: GENERATOR.name, version: 3, seed, foundation } }
@@ -133,7 +135,7 @@ export function generateCharacter(o: GenerateOptions): Generated {
   }
   const slug = seed.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32)
   const id = o.id ?? `${foundation}-${/^[a-z]/.test(slug) ? slug : 'c' + (slug || hash(seed).toString(36))}`
-  let spec = merge(merge(F.base, gen), o.overrides ?? {}) as CharacterSpec
+  let spec = dropNulls(merge(merge(F.base, gen), o.overrides ?? {})) as CharacterSpec
   spec = { ...spec, schema: CHARACTER_SCHEMA_ID, id: o.overrides?.id ?? id, foundation, generator: { name: GENERATOR.name, version: 2, seed, foundation } }
   const v = validateCharacter(spec)
   if (!v.ok) throw new Error(`generateCharacter: the result is invalid: ${v.diagnostics.filter(d => d.severity === 'error').map(d => `${d.path}: ${d.message}${d.fix ? ` (${d.fix})` : ''}`).join('; ')}`)

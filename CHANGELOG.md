@@ -22,8 +22,9 @@ First public alpha candidate. MIT license.
 ### Animation
 - The same timestamp gives the same pose at 24, 30 and 60 fps on the basic path too (stickman, blocky).
 - No pop when a walk starts or stops; no hand jump mid-wave.
-- Walk style (`walkStyle`, default `'natural'`; also `'cartoon'`, `'proud'`, `'tired'`, `'none'`): turns led by the head,
-  then the chest, then the hips; banking, lean, shoulder counter-rotation, arm swing with drag.
+- Walk style (`walkStyle`): a cartoon walk by default for cartoon, stickman and blocky characters (knee bend and body
+  drop at each landing, squash and stretch, hip drop, big arm arcs), `'natural'` for stylized ones, plus `'proud'`,
+  `'tired'`, `'none'`; turns led by the head, then the chest, then the hips; banking.
 - Back-to-back walks are walked as one curved path instead of stop, pivot, go.
 - Multi-actor scenes in one shared world:
   - gaze, pointing and walking towards other actors;

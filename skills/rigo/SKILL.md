@@ -19,7 +19,7 @@ grasping, fingers, gaze, blinking and lip-sync. Never set bones, IK, finger angl
 
 Passing numbers are not proof: look at the frames.
 
-**Walks with character:** `walkStyle: 'natural'` is the default (turns led by the head, banking, arm swing with drag); use `'cartoon'` for bouncy mascots, `'proud'` or `'tired'` for personality. Queue walks back to back to walk a curved path; leave a gap to stop at a waypoint.
+**Walks with character:** cartoon, stickman and blocky characters walk `'cartoon'` by default (knee bend at each landing, squash and stretch, big arm arcs), stylized ones `'natural'`; set `walkStyle` to change it (`'proud'`, `'tired'`, `'none'`). Queue walks back to back to walk a curved path; leave a gap to stop at a waypoint.
 
 **Animated, not stiff:** add `acting: 'cartoon'` to the scene or to an actor. It gives poses on every phrase,
 cartoon timing, accents, and squash and stretch. You can define your own poses and keywords:

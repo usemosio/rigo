@@ -61,12 +61,12 @@ export function lineup(f: Foundation, facing = -0.5, size: readonly [number, num
 }
 
 /** Walk forward, turn left and walk on (the case that read robotic), with a walk style. */
-export function walkTurn(f: Foundation, walkStyle: 'none' | 'natural' | 'cartoon' | 'proud' | 'tired' = 'natural', fps = 30, size: readonly [number, number] = [640, 540]): Scene {
+export function walkTurn(f: Foundation, walkStyle: 'default' | 'none' | 'natural' | 'cartoon' | 'proud' | 'tired' = 'default', fps = 30, size: readonly [number, number] = [640, 540]): Scene {
   return scene({
     name: `vq-walkturn-${f}-${walkStyle}`, duration: 7, fps, size: [size[0], size[1]], seed: 11, character: character(f),
     start: { at: [-1.2, -0.6], facing: Math.PI / 2 },
     walks: [{ to: [0.2, -0.6], at: 0.5 }, { to: [0.2, 1.2], at: 2.4 }],
-    walkStyle,
+    ...(walkStyle === 'default' ? {} : { walkStyle }),
     camera: [{ at: 0, aim: [-0.3, 0.8, 0.2], size: 2.6, angle: 0.5 }], stage,
   } as never)
 }

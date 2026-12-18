@@ -505,6 +505,9 @@ function handoverOf(a: HandleObject | ReceiveObject, objects: readonly HandledOb
   return { to: { p: [a.place[0], a.place[1], a.place[2]], q: o?.rest.q ?? [0, 0, 0, 1] } }
 }
 
+/** Recently planned motion, by motion key (least recently used dropped beyond 12). Plans are pure and read-only. */
+const PLAN_CACHE = new Map<string, HandlingPerformance>()
+
 /** Turn a scene into a deterministic, randomly accessible performance (the expensive part runs once). */
 export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWorld's resolver for actor targets */ track?: (ref: ActorRef, seconds: number) => V3): SceneEvaluation {
   const sc = isScene(input) ? input : scene(input)
@@ -541,14 +544,22 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   if (walks.some(w => isActorRef(w.to))) throw new Error('scene: walks towards actors are resolved by evaluateWorld()')
   const extra: WalkSegment[] = walks.slice(1).map(w => ({ to: w.to === 'table' ? undefined : w.to as FloorPoint, at: w.at * fps, face: w.face }))
   const basic = caps.motionPath === 'basic'
-  const perf = basic ? basicMotion(sc, rig, recipe, viewer, pointOf) : handlingPerformance(rig, {
+  // Motion plans are cached by what moves the body (the rig's measurements and joints, and the scene's motion
+  // fields), so an appearance-only change (colours, hair, clothing look) reuses the plan instead of planning again.
+  // Not cached: scenes whose plan depends on other actors (targets, handovers), which carry functions.
+  const cacheable = !basic && !track && !(sc.actions ?? []).some(a => (a as { [HANDOVER]?: unknown })[HANDOVER])
+  const planKey = cacheable ? JSON.stringify([rig.id, rig.dims, rig.joints.map(j => [j.id, j.parent, j.rest]), fps, frames, sc.seed ?? 1, sc.start, walks, sc.objects, sc.actions, sc.table, sc.looks]) : ''
+  const cached = cacheable ? PLAN_CACHE.get(planKey) : undefined
+  if (cached) { PLAN_CACHE.delete(planKey); PLAN_CACHE.set(planKey, cached) }
+  const perf = cached ?? (basic ? basicMotion(sc, rig, recipe, viewer, pointOf) : handlingPerformance(rig, {
     fps, frames, seed: sc.seed ?? 1, start, startHeading: sc.start?.facing,
     stand: first ? (first.to === 'table' ? 'auto' : first.to as FloorPoint) : start,
     walkAt: first ? first.at * fps : 0, face: first?.face, walks: extra,
     objects, actions, supports: table ? [table] : [],
     looks: (sc.looks ?? []).map(l => ({ at: pointOf(l.at, (l.start + l.end) / 2), start: l.start * fps, end: l.end * fps, ...(isActorRef(l.at) ? { track: (t: number) => pointOf(l.at, t) } : {}) })),
     corrective: true,
-  })
+  }))
+  if (cacheable && !cached) { PLAN_CACHE.set(planKey, perf as HandlingPerformance); if (PLAN_CACHE.size > 12) PLAN_CACHE.delete(PLAN_CACHE.keys().next().value!) }
   const blinks = sc.blinks === false ? [] : Array.isArray(sc.blinks) ? sc.blinks : autoBlinks(sc.seed ?? 1, sc.duration)
   const phones: Phone[] = (sc.speech ?? []).flatMap(l => l.phones ?? (l.text ? phonesFromText(l.text, l.start, l.end) : []))
   // Classic presets (byte-identical to before) and FACS catalog cues (catalog names or custom Action Units).

@@ -1,0 +1,247 @@
+// Cartoon walk: a key-pose walk generator (Richard Williams, The Animator's Survival Kit; Preston Blair).
+//
+// It does not decorate the procedural walk: while the character travels it *replaces* the body below and around the
+// arms with a walk built the way animators build one, as a pure function of time:
+//  - footprints are laid along the travelled path (the motion system's own path, so arrivals, objects and other actors
+//    stay where they were), spaced so each move ends with both feet together; the phase comes from the distance
+//    walked (a stride wheel), so the feet never slide;
+//  - every step goes contact → down → passing → up; in the cartoon walk the passing position is the low and the
+//    contacts the highs ("bump, bump, bump"), with fast moves through the middle and cushions at the extremes;
+//  - the foot picks up slowly, swings fast through the middle and puts down fast, heel first, toe last;
+//  - the hips twist towards the forward leg and drop on the swing side; the shoulders oppose the hips; the body sways
+//    over the standing foot at the passing position;
+//  - parts follow the hips in a chain of delays: chest 2 frames, head 3, upper arm widest on the down, elbow 2 frames
+//    later, hand 2 more (frames at 24 fps for a 12-frame step, scaled to the step length);
+//  - a turn is led by the head; the body follows the path's curve.
+// Outside a move (standing, gestures, handling) the motion system's pose is used unchanged; the walk blends in and
+// out over a short time at the ends of each move.
+import type { Pose, Rig } from '../core/types.ts'
+import type { Anchor } from '../core/math.ts'
+import { type Q, type V3, clamp, compose, cross, dot, invert, norm, qConj, qMul, qNorm, qRotate, qSlerp, qX, qY, qZ, smooth, sub, wrap } from '../core/math.ts'
+import { worldJoints } from '../core/rig.ts'
+import { solveTwoBone } from '../core/ik.ts'
+
+export type CartoonWalkParams = {
+  /** Seconds per step at the reference speed (8 frames at 24 fps = 0.333: the classic cartoon walk). */
+  readonly stepTime: number
+  /** Up and down of the body, as a fraction of leg length. */
+  readonly bounce: number
+  /** How high the swinging foot lifts, as a fraction of leg length. */
+  readonly lift: number
+  /** Hip twist towards the forward leg, hip drop on the swing side, sideways sway (fraction of hip width). */
+  readonly hipTwist: number
+  readonly hipDrop: number
+  readonly sway: number
+  /** Shoulders oppose the hips (fraction of the hip twist). */
+  readonly counter: number
+  /** Forward lean of the trunk. */
+  readonly lean: number
+  /** Arm swing (shoulder flexion at the widest), elbow bend on the forward swing, outward arc. */
+  readonly arm: number
+  readonly elbow: number
+  readonly armOut: number
+  /** Head nod with the bounce, and how much of the coming turn the head takes early. */
+  readonly nod: number
+  readonly headLead: number
+  /** Squash at the low, stretch at the high (body scale). */
+  readonly stretch: number
+}
+
+export const CARTOON_WALK: CartoonWalkParams = {
+  stepTime: 0.333, bounce: 0.075, lift: 0.2, hipTwist: 0.2, hipDrop: 0.09, sway: 0.35, counter: 1.2, lean: 0.12,
+  arm: 0.55, elbow: 0.55, armOut: 0.12, nod: 0.12, headLead: 0.6, stretch: 0.035,
+}
+
+type World = Readonly<Record<string, Anchor>>
+const yawQ = (a: number): Q => qY(a)
+const qFromTo = (a: V3, b: V3): Q => { const u = norm(a), v = norm(b), d = dot(u, v); if (d < -0.9999) return [1, 0, 0, 0]; const c = cross(u, v); return qNorm([c[0], c[1], c[2], 1 + d]) }
+const lerp = (a: number, b: number, u: number) => a + (b - a) * u
+/** Periodic Catmull-Rom through keys [phase, value] on [0, 1). */
+function loopCurve(keys: readonly (readonly [number, number])[]) {
+  const n = keys.length
+  return (x: number) => {
+    x -= Math.floor(x)
+    let i = n - 1; for (let k = 0; k < n; k++) if (keys[k][0] <= x) i = k
+    const k0 = keys[(i - 1 + n) % n], k1 = keys[i], k2 = keys[(i + 1) % n], k3 = keys[(i + 2) % n]
+    const t1 = k1[0], t2 = k2[0] + (i + 1 >= n ? 1 : 0), u = (x - t1) / Math.max(1e-6, t2 - t1)
+    const p0 = k0[1], p1 = k1[1], p2 = k2[1], p3 = k3[1]
+    return 0.5 * (2 * p1 + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (-p0 + 3 * p1 - 3 * p2 + p3) * u * u * u)
+  }
+}
+// Body height over one step (phase 0 = contact): high on the contacts, low on the passing; the drop after the contact
+// is fast, the rise into the next contact cushions in (Williams' bouncy walk on 8s).
+const BOUNCE = loopCurve([[0, 0], [0.18, -0.35], [0.5, -1], [0.78, -0.45], [0.93, -0.06]])
+
+/**
+ * Build the cartoon walk for one actor. `motion(t)` gives the motion system's world joints at any time. The path,
+ * its moves and footprints are computed once from it; the returned function is a pure function of time.
+ */
+export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) => World, duration: number, free: (side: 'L' | 'R', t: number) => number) {
+  const d = rig.dims, leg = d.thigh + d.shin, HZ = 60, N = Math.ceil(duration * HZ) + 1
+  // 1. The travelled path (pelvis over the floor), lightly smoothed, with its arc length.
+  const raw = Array.from({ length: N }, (_, i) => { const w = motion(Math.min(duration, i / HZ)); return [w.pelvis.p[0], w.pelvis.p[2]] as [number, number] })
+  const xz = raw.map((_, i) => { let x = 0, z = 0, ws = 0; for (let k = -6; k <= 6; k++) { const j = Math.min(N - 1, Math.max(0, i + k)), w = 7 - Math.abs(k); x += raw[j][0] * w; z += raw[j][1] * w; ws += w } return [x / ws, z / ws] as [number, number] })
+  const D = new Float64Array(N); for (let i = 1; i < N; i++) D[i] = D[i - 1] + Math.hypot(xz[i][0] - xz[i - 1][0], xz[i][1] - xz[i - 1][1])
+  const atT = (t: number) => { const x = clamp(t * HZ, 0, N - 1), i = Math.min(N - 2, Math.floor(x)), u = x - i; return { i, u } }
+  const distAt = (t: number) => { const { i, u } = atT(t); return lerp(D[i], D[i + 1], u) }
+  const posAt = (dist: number): [number, number] => {
+    let lo = 0, hi = N - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (D[m] <= dist) lo = m; else hi = m }
+    const seg = D[hi] - D[lo], u = seg > 1e-9 ? clamp((dist - D[lo]) / seg) : 0
+    return [lerp(xz[lo][0], xz[hi][0], u), lerp(xz[lo][1], xz[hi][1], u)]
+  }
+  // Direction of travel over ±12 cm of path (by distance, so it is smooth in t and defined at the ends).
+  const pointAt = (dist: number): { x: number; z: number; yaw: number } => {
+    const total = D[N - 1], h = 0.12, a = clamp(dist - h, 0, Math.max(0, total - 2 * h)), b = Math.min(total, a + 2 * h)
+    const pa = posAt(a), pb = posAt(b), p0 = posAt(dist)
+    return { x: p0[0], z: p0[1], yaw: Math.atan2(pb[0] - pa[0], pb[1] - pa[1]) }
+  }
+  // 2. Moves: stretches where the body travels; each gets a whole number of steps so it ends with the feet together.
+  const speed = (i: number) => (D[Math.min(N - 1, i + 3)] - D[Math.max(0, i - 3)]) * HZ / (Math.min(N - 1, i + 3) - Math.max(0, i - 3) || 1)
+  type Stand = { x: number; z: number; yaw: number }
+  type Move = { t0: number; t1: number; d0: number; d1: number; S: number; n: number; stepDur: number; start: Record<'L' | 'R', Stand>; end: Record<'L' | 'R', Stand> }
+  // Where the motion system's feet stand at a time (the first and last prints of a move land exactly there).
+  const standAt = (t: number): Record<'L' | 'R', Stand> => { const w = motion(clamp(t, 0, duration)); const f = (s: 'L' | 'R') => { const a = w[`ankle.${s}`], fw = qRotate(a.q, [0, 0, 1]); return { x: a.p[0], z: a.p[2], yaw: Math.atan2(fw[0], fw[2]) } }; return { L: f('L'), R: f('R') } }
+  const moves: Move[] = []
+  let i = 0
+  while (i < N) {
+    while (i < N && speed(i) < 0.06) i++
+    if (i >= N) break
+    let j = i; let still = 0
+    while (j < N - 1 && still < 0.35 * HZ) { j++; still = speed(j) < 0.06 ? still + 1 : 0 }
+    const end = j - still, d0 = D[i], d1 = D[end], len = d1 - d0
+    if (len > 0.15 * leg) {
+      const t0 = i / HZ, t1 = end / HZ, v = len / Math.max(0.2, t1 - t0)
+      const S0 = clamp(v * p.stepTime, 0.35 * leg, 1.05 * leg), n = Math.max(1, Math.round(len / S0)), S = len / n
+      const stepDur = S / Math.max(0.2, v)
+      moves.push({ t0, t1, d0, d1, S, n, stepDur, start: standAt(t0 - 0.05), end: standAt(t1 + stepDur + 0.6) })
+      // The previous move ends standing where this one starts, if they are close.
+      const prev = moves[moves.length - 2]
+      if (prev && prev.t1 + prev.stepDur + 0.6 > t0 - 0.05) prev.end = standAt(Math.max(prev.t1, t0 - 0.05))
+    }
+    i = j + 1
+  }
+  // Phase from distance: 0 at rest, the first step a little faster (the pelvis lags the leading foot), n + 0.5 at the
+  // end of the move; after the move, the trailing foot closes in during the last half step.
+  const phaseOf = (m: Move, t: number) => {
+    if (t <= m.t1) { const x = (distAt(t) - m.d0) / m.S; return x + 0.5 * smooth(Math.min(1, x)) }
+    return m.n + 0.5 + Math.min(0.5, (t - m.t1) / (m.stepDur * 1.2)) // closing step
+  }
+  const movesAt = (t: number) => moves.filter(m => t >= m.t0 - 0.3 && t <= m.t1 + m.stepDur * 0.6 + 0.35)
+  // Footprint of a foot after step k of a move (k = 0: where it stood).
+  const print = (m: Move, k: number, side: 'L' | 'R'): Stand => {
+    if (k <= 0) return m.start[side]
+    if (k >= m.n - 1 && k >= (side === 'L' ? 1 : 2) && k + 2 > m.n + 1) return m.end[side] // this foot's last step
+    const dist = m.d0 + clamp(k, 0, m.n) * m.S, pt = pointAt(dist), s = side === 'L' ? 1 : -1, half = d.stanceWidth * 0.9
+    return { x: pt.x + Math.cos(pt.yaw) * s * half, z: pt.z - Math.sin(pt.yaw) * s * half, yaw: pt.yaw }
+  }
+  // Foot of `side` at phase φ: steps alternate L (odd k) and R (even k); step k runs over [k-1, k), the closing step
+  // n+1 over [n, n+1).
+  const foot = (m: Move, phi: number, side: 'L' | 'R') => {
+    const first = side === 'L' ? 1 : 2, last = m.n + 1
+    // Steps this foot takes: first, first+2, ... ≤ last.
+    let kk = first; while (kk + 2 <= last && phi >= kk) kk += 2
+    const from = print(m, Math.max(0, kk - 2), side), to = print(m, Math.min(kk, m.n), side)
+    if (phi < kk - 1) return { ...from, lift: 0, pitch: 0 } // standing on the previous print
+    const isClosing = kk === last, span = isClosing ? 0.5 : 1
+    const u = clamp((phi - (kk - 1)) / span)
+    if (u >= 1) return { ...to, lift: 0, pitch: 0 }
+    // Picks up slowly, moves fast, puts down fast: a late-heavy ease.
+    const e = smooth(Math.pow(u, 1.35))
+    const h = p.lift * leg * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.85)), 1.2) * (isClosing ? 0.5 : 1)
+    // Toe down early in the swing (the foot flops after the heel), toe up just before the heel lands.
+    const pitch = 0.55 * Math.sin(Math.PI * Math.min(1, u / 0.6)) * (u < 0.6 ? 1 : 0) - 0.35 * smooth((u - 0.7) / 0.3) * (1 - smooth((u - 0.97) / 0.03))
+    return { x: lerp(from.x, to.x, e), z: lerp(from.z, to.z, e), yaw: from.yaw + wrap(to.yaw - from.yaw) * e, lift: h, pitch }
+  }
+
+  // Moves whose blends overlap are applied one after the other, each blending from the previous result.
+  return (t: number, pose: Pose, base: World): { pose: Pose; world: Record<string, Anchor> } | undefined => {
+    let out: { pose: Pose; world: Record<string, Anchor> } | undefined
+    for (const m of movesAt(t)) { const r = one(m, t, out?.pose ?? pose, out?.world ?? base); if (r) out = r }
+    return out
+  }
+  function one(m: Move, t: number, pose: Pose, base: World): { pose: Pose; world: Record<string, Anchor> } | undefined {
+    // Blend in over the first 0.25 s of the move, out over the last 0.3 s after the closing step.
+    const tEnd = m.t1 + m.stepDur * 0.6
+    const w = smooth((t - (m.t0 - 0.05)) / 0.25) * (1 - smooth((t - tEnd) / 0.3))
+    if (w <= 1e-4) return undefined
+    const stepDelay = (frames: number) => frames / 24 * (m.stepDur / 0.5) // a delay of `frames` at 24 fps on 12s, scaled
+    const phi = phaseOf(m, t)
+    const amp = smooth(Math.min(1, phi)) * (1 - smooth((phi - m.n) / 0.5)) // stride energy: none at rest
+    const phaseAt = (dt: number) => phaseOf(m, t - dt)
+    const dist = t <= m.t1 ? distAt(t) : m.d1, here = pointAt(dist)
+    // Sides: during step k the moving foot is L when k is odd; the planted foot is the other.
+    const cyc = (x: number) => { const k = Math.floor(x); return { k, u: x - k, swingL: (k + 1) % 2 === 1 } }
+    const c = cyc(phi)
+    const sgn = c.swingL ? 1 : -1 // + when the left foot swings (right foot standing)
+    // Pelvis: path position, bounce, sway over the standing foot (largest at the passing), twist and drop.
+    const bounce = BOUNCE(phi) * p.bounce * leg * amp
+    const swayX = -sgn * p.sway * d.hipWidth * Math.sin(Math.PI * c.u) * amp
+    const twist = sgn * p.hipTwist * Math.cos(Math.PI * c.u) * amp // towards the leg that is forward
+    const drop = -sgn * p.hipDrop * Math.sin(Math.PI * c.u) * amp // the swing side goes down
+    // Reach: lower the body as far as the longest stride needs (the legs must reach both prints at the contact).
+    const reachDrop = leg - Math.sqrt(Math.max(0, leg * leg - Math.pow(0.55 * m.S, 2)))
+    const restY = rig.joints[0].rest.p[1]
+    const headAhead = clamp(wrap(pointAt(dist + 0.8 * m.S).yaw - here.yaw), -1, 1) * p.headLead * amp
+    const yaw = here.yaw
+    const side: V3 = [Math.cos(yaw), 0, -Math.sin(yaw)]
+    const pelvisW: Anchor = {
+      p: [here.x + side[0] * swayX, restY - reachDrop * amp + bounce, here.z + side[2] * swayX],
+      q: qNorm(qMul(qMul(qMul(yawQ(yaw), qY(twist)), qZ(drop)), qX(p.lean * 0.4 * amp))),
+    }
+    // Blend the pelvis with the motion system's.
+    const bp = base.pelvis
+    const pel: Anchor = { p: [lerp(bp.p[0], pelvisW.p[0], w), lerp(bp.p[1], pelvisW.p[1], w), lerp(bp.p[2], pelvisW.p[2], w)], q: qSlerp(bp.q, pelvisW.q, w) }
+    const local: Record<string, Anchor> = { ...pose.local }
+    local.pelvis = compose(invert(pose.root), pel)
+    const L = (id: string) => local[id]
+    const setQ = (id: string, q: Q) => { const j = L(id); if (j) local[id] = { p: j.p, q: qSlerp(j.q, q, w) } }
+    // Trunk: lean, shoulders opposing the hips (2 frames behind), roll with the hips; head 3 frames behind, nodding
+    // with the bounce and leading the turn.
+    const cChest = cyc(phaseAt(stepDelay(2))), sChest = cChest.swingL ? 1 : -1
+    const chestTwist = -sChest * p.hipTwist * p.counter * Math.cos(Math.PI * cChest.u) * amp
+    setQ('spine', qMul(qX(p.lean * 0.6 * amp), qY(-twist * 0.5)))
+    setQ('chest', qMul(qMul(qX(p.lean * 0.4 * amp), qY(chestTwist - twist * 0.5)), qZ(-drop * 0.8)))
+    const pHead = phaseAt(stepDelay(3))
+    const nod = -BOUNCE(pHead + 0.1) * p.nod * amp
+    setQ('neck', qMul(qX(-p.lean * 0.6 * amp + nod * 0.4), qY(headAhead * 0.4 - chestTwist * 0.5)))
+    setQ('head', qMul(qMul(qX(nod * 0.6), qY(headAhead * 0.6 - chestTwist * 0.3)), qZ(drop * 0.5)))
+    // Arms: opposite the legs, widest on the down (a quarter step after the contact); elbow 2 frames later, hand 2
+    // more; the forward swing bends the elbow, the hand swings out in an arc.
+    for (const s of ['L', 'R'] as const) {
+      const fw = free(s, t) * w; if (fw <= 0) continue
+      const sg = s === 'L' ? 1 : -1
+      const swingAt = (dt: number) => { const x = phaseAt(dt) - 0.25, cc = cyc(x), legFwd = cc.swingL ? 1 : -1; return sg * legFwd * Math.cos(Math.PI * cc.u) * amp } // + = arm forward
+      const sw = swingAt(0), se = swingAt(stepDelay(2)), sh = swingAt(stepDelay(4))
+      const shoulder = qNorm(qMul(qZ(sg * (0.08 + p.armOut * Math.abs(sw))), qX(-p.arm * sw)))
+      const elbow = qX(-(0.2 + p.elbow * Math.max(0, se)))
+      const wrist = qX(0.25 * sh)
+      for (const [id, q] of [[`shoulder.${s}`, shoulder], [`elbow.${s}`, elbow], [`wrist.${s}`, wrist]] as const) { const j = L(id); if (j) local[id] = { p: j.p, q: qSlerp(j.q, q, fw) } }
+    }
+    // Legs: feet on their prints (lifted, rolled), legs re-solved to them.
+    let out: Pose = { ...pose, local, face: p.stretch ? { ...pose.face, 'body.stretch': (pose.face['body.stretch'] ?? 0) + (BOUNCE(phaseAt(stepDelay(1))) + 0.5) * p.stretch * amp * w } : pose.face }
+    let world = worldJoints(rig, out)
+    const fixed: Record<string, Anchor> = { ...local }
+    for (const s of ['L', 'R'] as const) {
+      const f = foot(m, phi, s), A0 = base[`ankle.${s}`]
+      if (!A0 || !world[`hip.${s}`]) continue
+      const ankleQ = qNorm(qMul(yawQ(f.yaw), qX(f.pitch)))
+      // The ankle sits above the heel; a toe-down pitch raises it about the toe, toe-up about the heel.
+      const raise = f.pitch > 0 ? Math.sin(f.pitch) * d.footLength * 0.55 : 0
+      const target: V3 = [f.x, d.ankleHeight + f.lift + raise, f.z]
+      const A: Anchor = { p: [lerp(A0.p[0], target[0], w), lerp(A0.p[1], target[1], w), lerp(A0.p[2], target[2], w)], q: qSlerp(A0.q, ankleQ, w) }
+      const hip = world[`hip.${s}`], knee = world[`knee.${s}`], ankle = world[`ankle.${s}`]
+      const fwd = qRotate(yawQ(f.yaw), [0, 0, 1])
+      const sol = solveTwoBone(hip.p, A.p, d.thigh, d.shin, norm([fwd[0] + side[0] * 0.15 * (s === 'L' ? 1 : -1), 0, fwd[2] + side[2] * 0.15 * (s === 'L' ? 1 : -1)]))
+      const hipQ = qNorm(qMul(qFromTo(sub(knee.p, hip.p), sub(sol.mid, hip.p)), hip.q))
+      const kneeA = qNorm(qMul(qMul(hipQ, qConj(hip.q)), knee.q))
+      const kneeQ = qNorm(qMul(qFromTo(qRotate(kneeA, qRotate(qConj(knee.q), sub(ankle.p, knee.p))), sub(sol.end, sol.mid)), kneeA))
+      const parent = world.pelvis
+      fixed[`hip.${s}`] = { p: local[`hip.${s}`].p, q: qNorm(qMul(qConj(parent.q), hipQ)) }
+      fixed[`knee.${s}`] = { p: local[`knee.${s}`].p, q: qNorm(qMul(qConj(hipQ), kneeQ)) }
+      fixed[`ankle.${s}`] = { p: local[`ankle.${s}`].p, q: qNorm(qMul(qConj(kneeQ), A.q)) }
+    }
+    out = { ...out, local: fixed }
+    world = worldJoints(rig, out)
+    return { pose: out, world }
+  }
+}

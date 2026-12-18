@@ -157,7 +157,15 @@ channels (`smile`, `mouth.open`, `mouth.round`, `lid.L`, `brow.L`, `eye.x`, cust
 
 Model helpers (`@usemosio/rigo/model`): `ellipsoid`, `roundedBox`, `lathe(profile)`, `loft(sections)`, `TaperedTube`,
 `torsoProfile`, `patternTexture`, `materialFrom`, `flatMaterial`, `outlineMaterial`/`addOutline`, `onEllipsoid`,
-`normalQuat`, `mirrored(sign => …)`, `disposeDeep`.
+`normalQuat`, `mirrored(sign => …)`, `disposeDeep`, `outlineNormals`.
+
+Outlines: `addOutline(mesh, outlineMaterial(color, width))` draws an inverted hull that stays closed at seams (it is
+pushed along `outlineNormal`, the average normal of coincident vertices, computed on first use) and keeps `width`
+(world units, scaled by the parents' uniform scale) under a mesh's own non-uniform scale. Options:
+`outlineMaterial(color, width, depthBias)` hides hulls grazing out of a neighbour (in widths, default 0.25);
+`addOutline(mesh, mat, hull)` outlines with another geometry (e.g. without caps buried in a joint);
+`geometry.userData.rigoOutlineWeight` (0..1 per vertex) thins the line locally; `TaperedTube.outlineFade(a, b)` fades it
+at the tube's root. Overlapping pieces of one silhouette (hair blocks) read best as one mesh.
 
 ### Custom adapters
 

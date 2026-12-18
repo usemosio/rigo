@@ -14,8 +14,14 @@ First public alpha candidate. MIT license.
 - Eyes follow the curve of round heads, so the far eye stays inside the outline in three-quarter views.
 - Box heads get modular hair (short, bob, long, spiky, bun) and a box cap.
 - Blocky joints match the sleeve, and blocky shoulder caps are flatter.
+- Outlines stay closed at seams and keep their width under non-uniform scale (outline normals averaged over
+  coincident vertices, extruded in view space); no internal strokes on box hair, box caps or mittens (one surface each).
+- Blocky limbs are capsule chains (no ring or step at the elbow and knee), kept outside a box torso; real mitten hands.
+- Stroke limbs end in round caps.
 
 ### Animation
+- The same timestamp gives the same pose at 24, 30 and 60 fps on the basic path too (stickman, blocky).
+- No pop when a walk starts or stops; no hand jump mid-wave.
 - Multi-actor scenes in one shared world:
   - gaze, pointing and walking towards other actors;
   - object ownership and handovers between two actors (`give` / `from`);

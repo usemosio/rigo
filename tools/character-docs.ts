@@ -62,7 +62,7 @@ for (const [f, c] of caps) {
 
 const files: [string, string][] = [['docs/CHARACTER-SCHEMA.md', md], ['docs/character.schema.json', json], ['examples/foundations/CAPABILITIES.md', cap]]
 if (process.argv.includes('--check')) {
-  const stale = files.filter(([p, c]) => !existsSync(new URL(p, root)) || readFileSync(new URL(p, root), 'utf8') !== c).map(([p]) => p)
+  const stale = files.filter(([p, c]) => !existsSync(new URL(p, root)) || readFileSync(new URL(p, root), 'utf8').replace(/\r\n/g, '\n') !== c.replace(/\r\n/g, '\n')).map(([p]) => p)
   if (stale.length) { console.error('stale: ' + stale.join(', ') + ' (run node tools/character-docs.ts)'); process.exit(1) }
   console.log('character docs up to date')
 } else { for (const [p, c] of files) writeFileSync(new URL(p, root), c); console.log('wrote ' + files.map(([p]) => p).join(', ')) }

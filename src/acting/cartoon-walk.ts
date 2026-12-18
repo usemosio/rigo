@@ -49,7 +49,7 @@ export type CartoonWalkParams = {
 
 export const CARTOON_WALK: CartoonWalkParams = {
   stepTime: 0.333, bounce: 0.075, lift: 0.2, hipTwist: 0.2, hipDrop: 0.09, sway: 0.35, counter: 1.2, lean: 0.12,
-  arm: 0.55, elbow: 0.55, armOut: 0.12, nod: 0.12, headLead: 0.6, stretch: 0.035,
+  arm: 0.3, elbow: 0.4, armOut: 0.07, nod: 0.12, headLead: 0.6, stretch: 0.035,
 }
 
 type World = Readonly<Record<string, Anchor>>
@@ -205,12 +205,12 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
     const nod = -BOUNCE(pHead + 0.1) * p.nod * amp
     setQ('neck', qMul(qX(-p.lean * 0.6 * amp + nod * 0.4), qY(headAhead * 0.4 - chestTwist * 0.5)))
     setQ('head', qMul(qMul(qX(nod * 0.6), qY(headAhead * 0.6 - chestTwist * 0.3)), qZ(drop * 0.5)))
-    // Arms: opposite the legs, widest on the down (a quarter step after the contact); elbow 2 frames later, hand 2
+    // Arms: opposite the legs, widest just after the contact (in step with the feet); elbow 2 frames later, hand 2
     // more; the forward swing bends the elbow, the hand swings out in an arc.
     for (const s of ['L', 'R'] as const) {
       const fw = free(s, t) * w; if (fw <= 0) continue
       const sg = s === 'L' ? 1 : -1
-      const swingAt = (dt: number) => { const x = phaseAt(dt) - 0.25, cc = cyc(x), legFwd = cc.swingL ? 1 : -1; return sg * legFwd * Math.cos(Math.PI * cc.u) * amp } // + = arm forward
+      const swingAt = (dt: number) => { const x = phaseAt(dt) - 0.08, cc = cyc(x), legFwd = cc.swingL ? 1 : -1; return sg * legFwd * Math.cos(Math.PI * cc.u) * amp } // + = arm forward
       const sw = swingAt(0), se = swingAt(stepDelay(2)), sh = swingAt(stepDelay(4))
       const shoulder = qNorm(qMul(qZ(sg * (0.08 + p.armOut * Math.abs(sw))), qX(-p.arm * sw)))
       const elbow = qX(-(0.2 + p.elbow * Math.max(0, se)))

@@ -53,8 +53,9 @@ export function clothedArm(o: ClothedArmOptions) {
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, seg(22), seg(16, 4)), m)
     mesh.scale.set(radii[0], radii[1], radii[2]); mesh.position.set(c[0], c[1], c[2]); parent.add(mesh); return mesh
   }
-  const tube = new TaperedTube(seg(58), seg(24, 6), sr.at)
-  const ink = o.outline ? outlineMaterial(o.outline.color, o.outline.width) : undefined
+  // The sleeve's root is seated inside the torso: no outline there, or its hull pokes through the shirt as stray ticks.
+  const tube = new TaperedTube(seg(58), seg(24, 6), sr.at).outlineFade(0.06, 0.16)
+  const ink = o.outline ? outlineMaterial(o.outline.color, o.outline.width, 1.5) : undefined
   const inkHand = o.outline ? outlineMaterial(o.outline.color, Math.min(o.outline.width * 0.3, 0.004)) : undefined
   const sleeve = new THREE.Mesh(tube.geometry, cloth); sleeve.frustumCulled = false; sleeve.name = `sleeve.${side}`; sleeve.userData = { samples: tube.samples, radial: tube.radial }; o.root.add(sleeve)
   if (ink) addOutline(sleeve, ink).frustumCulled = false

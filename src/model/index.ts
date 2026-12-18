@@ -42,11 +42,25 @@ export function loft(sections: readonly { y: number; rx: number; rz: number; x?:
 export class TaperedTube {
   readonly geometry = new THREE.BufferGeometry()
   private readonly pos: THREE.BufferAttribute
-  constructor(readonly samples: number, readonly radial: number, readonly radius: (u: number) => number) {
+  readonly samples: number
+  readonly radial: number
+  readonly radius: (u: number) => number
+  constructor(samples: number, radial: number, radius: (u: number) => number) {
+    this.samples = samples; this.radial = radial; this.radius = radius
     this.pos = new THREE.BufferAttribute(new Float32Array((samples + 1) * (radial + 1) * 3), 3)
     const uv: number[] = [], idx: number[] = []
     for (let i = 0; i <= samples; i++) for (let j = 0; j <= radial; j++) { uv.push(j / radial, i / samples); const n = i * (radial + 1) + j; if (i < samples && j < radial) idx.push(n, n + 1, n + radial + 1, n + 1, n + radial + 2, n + radial + 1) }
     this.geometry.setAttribute('position', this.pos); this.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); this.geometry.setIndex(idx)
+    // The UV seam (j = 0 and j = radial) shares positions; outline normals are grouped by topology, not by position,
+    // because every vertex starts at the origin before the first update.
+    const rep = new Uint32Array((samples + 1) * (radial + 1)); for (let i = 0; i < rep.length; i++) rep[i] = i % (radial + 1) === radial ? i - radial : i
+    this.geometry.userData.rigoOutlineRep = rep
+  }
+  /** Fade the outline to nothing over the first `start` → `end` fraction of the tube (its buried root). */
+  outlineFade(start: number, end: number): this {
+    const n = (this.samples + 1) * (this.radial + 1), w = new Float32Array(n)
+    for (let i = 0; i < n; i++) { const u = Math.floor(i / (this.radial + 1)) / this.samples; w[i] = THREE.MathUtils.smoothstep(u, start, end) }
+    this.geometry.userData.rigoOutlineWeight = w; return this
   }
   /** Cross-section frame at the end of the last update (tangent and the transported x axis). */
   readonly endFrame = { t: v3(0, 1, 0), x: v3(1, 0, 0) }
@@ -67,6 +81,7 @@ export class TaperedTube {
       for (let j = 0; j <= this.radial; j++) { const a = (j / this.radial) * Math.PI * 2; this.pos.setXYZ(i * (this.radial + 1) + j, p.x + (x.x * Math.cos(a) + z.x * Math.sin(a)) * r, p.y + (x.y * Math.cos(a) + z.y * Math.sin(a)) * r, p.z + (x.z * Math.cos(a) + z.z * Math.sin(a)) * r) }
     }
     this.pos.needsUpdate = true; this.geometry.computeVertexNormals(); this.geometry.computeBoundingSphere()
+    if (this.geometry.attributes.outlineNormal) outlineNormals(this.geometry)
   }
 }
 
@@ -190,16 +205,86 @@ export function materialFrom(spec: MaterialSpec, repeat: [number, number] = [2, 
 }
 export const flatMaterial = (color: string) => new THREE.MeshBasicMaterial({ color })
 
-/** Outline material: draws back faces pushed out along the normal (consistent cartoon line on any mesh). */
-export function outlineMaterial(color: string, width: number): THREE.MeshBasicMaterial {
+/**
+ * Outline extrusion normals. Many meshes duplicate vertices along seams (box faces, cylinder rims and caps, a tube's UV
+ * seam) with different shading normals; pushing each copy along its own normal tears the inverted hull open into
+ * cracks, offset strokes and spikes. `outlineNormal` is the average normal of all vertices that share a position, so
+ * every copy moves together and the hull stays closed. Its length (≥ 1, at most 2) is a miter factor: the hull keeps
+ * the full width across each face that meets at a hard edge. Shading normals are untouched (creases stay sharp).
+ * Groups of coincident vertices are cached on the geometry, so deforming geometry (TaperedTube) refreshes cheaply.
+ * `geometry.userData.rigoOutlineWeight` (one value per vertex, 0..1) thins the line locally, e.g. to 0 on the part of a
+ * limb buried in the torso, whose hull would otherwise poke through the torso as stray strokes.
+ */
+export function outlineNormals(g: THREE.BufferGeometry): THREE.BufferAttribute {
+  const pos = g.attributes.position as THREE.BufferAttribute
+  if (!g.attributes.normal) g.computeVertexNormals()
+  const nor = g.attributes.normal as THREE.BufferAttribute, n = pos.count
+  let rep = g.userData.rigoOutlineRep as Uint32Array | undefined
+  if (!rep || rep.length !== n) {
+    rep = new Uint32Array(n)
+    if (!g.boundingBox) g.computeBoundingBox()
+    const size = g.boundingBox!.getSize(v3()), q = Math.max(size.x, size.y, size.z, 1e-6) * 1e-5, seen = new Map<string, number>()
+    for (let i = 0; i < n; i++) {
+      const k = `${Math.round(pos.getX(i) / q)},${Math.round(pos.getY(i) / q)},${Math.round(pos.getZ(i) / q)}`
+      const r = seen.get(k); if (r === undefined) { seen.set(k, i); rep[i] = i } else rep[i] = r
+    }
+    g.userData.rigoOutlineRep = rep
+  }
+  let attr = g.attributes.outlineNormal as THREE.BufferAttribute | undefined
+  if (!attr || attr.count !== n) { attr = new THREE.BufferAttribute(new Float32Array(n * 3), 3); g.setAttribute('outlineNormal', attr) }
+  const acc = new Float32Array(n * 3), lo = new Float32Array(n).fill(1)
+  const nx = (i: number) => nor.getX(i), ny = (i: number) => nor.getY(i), nz = (i: number) => nor.getZ(i)
+  for (let i = 0; i < n; i++) { const r = rep[i] * 3, l = Math.hypot(nx(i), ny(i), nz(i)) || 1; acc[r] += nx(i) / l; acc[r + 1] += ny(i) / l; acc[r + 2] += nz(i) / l }
+  for (let i = 0; i < n; i++) if (rep[i] === i) { const r = i * 3, l = Math.hypot(acc[r], acc[r + 1], acc[r + 2]); if (l > 1e-9) { acc[r] /= l; acc[r + 1] /= l; acc[r + 2] /= l } }
+  for (let i = 0; i < n; i++) { const r = rep[i] * 3, l = Math.hypot(nx(i), ny(i), nz(i)) || 1; const d = (acc[r] * nx(i) + acc[r + 1] * ny(i) + acc[r + 2] * nz(i)) / l; if (d < lo[rep[i]]) lo[rep[i]] = d }
+  const wt = g.userData.rigoOutlineWeight as Float32Array | undefined
+  for (let i = 0; i < n; i++) { const r = rep[i], k = (wt && wt.length === n ? wt[i] : 1) / Math.max(0.5, lo[r]); attr.setXYZ(i, acc[r * 3] * k, acc[r * 3 + 1] * k, acc[r * 3 + 2] * k) }
+  attr.needsUpdate = true
+  return attr
+}
+/** Median of the scale of a matrix's three axes (a robust "uniform" scale under squash/stretch). */
+function medianScale(m: THREE.Matrix4): number {
+  const e = m.elements, a = Math.hypot(e[0], e[1], e[2]), b = Math.hypot(e[4], e[5], e[6]), c = Math.hypot(e[8], e[9], e[10])
+  return Math.max(Math.min(a, b), Math.min(Math.max(a, b), c))
+}
+
+/**
+ * Outline material: draws back faces pushed out (consistent cartoon line on any mesh). The push happens in view space
+ * along the mesh's `outlineNormal` (see `outlineNormals`), so a mesh's own non-uniform scale (a stretched limb segment,
+ * an ellipsoid made by scaling a sphere) does not thin or thicken the line; `width` is in world units, scaled by the
+ * uniform scale of the mesh's parents (scale an actor, its line scales with it). Use with `addOutline`.
+ * `depthBias` (in widths) pushes the hull back along the view ray: the line stays in the same place on screen, but a
+ * hull that only grazes out of a neighbouring surface (a sleeve seated inside the shirt) stays hidden behind it.
+ */
+export function outlineMaterial(color: string, width: number, depthBias = 0.25): THREE.MeshBasicMaterial {
   const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide })
-  m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = position + normalize(normal) * ${width.toFixed(5)};`) }
-  m.customProgramCacheKey = () => `rigo-outline-${width.toFixed(5)}`
+  const scale = { value: 1 }, w = width.toFixed(5), b = depthBias.toFixed(3)
+  m.userData.rigoOutline = { color, width, depthBias, scale }
+  m.onBeforeCompile = sh => {
+    sh.uniforms.rigoOutlineScale = scale
+    sh.vertexShader = 'attribute vec3 outlineNormal;\nuniform float rigoOutlineScale;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+  { float k = length(outlineNormal); if (k > 0.0) {
+    mvPosition.xyz += normalize(normalMatrix * outlineNormal) * (${w} * rigoOutlineScale * k);
+    vec3 away = projectionMatrix[3][3] == 1.0 ? vec3(0.0, 0.0, -1.0) : normalize(mvPosition.xyz);
+    mvPosition.xyz += away * (${w} * rigoOutlineScale * ${b});
+    gl_Position = projectionMatrix * mvPosition; } }`)
+  }
+  m.customProgramCacheKey = () => `rigo-outline3-${w}-${b}`
   return m
 }
-/** Add an outline mesh sharing `mesh`'s geometry. */
-export function addOutline(mesh: THREE.Mesh, mat: THREE.Material): THREE.Mesh {
-  const o = new THREE.Mesh(mesh.geometry, mat); o.renderOrder = -1; o.frustumCulled = mesh.frustumCulled; mesh.add(o); return o
+/**
+ * Add an outline mesh sharing `mesh`'s geometry, or `hull` when given (e.g. a limb segment without the end caps that
+ * sit inside a joint). Computes `outlineNormal` if missing. An outline material made by
+ * `outlineMaterial` is instanced per mesh (same shader program) so each outline gets its own parent-scale uniform.
+ */
+export function addOutline(mesh: THREE.Mesh, mat: THREE.Material, hull: THREE.BufferGeometry = mesh.geometry): THREE.Mesh {
+  const spec = mat.userData?.rigoOutline as { color: string; width: number; depthBias: number } | undefined
+  const own = spec ? outlineMaterial(spec.color, spec.width, spec.depthBias) : mat
+  if (!hull.attributes.outlineNormal) outlineNormals(hull)
+  const o = new THREE.Mesh(hull, own); o.renderOrder = -1; o.frustumCulled = mesh.frustumCulled; mesh.add(o)
+  const sc = own.userData?.rigoOutline?.scale as { value: number } | undefined
+  if (sc) o.onBeforeRender = () => { sc.value = mesh.parent ? medianScale(mesh.parent.matrixWorld) : 1 }
+  return o
 }
 
 /** Place a point on the front of an ellipsoid head: u,v in [-1,1] (x right, y up), d = offset along normal. */
@@ -223,7 +308,7 @@ export function mirrored<T>(build: (sign: 1 | -1) => T): [T, T] { return [build(
 export function disposeDeep(o: THREE.Object3D): void {
   o.traverse(x => {
     const m = x as THREE.Mesh
-    m.geometry?.dispose()
+    if (!m.geometry?.userData?.rigoCached) m.geometry?.dispose()
     const mats = m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : []
     for (const mm of mats) if (!mm.userData?.rigoCached) mm.dispose()
   })

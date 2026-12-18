@@ -9,6 +9,7 @@ import { FIGURE_RENDERER } from '../author/character.ts'
 import { type ActorAdapter, type ApplyContext, type AdapterDef, defineAdapter } from '../render/adapter.ts'
 import { limbPath, limbPoints } from '../model/limb.ts'
 export { limbPath, limbPoints, type LimbPath } from '../model/limb.ts'
+import { roundedBoxUnion, type SdfBox } from '../model/sdf.ts'
 import { TaperedTube, addOutline, disposeDeep, ellipsoid, flatMaterial, lathe, materialFrom, styledMaterial, normalQuat, onEllipsoid, outlineMaterial, roundedBox, torsoProfile } from '../model/index.ts'
 import { radialShadow } from '../render/util.ts'
 import { clothedArm } from './sleeve.ts'
@@ -54,12 +55,28 @@ export const definePart = (name: string, build: PartBuilder): PartDef => ({ kind
 // ---------------------------------------------------------------- built-in parts
 const color = (x: unknown, d: string) => (typeof x === 'string' ? x : d)
 
+// Mitten geometry (blocky, or rounded for round-headed figures), cached per (size, side, curl): built once, shared by every character with the same hand.
+const MITTEN_CURLS = [0.15, 0.6, 1.25] as const
+const mittenCache = new Map<string, THREE.BufferGeometry>()
+function mittenGeometry(hs: number, s: number, curl: number, round: boolean): THREE.BufferGeometry {
+  const key = `${hs.toFixed(5)}|${s}|${curl}|${round}`, hit = mittenCache.get(key); if (hit) return hit
+  // The finger block hangs from the knuckle line (y = -0.88 hs) and rotates about it (z axis), like the finger group.
+  const a = -s * curl, ky = -hs * 0.88, fy = -hs * 0.31
+  const g = roundedBoxUnion([
+    { size: [hs * 0.6, hs * 0.92, hs * 0.92], at: [0, -hs * 0.48, 0], radius: hs * (round ? 0.29 : 0.17) },
+    { size: [hs * 0.54, hs * 0.7, hs * 0.88], at: [-Math.sin(a) * fy, ky + Math.cos(a) * fy, 0], rotZ: a, radius: hs * (round ? 0.26 : 0.16) },
+  ])
+  g.userData.rigoCached = true; mittenCache.set(key, g); return g
+}
+
 const hair = definePart('hair', c => {
   const { rx, ry, rz } = c.head, style = String(c.params.style ?? 'short'), m = c.material({ color: color(c.params.color, '#2b1d16'), roughness: 0.9 })
   const g = c.anchors.head
   if (c.head.shape === 'box') {
     // Modular hair for box heads: a crown slab and panels that follow the head's flat faces.
-    const blk = (w: number, h: number, d: number, x: number, y: number, z: number, rot = 0) => { const me = new THREE.Mesh(roundedBox(w, h, d, Math.min(w, h, d) * 0.25), m); me.position.set(x, y, z); me.rotation.z = rot; g.add(me); c.outline(me); return me }
+    // Pieces are meshed as one union surface, so the outline runs only along the hair's real silhouette and creases.
+    const boxes: SdfBox[] = []
+    const blk = (w: number, h: number, d: number, x: number, y: number, z: number, rot = 0) => { boxes.push({ size: [w, h, d], at: [x, y, z], rotZ: rot, radius: Math.min(w, h, d) * 0.25 }) }
     const W = rx * 2.08, D = rz * 2.08, side = rx * 0.17
     if (style !== 'none') blk(W, ry * 0.42, D, 0, ry * 0.86, -rz * 0.02)
     if (style === 'short' || style === 'spiky' || style === 'bun') { blk(W, ry * 0.95, rz * 0.24, 0, ry * 0.42, -rz * 0.94); blk(W * 0.98, ry * 0.14, rz * 0.16, 0, ry * 0.63, rz * 0.97) }
@@ -71,6 +88,7 @@ const hair = definePart('hair', c => {
     }
     if (style === 'spiky') for (let i = 0; i < 7; i++) { const x = (i - 3) * rx * 0.28; blk(rx * 0.24, ry * 0.38, rz * 0.5, x, ry * 1.16, (i % 2 ? -0.25 : 0.2) * rz, (i - 3) * 0.12) }
     if (style === 'bun') blk(rx * 0.62, ry * 0.5, rz * 0.62, 0, ry * 1.28, -rz * 0.45)
+    if (boxes.length) { const me = new THREE.Mesh(roundedBoxUnion(boxes), m); g.add(me); c.outline(me) }
     return { hidesHairTop: true }
   }
   const shell = (thetaLen: number, sx = 1.06, sy = 1.06, sz = 1.06) => { const me = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24, 0, P * 2, 0, thetaLen).scale(rx * sx, ry * sy, rz * sz), m); g.add(me); c.outline(me); return me }
@@ -119,7 +137,12 @@ const hijab = definePart('hijab', c => {
     c.anchors.chest.add(drape); c.outline(drape)
   } else if (kind === 'short') {
     const w = Math.min(tr * 0.95, d.shoulderWidth * 0.95), bottom = shoulderTop - Math.max(0.05, d.chest * 0.3)
-    const drape = new THREE.Mesh(lathe([[0, bottom], [w * 0.92, bottom], [w, bottom + 0.02], [w * 0.95, shoulderTop], [w * 0.7, shoulderTop + 0.035], [rx * 0.68, chin * 0.75], [rx * 0.6, chin], [0, chin + 0.01]], 72, 0.9), m)
+    const geo = lathe([[0, bottom], [w * 0.92, bottom], [w, bottom + 0.02], [w * 0.95, shoulderTop], [w * 0.7, shoulderTop + 0.035], [rx * 0.68, chin * 0.75], [rx * 0.6, chin], [0, chin + 0.01]], 72, 0.9)
+    // The collar's lower edge sits inside the shirt: no ink there, or its hull pokes through the torso as stray ticks.
+    const py = geo.attributes.position as THREE.BufferAttribute, wt = new Float32Array(py.count)
+    for (let i = 0; i < py.count; i++) wt[i] = THREE.MathUtils.smoothstep(py.getY(i), bottom + 0.02, shoulderTop + 0.01)
+    geo.userData.rigoOutlineWeight = wt
+    const drape = new THREE.Mesh(geo, m)
     c.anchors.chest.add(drape); c.outline(drape)
   }
   // Hair worn under the scarf: a bun shows as a covered bump at the back of the head.
@@ -169,9 +192,9 @@ const headTopHat = (name: string, build: (c: PartContext, m: THREE.Material, g: 
 })
 const kopiah = headTopHat('kopiah', (c, m, g) => { const { rx, rz } = c.head; const h = new THREE.Mesh(new THREE.CylinderGeometry(rx * 0.78, rx * 0.86, c.head.ry * 0.42, 40), m); h.position.y = -c.head.ry * 0.05; h.scale.z = rz / rx * 0.95; g.add(h); c.outline(h) })
 const cap = headTopHat('cap', (c, m, g) => { const { rx, ry, rz } = c.head
-  if (c.head.shape === 'box') { const crown = new THREE.Mesh(roundedBox(rx * 2.14, ry * 0.5, rz * 2.14, ry * 0.08), m); crown.position.y = ry * 0.05; g.add(crown); c.outline(crown); const brim = new THREE.Mesh(roundedBox(rx * 1.7, ry * 0.07, rz * 0.9, ry * 0.03), m); brim.position.set(0, -ry * 0.16, rz * 1.42); g.add(brim); c.outline(brim); return }
+  if (c.head.shape === 'box') { const cap = new THREE.Mesh(roundedBoxUnion([{ size: [rx * 2.14, ry * 0.5, rz * 2.14], at: [0, ry * 0.05, 0], radius: ry * 0.08 }, { size: [rx * 1.7, ry * 0.07, rz * 0.9], at: [0, -ry * 0.16, rz * 1.42], radius: ry * 0.03 }]), m); g.add(cap); c.outline(cap); return }
   const d = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 16, 0, P * 2, 0, 1.15).scale(rx * 1.08, ry * 0.7, rz * 1.08), m); d.position.y = -ry * 0.42; g.add(d); c.outline(d); const brim = new THREE.Mesh(new THREE.CylinderGeometry(rx * 0.55, rx * 0.55, 0.012, 32, 1, false, -0.9, 1.8), m); brim.position.set(0, -ry * 0.12, rz * 0.75); brim.scale.z = 1.6; g.add(brim) })
-const beret = headTopHat('beret', (c, m, g) => { const { rx, ry } = c.head; const side = c.params.side === 'right' ? -1 : 1; const b = new THREE.Mesh(ellipsoid(rx * 1.05, ry * 0.32, rx * 1.02), m); b.position.set(side * rx * 0.18, -ry * 0.12, 0); b.rotation.z = -side * 0.35; g.add(b); c.outline(b) })
+const beret = headTopHat('beret', (c, m, g) => { const { rx, ry, rz } = c.head; const side = c.params.side === 'right' ? -1 : 1; const b = new THREE.Mesh(ellipsoid(rx * 1.08, ry * 0.4, Math.max(rx, rz) * 1.08), m); b.position.set(side * rx * 0.16, -ry * 0.26, 0); b.rotation.z = -side * 0.35; g.add(b); c.outline(b) })
 const helmet = headTopHat('helmet', (c, m, g) => { const { rx, ry, rz } = c.head; const d = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 16, 0, P * 2, 0, 1.4).scale(rx * 1.12, ry * 0.95, rz * 1.12), m); d.position.y = -ry * 0.62; g.add(d); c.outline(d); const r = new THREE.Mesh(new THREE.TorusGeometry(rx * 1.12, 0.012, 8, 48), m); r.rotation.x = P / 2; r.position.y = -ry * 0.45; g.add(r) })
 const bandana = headTopHat('bandana', (c, m, g) => {
   // A band hugging the forehead: its radius follows the head ellipsoid at that height.
@@ -280,6 +303,7 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
   const ow = fig.outline?.width ?? 0
   const outlineMat = ow > 0 ? outlineMaterial(fig.outline!.color, ow) : null
   const outline = (m: THREE.Mesh) => { if (outlineMat) addOutline(m, outlineMat) }
+  const handInk = ow > 0 ? outlineMaterial(fig.outline!.color, ow * 0.6) : null
   const matOf = (s: MaterialSpec | string, repeat: [number, number] = [2, 2]): THREE.Material => styledMaterial(typeof s === 'string' ? fig.materials[s] ?? { color: s } : s, repeat, shading)
   const ink = fig.stroke ? flatMaterial(fig.stroke.color) : flatMaterial('#1b1b1f'), strokeW = fig.stroke?.width ?? 0.012
   const skin = matOf(fig.skin)
@@ -397,6 +421,7 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
   torso.position.y += bottomY - (d.pelvisHeight + d.spine)
   torso.name = 'torso'; torso.userData = { depth: fig.torso.depth, lathe: !(fig.torso.shape === 'box' && !fig.torso.profile) }
   if (solidTorso) { anchors.spine.add(torso); outline(torso) }
+  const boxTorso = solidTorso && fig.torso.shape === 'box' && !fig.torso.profile, torsoDepth = fig.torso.depth
   // Garment details (opt-in): a rolled collar at the neckline, buttons down the front.
   if (solidTorso && fig.torso.collar) { const collar = new THREE.Mesh(new THREE.TorusGeometry(tr * 0.49, tr * 0.098, seg(14, 4), seg(48, 8)), flatMaterial(fig.torso.collar)); collar.rotation.x = P / 2; collar.position.y = d.neck * 0.51; anchors.chest.add(collar) }
   if (solidTorso && fig.torso.buttons && fig.torso.buttons.count > 0) {
@@ -408,10 +433,24 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
   }
   // Stroke torso: one ink line from the hips to the neck (line-art styles).
   let spineStroke: TaperedTube | undefined
-  if (fig.torso.shape === 'stroke') { spineStroke = new TaperedTube(seg(12, 4), seg(8, 4), () => strokeW); const m = new THREE.Mesh(spineStroke.geometry, ink); m.frustumCulled = false; root.add(m) }
+  const inkDot = () => { const m = new THREE.Mesh(ell(strokeW, strokeW, strokeW, 16), ink); root.add(m); return m }
+  let spineTip: THREE.Mesh | undefined
+  if (fig.torso.shape === 'stroke') { spineStroke = new TaperedTube(seg(12, 4), seg(8, 4), () => strokeW); const m = new THREE.Mesh(spineStroke.geometry, ink); m.frustumCulled = false; root.add(m); spineTip = inkDot() }
 
+  // Rigid limb segments (blocky): two frusta meeting a joint ball of the same radius, so the limb reads as one capsule
+  // chain. Their outline hulls leave out the ends that sit inside the joint (and the shoulder or hip ball), so no stroke
+  // cuts across the limb at the elbow or knee; the far end keeps its cap.
+  const limbSegments = (parent: THREE.Object3D, m: THREE.Material, r0: number, rj: number, r1: number): THREE.Mesh[] => {
+    const radial = seg(10, 4)
+    return [[r0, rj], [rj, r1]].map(([a, b], k) => {
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(b, a, 1, radial), m); parent.add(mesh)
+      const prof = k === 0 ? [new THREE.Vector2(a, -0.5), new THREE.Vector2(b, 0.5)] : [new THREE.Vector2(a, -0.5), new THREE.Vector2(b, 0.5), new THREE.Vector2(b * 0.6, 0.5), new THREE.Vector2(0, 0.5)]
+      if (outlineMat) addOutline(mesh, outlineMat, new THREE.LatheGeometry(prof, radial))
+      return mesh
+    })
+  }
   // Arms: sleeves/skin tubes through the elbow, shoulder caps, hands.
-  type Arm = { side: 'L' | 'R'; s: number; tubes: { tube: TaperedTube; mesh: THREE.Mesh; from: number; to: number }[]; cap: THREE.Mesh; fingers: { g: THREE.Group; tip: THREE.Group; j: number }[]; thumb?: THREE.Group; segs: THREE.Mesh[]; joint?: THREE.Mesh }
+  type Arm = { side: 'L' | 'R'; s: number; tubes: { tube: TaperedTube; mesh: THREE.Mesh; from: number; to: number }[]; cap: THREE.Mesh; fingers: { g: THREE.Group; tip: THREE.Group; j: number }[]; thumb?: THREE.Group; segs: THREE.Mesh[]; joint?: THREE.Mesh; mitten?: THREE.Mesh[]; tip?: THREE.Mesh }
   const arms: Arm[] = []
   const ar = fig.arms.radius
   const articulated = fig.arms.hand === 'articulated' && solidTorso
@@ -425,29 +464,43 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
     const addTube = (m: THREE.Material, rad: (u: number) => number, from: number, to: number, line = true) => { const t = new TaperedTube(seg(20), seg(14, 4), rad); const mesh = new THREE.Mesh(t.geometry, m); mesh.frustumCulled = false; root.add(mesh); if (line) outline(mesh); tubes.push({ tube: t, mesh, from, to }) }
     const armStyle = fig.arms.style ?? 'tube'
     const segs: THREE.Mesh[] = []
+    // A stroke ends in a round cap (a pen line), not a flat cut.
+    const tip = armStyle === 'stroke' && fig.arms.hand === 'none' ? inkDot() : undefined
     if (armStyle === 'stroke') addTube(ink, () => strokeW, 0, 1, false)
-    else if (armStyle === 'segments') for (const k of [0, 1]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(ar * (k ? 0.85 : 1), ar * (k ? 0.7 : 0.9), 1, seg(10, 4)), fig.arms.sleeve === 'none' ? skin : cloth); root.add(m); outline(m); segs.push(m) }
+    else if (armStyle === 'segments') { const m = fig.arms.sleeve === 'none' ? skin : cloth; segs.push(...limbSegments(root, m, ar, ar * 0.9, ar * 0.8)) }
     else if (armStyle === 'tube') {
       if (fig.arms.sleeve === 'long') addTube(cloth, u => ar * (1.12 - 0.22 * u), 0, 1)
       else { addTube(skin, u => ar * (0.86 - 0.16 * u), 0, 1); if (fig.arms.sleeve === 'short') addTube(cloth, u => ar * (1.18 - 0.05 * u), 0, 0.3) }
     }
     const cap = new THREE.Mesh(ell(armStyle === 'stroke' ? strokeW * 1.05 : ar * (armStyle === 'segments' ? 0.98 : 1.18)), armStyle === 'stroke' ? ink : fig.arms.sleeve === 'none' ? skin : cloth); if (armStyle !== 'none') root.add(cap)
+    if (armStyle === 'tube' && fig.arms.sleeve !== 'long') outline(cap)
     // Segmented joints: metal on a robot (robot legs), otherwise the sleeve itself, so a blocky arm reads as one limb.
     const robotJoint = fig.legs.style === 'robot'
-    const joint = armStyle === 'segments' ? new THREE.Mesh(ell(ar * 0.95), robotJoint ? matOf({ color: '#3b3f46', metalness: 0.4, roughness: 0.4 }) : fig.arms.sleeve === 'none' ? skin : cloth) : undefined; if (joint) root.add(joint)
+    const joint = armStyle === 'segments' ? new THREE.Mesh(ell(ar * (robotJoint ? 0.95 : 0.9)), robotJoint ? matOf({ color: '#3b3f46', metalness: 0.4, roughness: 0.4 }) : fig.arms.sleeve === 'none' ? skin : cloth) : undefined; if (joint) { root.add(joint); outline(joint) }
+    if (armStyle === 'segments') { cap.geometry.dispose(); cap.geometry = ell(ar); outline(cap) }
     const hg = anchors[`wrist.${side}`]
     const hs = fig.arms.handSize
     const fingers: Arm['fingers'] = []
-    let thumb: THREE.Group | undefined
-    if (fig.arms.hand === 'cartoon' || fig.arms.hand === 'mitten') {
+    let thumb: THREE.Group | undefined, mitten: THREE.Mesh[] | undefined
+    if (fig.arms.hand === 'mitten') {
+      // Mitten: palm and finger block meshed as one surface (no stroke across the knuckles), in three curl states
+      // swapped by the hand's openness; the thumb is its own piece. Square edges on a box head, round otherwise.
+      // Thinner ink than the body, like real hands.
+      const round = head.shape !== 'box'
+      // A blocky mitten is at least as wide as the forearm it ends, so the hand does not read as a nub.
+      const hm = round ? hs : Math.max(hs, (ar * 1.75) / 0.92)
+      mitten = MITTEN_CURLS.map(curl => { const me = new THREE.Mesh(mittenGeometry(hm, s, curl, round), skin); me.visible = curl === MITTEN_CURLS[1]; hg.add(me); if (handInk) addOutline(me, handInk); return me })
+      thumb = new THREE.Group(); thumb.position.set(-s * hm * 0.06, -hm * 0.42, hm * 0.4); hg.add(thumb)
+      const tm = new THREE.Mesh(round ? ell(hm * 0.15, hm * 0.26, hm * 0.15, 16) : roundedBox(hm * 0.28, hm * 0.48, hm * 0.28, hm * 0.09, 3), skin); tm.position.y = -hm * 0.2; thumb.add(tm); if (handInk) addOutline(tm, handInk)
+    } else if (fig.arms.hand === 'cartoon') {
       const palm = new THREE.Mesh(ell(hs * 0.42, hs * 0.55, hs * 0.5), skin); palm.position.y = -hs * 0.5; hg.add(palm); outline(palm)
-      if (fig.arms.hand === 'cartoon') for (const j of [-1, 0, 1]) {
+      for (const j of [-1, 0, 1]) {
         const g = new THREE.Group(); g.position.set(0, -hs * 0.95, j * hs * 0.32); hg.add(g)
         const f1 = new THREE.Mesh(ell(hs * 0.15, hs * 0.26, hs * 0.15), skin); f1.position.y = -hs * 0.18; g.add(f1)
         const tip = new THREE.Group(); tip.position.y = -hs * 0.36; g.add(tip)
         const f2 = new THREE.Mesh(ell(hs * 0.14, hs * 0.22, hs * 0.14), skin); f2.position.y = -hs * 0.14; tip.add(f2)
         fingers.push({ g, tip, j })
-      } else { const g = new THREE.Group(); g.position.y = -hs * 0.9; hg.add(g); const mit = new THREE.Mesh(ell(hs * 0.38, hs * 0.42, hs * 0.46), skin); mit.position.y = -hs * 0.2; g.add(mit); outline(mit); fingers.push({ g, tip: new THREE.Group(), j: 0 }) }
+      }
       thumb = new THREE.Group(); thumb.position.set(-s * hs * 0.1, -hs * 0.45, hs * 0.42); hg.add(thumb)
       const tm = new THREE.Mesh(ell(hs * 0.16, hs * 0.3, hs * 0.16), skin); tm.position.y = -hs * 0.2; thumb.add(tm)
     } else if (fig.arms.hand === 'claw') {
@@ -455,11 +508,11 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
       const base = new THREE.Mesh(roundedBox(hs * 0.7, hs * 0.4, hs * 0.7, hs * 0.1), mm); base.position.y = -hs * 0.2; hg.add(base)
       for (const j of [-1, 1]) { const g = new THREE.Group(); g.position.set(0, -hs * 0.4, j * hs * 0.25); hg.add(g); const p = new THREE.Mesh(roundedBox(hs * 0.18, hs * 0.7, hs * 0.14, hs * 0.05), mm); p.position.y = -hs * 0.35; g.add(p); fingers.push({ g, tip: new THREE.Group(), j }) }
     }
-    arms.push({ side, s, tubes, cap, fingers, thumb, segs, joint })
+    arms.push({ side, s, tubes, cap, fingers, thumb, segs, joint, mitten, tip })
   }
 
   // Legs.
-  type Leg = { side: 'L' | 'R'; tubes: { tube: TaperedTube; to: number }[]; shoe?: THREE.Mesh; shadow: THREE.Mesh; segs: THREE.Mesh[]; joint?: THREE.Mesh }
+  type Leg = { side: 'L' | 'R'; tubes: { tube: TaperedTube; to: number }[]; shoe?: THREE.Mesh; shadow: THREE.Mesh; segs: THREE.Mesh[]; joint?: THREE.Mesh; tip?: THREE.Mesh }
   const legs: Leg[] = []
   const lr = fig.legs.radius, legStyle = fig.legs.style
   const shadowTex = radialShadow()
@@ -473,7 +526,7 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
       const limb = fig.legs.limb ?? 'tube', segs: THREE.Mesh[] = []
       let joint: THREE.Mesh | undefined
       if (limb === 'stroke') add(ink, () => strokeW, 1, false)
-      else if (limb === 'segments') { for (const k of [0, 1]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(lr * (k ? 0.85 : 1.05), lr * (k ? 0.7 : 0.9), 1, seg(10, 4)), legStyle === 'robot' ? matOf({ color: '#8f97a3', metalness: 0.55, roughness: 0.35 }) : cloth); root.add(m); outline(m); segs.push(m) } joint = new THREE.Mesh(ell(lr * 0.9), legStyle === 'robot' ? matOf({ color: '#3b3f46', metalness: 0.4, roughness: 0.4 }) : cloth); root.add(joint) }
+      else if (limb === 'segments') { const robot = legStyle === 'robot'; segs.push(...limbSegments(root, robot ? matOf({ color: '#8f97a3', metalness: 0.55, roughness: 0.35 }) : cloth, lr * 1.05, lr * 0.9, lr * 0.8)); joint = new THREE.Mesh(ell(lr * (robot ? 0.95 : 0.9)), robot ? matOf({ color: '#3b3f46', metalness: 0.4, roughness: 0.4 }) : cloth); root.add(joint); outline(joint) }
       else if (limb === 'none') { /* drawn by a part */ }
       else if (legStyle === 'pants') add(cloth, u => lr * (1.12 - 0.3 * u), 1)
       else if (legStyle === 'shorts') { add(skin, u => lr * (0.85 - 0.25 * u), 1); add(cloth, u => lr * 1.15, 0.45) }
@@ -482,7 +535,7 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
       else if (legStyle === 'sarong' || legStyle === 'long-skirt') add(skin, u => lr * 0.6, 1)
       const shoe = fig.legs.shoe ? new THREE.Mesh(ell(lr * 0.95, lr * 0.62, d.footLength * 0.6), matOf(fig.legs.shoe)) : undefined; if (shoe) { root.add(shoe); outline(shoe) }
       const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.26), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })); shadow.rotation.x = -P / 2; shadow.renderOrder = 1; shadow.name = 'rigo:blob-shadow'; root.add(shadow)
-      legs.push({ side, tubes, shoe, shadow, segs, joint })
+      legs.push({ side, tubes, shoe, shadow, segs, joint, tip: limb === 'stroke' && !shoe ? inkDot() : undefined })
     }
     if (legStyle === 'sarong' || legStyle === 'long-skirt' || legStyle === 'skirt') {
       const length = legStyle === 'skirt' ? d.pelvisHeight * 0.55 : d.pelvisHeight - d.ankleHeight * 1.4
@@ -506,7 +559,7 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
     for (const k of LIMB_JOINTS) if (w[k]) setA(anchors[k], w[k])
     // Stick figures: the spine stops below the head and the arms meet a little lower (the rig's neck joint sits inside the head).
     const neckBase = (k: number) => W(w.chest.p).lerp(W(w.neck.p), k)
-    if (spineStroke && w.pelvis && w.neck) spineStroke.update([W(w.pelvis.p), W(w.chest.p), neckBase(0.45)], v3(0, 0, 1))
+    if (spineStroke && w.pelvis && w.neck) { spineStroke.update([W(w.pelvis.p), W(w.chest.p), neckBase(0.45)], v3(0, 0, 1)); spineTip?.position.copy(neckBase(0.45)) }
     const f = pose.face
     // Face.
     for (const e of eyes) {
@@ -547,11 +600,22 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
       const S = stickArms ? neckBase(0.2) : W(w[`shoulder.${a.side}`].p), E = W(w[`elbow.${a.side}`].p), Wr = W(w[`wrist.${a.side}`].p)
       const along = limbPath(S, E, Wr, ar * 1.25)
       for (const t of a.tubes) t.tube.update(limbPoints(along, t.from, t.to), fwd)
+      a.tip?.position.copy(Wr)
       a.cap.position.copy(S)
-      if (a.segs.length) { placeSegment(a.segs[0], S, E); placeSegment(a.segs[1], E, Wr); a.joint?.position.copy(E) }
+      if (a.segs.length) {
+        // A box torso's side face is flat: keep the rigid upper arm (shoulder and elbow balls) outside it, or the arm
+        // sinks into the torso and its outline breaks off where it enters.
+        if (boxTorso) for (const P of [S, E]) {
+          const sq = new THREE.Quaternion(...(w.spine.q as [number, number, number, number])), inv = sq.clone().invert()
+          const l = P.clone().sub(W(w.spine.p)).applyQuaternion(inv), side = a.s, clear = tr + ar * 0.92
+          if (l.y > 0 && l.y < th && Math.abs(l.z) < tr * torsoDepth + ar * 0.6 && side * l.x < clear) { l.x = side * clear; P.copy(l.applyQuaternion(sq).add(W(w.spine.p))) }
+        }
+        a.cap.position.copy(S); placeSegment(a.segs[0], S, E); placeSegment(a.segs[1], E, Wr); a.joint?.position.copy(E)
+      }
       const op = f[`hand.${a.side}.open`] ?? 0.55, pt = f[`hand.${a.side}.point`] ?? 0
       for (const fg of a.fingers) { const curl = (1 - op) * (fg.j === 1 ? 1 - pt : 1); fg.g.rotation.set(0.12 * fg.j * op, 0, -a.s * (curl * 1.0 + 0.06)); fg.tip.rotation.set(0, 0, -a.s * curl * 1.1) }
       if (a.thumb) a.thumb.rotation.set(-0.35 - 0.5 * (1 - op), 0, -a.s * 0.25)
+      if (a.mitten) { const curl = (1 - op) + 0.06; let best = 0; MITTEN_CURLS.forEach((c, i) => { if (Math.abs(c - curl) < Math.abs(MITTEN_CURLS[best] - curl)) best = i }); a.mitten.forEach((m, i) => { m.visible = i === best }) }
       landmarks[`grip.${a.side}`] = anchors[`hand.${a.side}`].getWorldPosition(v3())
     }
     if (clothed.length) for (const side of ['L', 'R'] as const) landmarks[`grip.${side}`] = anchors[`hand.${side}`].getWorldPosition(v3())
@@ -560,6 +624,7 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
       const H = W((stickLegs ? w.pelvis : w[`hip.${l.side}`]).p), K = W(w[`knee.${l.side}`].p), A = W(w[`ankle.${l.side}`].p)
       const along = limbPath(H, K, A, lr * 1.25)
       for (const t of l.tubes) t.tube.update(limbPoints(along, 0, t.to), fwd)
+      l.tip?.position.copy(A)
       if (l.segs.length) { placeSegment(l.segs[0], H, K); placeSegment(l.segs[1], K, A); l.joint?.position.copy(K) }
       if (l.shoe) { setA(l.shoe, w[`ankle.${l.side}`]); l.shoe.translateY(-d.ankleHeight + lr * 0.55); l.shoe.translateZ(d.footLength * 0.22) }
       const sole = ctx.sockets[`sole.${l.side}`]; landmarks[`sole.${l.side}`] = W(sole)

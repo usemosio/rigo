@@ -15,10 +15,10 @@ package contents, the documentation and tests, not from the code alone.
 
 | # | Finding | Evidence | Resolution |
 |---|---|---|---|
-| P1-1 | Round heads (stylized, cartoon): the far eye stood off the head outline in three-quarter view | `evidence/before-stylized.png`, `audit-cartoon` grid | Eyes are bent to the head's curvature, and pupils follow it (`evidence/eyes-after.png`) |
-| P1-2 | Box heads (blocky): sphere hair rendered as stray patches, the cap floated | `evidence/before-blocky.png` | Modular box hair (short, bob, long, spiky, bun) and a box cap |
+| P1-1 | Round heads (stylized, cartoon): the far eye stood off the head outline in three-quarter view | `evidence/before-stylized.jpg`, `audit-cartoon` grid | Eyes are bent to the head's curvature, and pupils follow it (`evidence/eyes-after.jpg`) |
+| P1-2 | Box heads (blocky): sphere hair rendered as stray patches, the cap floated | `evidence/before-blocky.jpg` | Modular box hair (short, bob, long, spiky, bun) and a box cap |
 | P1-3 | Blocky joints were metallic grey bands (a robot look) on every character | Same | Joints use the sleeve or trouser material; metal stays only on robot legs |
-| P1-4 | Generator: independent random picks gave repetitive outfits (always buttoned shirts), unnatural hair (purple hair and moustache), and never used skirts, shorts, kebaya, coats or thin brows | Seeds 1–6 grid (`evidence/before-stylized.png`) | Generator v3 with design archetypes. 800 generated without warnings; v2 still reproducible (`evidence/generator-v3-*.png`) |
+| P1-4 | Generator: independent random picks gave repetitive outfits (always buttoned shirts), unnatural hair (purple hair and moustache), and never used skirts, shorts, kebaya, coats or thin brows | Seeds 1–6 grid (`evidence/before-stylized.jpg`) | Generator v3 with design archetypes. 800 generated without warnings; v2 still reproducible (`evidence/generator-v3-*.jpg`) |
 | P1-5 | Stickman and blocky could not hold anything | `capabilities()` | They hold objects on the hand socket (simplified, documented); handovers are refused with a fix |
 | P1-6 | Changing only a colour re-planned all the motion (about 0.8–1.7 s) | `docs/v55/PERFORMANCE.md` | Motion-plan cache keyed by motion data: 831 ms → 1 ms, identical poses (test) |
 | P1-7 | README written as an internal milestone log; no CONTRIBUTING, SECURITY, CHANGELOG or templates | Repository | Rewritten README; community files added |

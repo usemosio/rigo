@@ -1,0 +1,254 @@
+{
+  "ok": true,
+  "platform": "linux-x64",
+  "node": "v22.23.5",
+  "work": "/tmp/rigo-int-EkixFH",
+  "steps": [
+    {
+      "step": "npm ci",
+      "ok": true,
+      "ms": 1863
+    },
+    {
+      "step": "typecheck",
+      "ok": true,
+      "ms": 5273
+    },
+    {
+      "step": "unit tests",
+      "ok": true,
+      "ms": 145325
+    },
+    {
+      "step": "player lifecycle (browser)",
+      "ok": true,
+      "ms": 10018
+    },
+    {
+      "step": "native three.js integration (browser)",
+      "ok": true,
+      "ms": 21740
+    },
+    {
+      "step": "library build",
+      "ok": true,
+      "ms": 7496
+    },
+    {
+      "step": "npm pack",
+      "ok": true,
+      "ms": 8802
+    },
+    {
+      "step": "consumer install",
+      "ok": true,
+      "ms": 3945
+    },
+    {
+      "step": "consumer typecheck (public API only)",
+      "ok": true,
+      "ms": 2252
+    },
+    {
+      "step": "consumer opt-in handling path (public entries, built package)",
+      "ok": true,
+      "ms": 809
+    },
+    {
+      "step": "consumer package exports",
+      "ok": true,
+      "ms": 96
+    },
+    {
+      "step": "rigo doctor",
+      "ok": true,
+      "ms": 644
+    },
+    {
+      "step": "rigo verify core (custom actor + custom verb)",
+      "ok": true,
+      "ms": 423
+    },
+    {
+      "step": "rigo still (custom actor)",
+      "ok": true,
+      "ms": 1811
+    },
+    {
+      "step": "rigo render (custom actor)",
+      "ok": true,
+      "ms": 6631
+    },
+    {
+      "step": "rigo verify full (custom actor)",
+      "ok": true,
+      "ms": 6223
+    },
+    {
+      "step": "rigo verify core (character() + custom part)",
+      "ok": true,
+      "ms": 421
+    },
+    {
+      "step": "rigo render (character() + custom part)",
+      "ok": true,
+      "ms": 6143
+    },
+    {
+      "step": "rigo verify full (character() + custom part)",
+      "ok": true,
+      "ms": 6813
+    },
+    {
+      "step": "rigo render (built-in grandpa, cup scene)",
+      "ok": true,
+      "ms": 16528
+    },
+    {
+      "step": "rigo verify full (built-in)",
+      "ok": true,
+      "ms": 7169
+    },
+    {
+      "step": "shipped examples use public imports only",
+      "ok": true,
+      "ms": 0,
+      "detail": ""
+    },
+    {
+      "step": "shipped examples typecheck in the consumer",
+      "ok": true,
+      "ms": 2163
+    },
+    {
+      "step": "example acting/dialog.scene.ts: verify core + still",
+      "ok": true,
+      "ms": 3399
+    },
+    {
+      "step": "example benchmarks/a-newspaper.ts: verify core + still",
+      "ok": true,
+      "ms": 2028
+    },
+    {
+      "step": "example benchmarks/b-inflation.ts: verify core + still",
+      "ok": true,
+      "ms": 1483
+    },
+    {
+      "step": "example benchmarks/c-street-food.ts: verify core + still",
+      "ok": true,
+      "ms": 1877
+    },
+    {
+      "step": "example benchmarks/d-mascot.ts: verify core + still",
+      "ok": true,
+      "ms": 1530
+    },
+    {
+      "step": "example characters/head-sizes.scene.ts: verify core + still",
+      "ok": true,
+      "ms": 1936
+    },
+    {
+      "step": "example characters/nenek.scene.ts: verify core + still",
+      "ok": true,
+      "ms": 1655
+    },
+    {
+      "step": "example characters/robot.scene.ts: verify core + still",
+      "ok": true,
+      "ms": 1680
+    },
+    {
+      "step": "example characters/vendor.scene.ts: verify core + still",
+      "ok": true,
+      "ms": 1762
+    },
+    {
+      "step": "example foundations/blocky.scene.ts: verify core + still",
+      "ok": true,
+      "ms": 1708
+    },
+    {
+      "step": "example foundations/blocky.views.scene.ts: verify core + still",
+      "ok": true,
+      "ms": 1562
+    },
+    {
+      "step": "example foundations/cartoon.scene.ts: verify core + still",
+      "ok": true,
+      "ms": 4588
+    },
+    {
+      "step": "example foundations/cartoon.views.scene.ts: verify core + still",
+      "ok": true,
+      "ms": 1778
+    },
+    {
+      "step": "example foundations/comparison-profile.scene.ts: verify core + still",
+      "ok": true,
+      "ms": 2220
+    },
+    {
+      "step": "example foundations/comparison-rear.scene.ts: verify core + still",
+      "ok": true,
+      "ms": 2169
+    },
+    {
+      "step": "example foundations/comparison-three-quarter.scene.ts: verify core + still",
+      "ok": true,
+      "ms": 2124
+    },
+    {
+      "step": "example foundations/comparison.scene.ts: verify core + still",
+      "ok": true,
+      "ms": 2080
+    },
+    {
+      "step": "example foundations/stickman.scene.ts: verify core + still",
+      "ok": true,
+      "ms": 1518
+    },
+    {
+      "step": "example foundations/stickman.views.scene.ts: verify core + still",
+      "ok": true,
+      "ms": 1330
+    },
+    {
+      "step": "example foundations/stylized.scene.ts: verify core + still",
+      "ok": true,
+      "ms": 3180
+    },
+    {
+      "step": "example foundations/stylized.views.scene.ts: verify core + still",
+      "ok": true,
+      "ms": 1798
+    },
+    {
+      "step": "example mosio/kopi-terakhir/src/story.ts: verify core + still",
+      "ok": true,
+      "ms": 25090
+    },
+    {
+      "step": "example mosio/warung-kopi/src/story.ts: verify core + still",
+      "ok": true,
+      "ms": 7244
+    },
+    {
+      "step": "example scenes/pak-arif-cup.scene.ts: verify core + still",
+      "ok": true,
+      "ms": 3216
+    },
+    {
+      "step": "rigo verify full fails on a missing MP4",
+      "ok": true,
+      "ms": 510
+    },
+    {
+      "step": "rigo preview serves page + bundle",
+      "ok": true,
+      "ms": 513
+    }
+  ]
+}

@@ -37,9 +37,10 @@ check('validation diagnostic with fix', !bad.ok && /spiky/.test(bad.diagnostics[
 // 4. Capabilities, and refusal instead of substitution.
 const capB = capabilities(reloaded), capS = capabilities(stick)
 check('stylized handles objects', capB.actions.drink.support === 'full' && capB.motionPath === 'handling')
-check('stickman: objects unsupported, gestures supported', capS.actions.drink.support === 'unsupported' && capS.actions.wave.support !== 'unsupported')
-const refusal = throws(() => scene({ duration: 4, character: stick, table: { center: [0, 0.735, 1], size: [0.8, 0.046, 0.3] },
-  objects: [{ id: 'cup', shape: { kind: 'cylinder', radius: 0.036, height: 0.095 }, at: [0, 0.8055, 1] }], actions: [{ object: 'cup', start: 0.5, end: 3.5 }] }), /not supported/)
+// Since 0.1.0-alpha.1 a stickman holds objects on its hand socket ('simplified'; scenes that used to be refused now
+// run, nothing that ran before changes). A fist still needs articulated hands and is still refused.
+check('stickman: objects simplified (hand socket), gestures supported', capS.actions.drink.support === 'simplified' && capS.actions.wave.support !== 'unsupported')
+const refusal = throws(() => scene({ duration: 4, character: stick, actions: [{ gesture: 'fist', start: 0.5, end: 3.5 }] }), /not supported/)
 check('scene refuses an unsupported action with a clear message', !!refusal, refusal)
 
 // 5. Animate both, and seek deterministically (any order, fresh evaluation).

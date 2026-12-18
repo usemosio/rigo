@@ -212,8 +212,10 @@ export function compile(input: CompileInput): Plan {
         const yaw1 = face ? travelYaw(here.p, p1, here.yaw) : here.yaw
         const dur = tr.t1 - tr.t0
         const run = tr.verb === 'runTo' || tr.opts.gait === 'run'
-        const det = input.obstacles?.length && tr.opts.avoid !== false ? detourVia(here.p, p1, input.obstacles, Math.max(0.15, (rig.dims.torsoDepth ?? 0.15) * 1.1)) : undefined
-        if (det) diags.push({ code: 'PATH_DETOUR', actor, frame: tr.start, severity: 'info', target: det.id, suggestion: `walk curves around obstacle ${det.id ?? ''} (pass avoid:false to walk straight).` })
+        // A path through a corner (`via`: a world target, e.g. chained scene walks) curves like an obstacle detour.
+        const viaPt = tr.opts.via !== undefined ? resolve(tr.opts.via) : undefined
+        const det = viaPt ? { via: [viaPt[0], 0, viaPt[2]] as V3, id: undefined } : input.obstacles?.length && tr.opts.avoid !== false ? detourVia(here.p, p1, input.obstacles, Math.max(0.15, (rig.dims.torsoDepth ?? 0.15) * 1.1)) : undefined
+        if (det && !viaPt) diags.push({ code: 'PATH_DETOUR', actor, frame: tr.start, severity: 'info', target: det.id, suggestion: `walk curves around obstacle ${det.id ?? ''} (pass avoid:false to walk straight).` })
         segs.push({ kind: run ? 'run' : 'walk', track: tr.id, t0: tr.t0, t1: tr.t1, p0: here.p, p1, yaw0: here.yaw, yaw1, yawT0: tr.t0, yawT1: tr.t0 + Math.min(run ? 0.3 : 0.5, 0.3 * dur), ...(det ? { via: det.via, yaw1: face ? Math.atan2(p1[0] - (2 * det.via[0] - 0.5 * (here.p[0] + p1[0])), p1[2] - (2 * det.via[2] - 0.5 * (here.p[2] + p1[2]))) : yaw1 } : {}) })
       } else if (tr.verb === 'turn' || tr.verb === 'turnTo') {
         const f = tr.verb === 'turnTo' ? tr.opts.target : tr.opts.face

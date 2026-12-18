@@ -56,6 +56,13 @@ export type LocomotionTrack = {
  * Joints flagged in `skip` (the ankles: their pose holds the heel and toe on the floor) are left to the simulation;
  * moving them would slide a planted foot or push a lifting one into the floor.
  */
+/** Walks due within this many seconds of the previous one's arrival are joined into one curved path. */
+const CHAIN_WINDOW = 0.9
+/** How close to a corner (m) the next walk of a chain takes over. */
+const CHAIN_RADIUS = 0.45
+/** Corners sharper than this (radians) are not joined: a U-turn stops and turns round. */
+const CHAIN_MAX_BEND = (2 * Math.PI) / 3
+
 function inertialize(data: Float64Array, ticks: number, nj: number, span: number, skip: readonly boolean[]): void {
   const step = (k: number, j: number) => { const a = (k * nj + j) * 7, b = ((k - 1) * nj + j) * 7; return Math.hypot(data[a] - data[b], data[a + 1] - data[b + 1], data[a + 2] - data[b + 2]) }
   for (let j = 0; j < nj; j++) {
@@ -97,6 +104,14 @@ export function bakeLocomotion(rig: Rig, opt: LocomotionOptions): LocomotionTrac
   const segs: WalkSegment[] = [...(opt.walk ? [{ to: opt.walk.to, at: opt.walk.at ?? 0 }] : []), ...(opt.walks ?? [])].sort((a, b) => a.at - b.at)
   const startTick = segs.map(sg => Math.round((sg.at * hz) / fps))
   const arrivedTicks = segs.map(() => -1)
+  const chained = segs.map(() => false)
+  // Bend at the corner between walk i-1 and walk i (from where walk i-1 starts; the first from the start point).
+  const chainBend = segs.map((sg, i) => {
+    if (i === 0 || !sg.to || !segs[i - 1].to) return Math.PI
+    const from = i >= 2 && segs[i - 2].to ? segs[i - 2].to! : (opt.start?.position ?? [0, 0]), c = segs[i - 1].to!, e = sg.to
+    const u = [c[0] - from[0], c[1] - from[1]], v = [e[0] - c[0], e[1] - c[1]], nu = Math.hypot(u[0], u[1]), nv = Math.hypot(v[0], v[1])
+    return nu < 1e-6 || nv < 1e-6 ? Math.PI : Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / (nu * nv))))
+  })
   const faceAfter: (number | undefined)[] = segs.map(sg => sg.face)
   let active = -1
   const turnTo = (yaw: number) => { human.targetHeading = Math.atan2(Math.sin(yaw - heading), Math.cos(yaw - heading)) }
@@ -104,6 +119,15 @@ export function bakeLocomotion(rig: Rig, opt: LocomotionOptions): LocomotionTrac
   const p = new THREE.Vector3(), q = new THREE.Quaternion()
   let tick = -warm
   for (; tick < ticks; tick++) {
+    // Back-to-back walks are one path: if the next walk is due within CHAIN_WINDOW and the body is already within
+    // CHAIN_RADIUS of this walk's destination, the next one starts now, so the corner is walked as a curve instead of
+    // stop, pivot, go (the robotic turn). A walk scheduled later (a deliberate pause) is not touched.
+    const nx = active + 1
+    if (active >= 0 && nx < segs.length && tick >= 0 && segs[active].to && segs[nx].to && startTick[nx] > tick && startTick[nx] - tick <= CHAIN_WINDOW * hz && chainBend[nx] < CHAIN_MAX_BEND) {
+      bones.pelvis.getWorldPosition(p)
+      const dest = segs[active].to!
+      if (Math.hypot(p.x - dest[0], p.z - dest[1]) < CHAIN_RADIUS) { if (arrivedTicks[active] < 0) arrivedTicks[active] = tick; chained[active] = true; startTick[nx] = tick }
+    }
     segs.forEach((sg, i) => {
       if (tick !== startTick[i]) return
       active = i
@@ -126,7 +150,7 @@ export function bakeLocomotion(rig: Rig, opt: LocomotionOptions): LocomotionTrac
   const arrivals = segs.map((sg, i) => {
     const next = i + 1 < segs.length ? startTick[i + 1] - 1 : ticks - 1
     const pos = at(next)
-    const err = sg.to ? Math.hypot(pos[0] - sg.to[0], pos[2] - sg.to[1]) : 0
+    const err = sg.to && !chained[i] ? Math.hypot(pos[0] - sg.to[0], pos[2] - sg.to[1]) : 0
     if (sg.to && arrivedTicks[i] < 0) diagnostics.push({ code: 'WALK_NOT_ARRIVED', actor: rig.id, frame: Math.min(opt.frames - 1, Math.round((next * fps) / hz)), observed: +err.toFixed(3), unit: 'm', severity: 'warning', suggestion: 'A walk did not reach its destination before the next one (or the end of the shot); start it earlier or shorten it.' })
     return { frame: arrivedTicks[i] >= 0 ? (arrivedTicks[i] * fps) / hz : -1, position: pos, error: err }
   })

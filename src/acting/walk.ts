@@ -50,7 +50,7 @@ export type WalkStyle = {
 
 export const WALK_STYLES = {
   /** A lively, readable walk (default for the stylized foundation). */
-  natural: { lean: 0.08, counter: 0.14, armSwing: 0.3, armDrag: 0.08, elbow: 0.25, headLead: 0.55, chestLead: 0.3, lookAhead: 0.4, bank: 0.14, bob: 0.06, sway: 0.05, bounce: 0.07, stretch: 0.02, hipRoll: 0.07, armArc: 0.1 },
+  natural: { lean: 0.08, counter: 0.14, armSwing: 0.3, armDrag: 0.08, elbow: 0.25, headLead: 0.55, chestLead: 0.3, lookAhead: 0.4, bank: 0.14, bob: 0.06, sway: 0.05, bounce: 0, stretch: 0, hipRoll: 0.07, armArc: 0.1 },
   /** A cartoon walk: deep knee bend at each landing, squash and stretch, big arcs (default for cartoon, stickman, blocky). */
   cartoon: { lean: 0.12, counter: 0.22, armSwing: 0.4, armDrag: 0.1, elbow: 0.6, headLead: 0.7, chestLead: 0.4, lookAhead: 0.45, bank: 0.25, bob: 0.12, sway: 0.1, bounce: 0.14, stretch: 0.045, hipRoll: 0.14, armArc: 0.22 },
   /** Chest out, head up, wide controlled swing. */

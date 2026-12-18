@@ -17,6 +17,7 @@ import { handlingPerformance, type HandlingPerformance, type HandlingSample } fr
 import { capabilities, withSceneDefaults, type SceneActionName } from '../characters/capabilities.ts'
 import { actingProblems, cartoonActing, type ActingOptions } from '../acting/cartoon.ts'
 import { WALK_STYLES, walkStyleLayer, type WalkStyle, type WalkStyleName } from '../acting/walk.ts'
+import { CARTOON_WALK, cartoonWalk } from '../acting/cartoon-walk.ts'
 import { applyFacs, headAt, isFacialExpression, unknownAus, FACIAL_EXPRESSIONS, HEAD_GESTURES, HEAD_GESTURE_NAMES, headGestureDuration, type FacsCue, type HeadCue } from '../acting/facs.ts'
 export { AU_CHANNELS, FACIAL_EXPRESSIONS, FACIAL_EXPRESSION_NAMES, HEAD_GESTURES, HEAD_GESTURE_NAMES, facsToChannels } from '../acting/facs.ts'
 export { ACTING_POSES, ACTING_POSE_NAMES, actingProblems, cuesFromSpeech, type ActingCue, type ActingOptions, type ActingPose, type ActingPoseName } from '../acting/cartoon.ts'
@@ -607,8 +608,13 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   // head, then the chest, then the hips; banking, lean, shoulder counter-rotation, arm swing with drag.
   const walkOpt = sc.walkStyle ?? (['cartoon', 'stickman', 'blocky'].includes(spec.foundation ?? '') ? 'cartoon' : 'natural')
   let heldHand: 'L' | 'R' | undefined
-  const walkLayer = walkOpt === 'none' ? undefined : walkStyleLayer(rig, typeof walkOpt === 'string' ? WALK_STYLES[walkOpt] : { ...WALK_STYLES.natural, ...walkOpt },
-    tt => perf.sample(Math.min(frames - 1, Math.max(0, tt * fps))).world, (side, tt) => (heldHand === side ? 0 : 1 - busy(side, tt)))
+  const motionAt = (tt: number) => perf.sample(Math.min(frames - 1, Math.max(0, tt * fps))).world
+  const freeArm = (side: 'L' | 'R', tt: number) => (heldHand === side ? 0 : 1 - busy(side, tt))
+  // 'cartoon': the key-pose walk generator replaces the travelling body (built lazily: it reads the whole path once).
+  let keyed: ReturnType<typeof cartoonWalk> | undefined
+  const walkLayer = walkOpt === 'none' ? undefined : walkOpt === 'cartoon'
+    ? (tt: number, pose: Pose, base: Readonly<Record<string, Anchor>>) => (keyed ??= cartoonWalk(rig, CARTOON_WALK, motionAt, sc.duration, freeArm))(tt, pose, base)
+    : walkStyleLayer(rig, typeof walkOpt === 'string' ? WALK_STYLES[walkOpt] : { ...WALK_STYLES.natural, ...walkOpt }, motionAt, freeArm)
   const sample0 = (n0: number): SceneFrame => {
     const fr = sample1(n0)
     if (!walkLayer) return fr

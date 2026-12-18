@@ -73,11 +73,14 @@ default camera, y up, z towards the default camera; the floor is y = 0.
 
 ### Walk style (`walkStyle`)
 
-`SceneSpec.walkStyle` or `ActorSpec.walkStyle`: `'natural'` (default), `'cartoon'`, `'proud'`, `'tired'`, `'none'`,
-or your own `Partial<WalkStyle>` over `'natural'` (`lean`, `counter`, `armSwing`, `armDrag`, `elbow`, `headLead`,
-`chestLead`, `lookAhead`, `bank`, `bob`, `sway`; see `WALK_STYLES`).
+`SceneSpec.walkStyle` or `ActorSpec.walkStyle`: `'cartoon'` (default for the cartoon, stickman and blocky
+foundations), `'natural'` (default otherwise), `'proud'`, `'tired'`, `'none'`, or your own `Partial<WalkStyle>` over
+`'natural'` (`lean`, `counter`, `armSwing`, `armDrag`, `elbow`, `headLead`, `chestLead`, `lookAhead`, `bank`, `bob`,
+`sway`, `bounce`, `stretch`, `hipRoll`, `armArc`; see `WALK_STYLES`).
 
-How walks and turns are performed, on top of the motion system (legs, feet and contacts unchanged): a turn is led by
+How walks and turns are performed, on top of the motion system (the feet stay where it puts them). The body drops at
+the down position just after each foot lands, with the knees bending (legs re-solved to the same ankles), squashes
+there and stretches on the way up (`body.stretch`); the hips drop on the swing side. A turn is led by
 the head, then the chest, then the hips; the body banks into curves and leans into its speed; the shoulders
 counter-rotate against the step; the arms swing opposite the legs with drag and an elbow bend on the forward swing;
 the head nods a little at each contact. Free arms only (an arm doing an action or holding an object keeps its motion).

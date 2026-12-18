@@ -190,8 +190,9 @@ export type SceneSpec = {
    */
   readonly acting?: 'cartoon' | ActingOptions
   /**
-   * How walks and turns are performed (legs and feet stay with the motion system): 'natural' (default), 'cartoon'
-   * (bigger, bouncier), 'proud', 'tired', 'none' (the bare motion system), or your own parameters over 'natural'.
+   * How walks and turns are performed (feet stay where the motion system puts them): 'cartoon' (deep knee bend at each
+   * landing, squash and stretch, big arm arcs; default for the cartoon, stickman and blocky foundations), 'natural'
+   * (default otherwise), 'proud', 'tired', 'none' (the bare motion system), or your own parameters over 'natural'.
    * Turns are led by the head, then the chest, then the hips; the body banks into curves and leans into its speed;
    * shoulders counter-rotate against the step and the arms swing with drag.
    */
@@ -604,7 +605,7 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   const act = actingOpt ? cartoonActing(rig, actingOpt, sc.speech ?? [], sc.seed ?? 1, busy, { headScale }) : undefined
   // Walk style (default 'natural'): how walks and turns are performed on top of the motion system: turns led by the
   // head, then the chest, then the hips; banking, lean, shoulder counter-rotation, arm swing with drag.
-  const walkOpt = sc.walkStyle ?? 'natural'
+  const walkOpt = sc.walkStyle ?? (['cartoon', 'stickman', 'blocky'].includes(spec.foundation ?? '') ? 'cartoon' : 'natural')
   let heldHand: 'L' | 'R' | undefined
   const walkLayer = walkOpt === 'none' ? undefined : walkStyleLayer(rig, typeof walkOpt === 'string' ? WALK_STYLES[walkOpt] : { ...WALK_STYLES.natural, ...walkOpt },
     tt => perf.sample(Math.min(frames - 1, Math.max(0, tt * fps))).world, (side, tt) => (heldHand === side ? 0 : 1 - busy(side, tt)))
@@ -612,9 +613,9 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
     const fr = sample1(n0)
     if (!walkLayer) return fr
     heldHand = fr.metrics.object && fr.metrics.hand ? fr.metrics.hand as 'L' | 'R' : undefined
-    const pose = walkLayer(fr.t, fr.pose)
-    if (!pose) return fr
-    const world = worldJoints(rig, pose), sockets: Record<string, V3> = {}
+    const walked = walkLayer(fr.t, fr.pose, fr.world)
+    if (!walked) return fr
+    const { pose, world } = walked, sockets: Record<string, V3> = {}
     for (const id of Object.keys(rig.sockets)) { const p = socketPoint(rig, world, id); if (p) sockets[id] = p }
     let props = fr.props
     const m = fr.metrics

@@ -57,6 +57,22 @@ const color = (x: unknown, d: string) => (typeof x === 'string' ? x : d)
 const hair = definePart('hair', c => {
   const { rx, ry, rz } = c.head, style = String(c.params.style ?? 'short'), m = c.material({ color: color(c.params.color, '#2b1d16'), roughness: 0.9 })
   const g = c.anchors.head
+  if (c.head.shape === 'box') {
+    // Modular hair for box heads: a crown slab and panels that follow the head's flat faces.
+    const blk = (w: number, h: number, d: number, x: number, y: number, z: number, rot = 0) => { const me = new THREE.Mesh(roundedBox(w, h, d, Math.min(w, h, d) * 0.25), m); me.position.set(x, y, z); me.rotation.z = rot; g.add(me); c.outline(me); return me }
+    const W = rx * 2.08, D = rz * 2.08, side = rx * 0.17
+    if (style !== 'none') blk(W, ry * 0.42, D, 0, ry * 0.86, -rz * 0.02)
+    if (style === 'short' || style === 'spiky' || style === 'bun') { blk(W, ry * 0.95, rz * 0.24, 0, ry * 0.42, -rz * 0.94); blk(W * 0.98, ry * 0.14, rz * 0.16, 0, ry * 0.63, rz * 0.97) }
+    if (style === 'bob' || style === 'long') {
+      const low = style === 'long' ? -ry * 1.5 : -ry * 0.55, h = ry * 1.05 - low
+      for (const s of [-1, 1]) blk(side, h, D * 0.98, s * (rx + side * 0.38), low + h / 2, -rz * 0.02)
+      blk(W, h, rz * 0.26, 0, low + h / 2, -rz * 0.96)
+      blk(W * 0.98, ry * 0.26, rz * 0.18, 0, ry * 0.58, rz * 0.97)
+    }
+    if (style === 'spiky') for (let i = 0; i < 7; i++) { const x = (i - 3) * rx * 0.28; blk(rx * 0.24, ry * 0.38, rz * 0.5, x, ry * 1.16, (i % 2 ? -0.25 : 0.2) * rz, (i - 3) * 0.12) }
+    if (style === 'bun') blk(rx * 0.62, ry * 0.5, rz * 0.62, 0, ry * 1.28, -rz * 0.45)
+    return { hidesHairTop: true }
+  }
   const shell = (thetaLen: number, sx = 1.06, sy = 1.06, sz = 1.06) => { const me = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24, 0, P * 2, 0, thetaLen).scale(rx * sx, ry * sy, rz * sz), m); g.add(me); c.outline(me); return me }
   if (style === 'short') { const s = shell(1.05); s.rotation.x = -0.25 }
   if (style === 'bob') { const s = shell(1.75, 1.1, 1.08, 1.1); s.rotation.x = -0.55 }
@@ -152,7 +168,9 @@ const headTopHat = (name: string, build: (c: PartContext, m: THREE.Material, g: 
   build(c, m, c.anchors['head.top']); return { hidesHairTop: true }
 })
 const kopiah = headTopHat('kopiah', (c, m, g) => { const { rx, rz } = c.head; const h = new THREE.Mesh(new THREE.CylinderGeometry(rx * 0.78, rx * 0.86, c.head.ry * 0.42, 40), m); h.position.y = -c.head.ry * 0.05; h.scale.z = rz / rx * 0.95; g.add(h); c.outline(h) })
-const cap = headTopHat('cap', (c, m, g) => { const { rx, ry, rz } = c.head; const d = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 16, 0, P * 2, 0, 1.15).scale(rx * 1.08, ry * 0.7, rz * 1.08), m); d.position.y = -ry * 0.42; g.add(d); c.outline(d); const brim = new THREE.Mesh(new THREE.CylinderGeometry(rx * 0.55, rx * 0.55, 0.012, 32, 1, false, -0.9, 1.8), m); brim.position.set(0, -ry * 0.12, rz * 0.75); brim.scale.z = 1.6; g.add(brim) })
+const cap = headTopHat('cap', (c, m, g) => { const { rx, ry, rz } = c.head
+  if (c.head.shape === 'box') { const crown = new THREE.Mesh(roundedBox(rx * 2.14, ry * 0.5, rz * 2.14, ry * 0.08), m); crown.position.y = ry * 0.05; g.add(crown); c.outline(crown); const brim = new THREE.Mesh(roundedBox(rx * 1.7, ry * 0.07, rz * 0.9, ry * 0.03), m); brim.position.set(0, -ry * 0.16, rz * 1.42); g.add(brim); c.outline(brim); return }
+  const d = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 16, 0, P * 2, 0, 1.15).scale(rx * 1.08, ry * 0.7, rz * 1.08), m); d.position.y = -ry * 0.42; g.add(d); c.outline(d); const brim = new THREE.Mesh(new THREE.CylinderGeometry(rx * 0.55, rx * 0.55, 0.012, 32, 1, false, -0.9, 1.8), m); brim.position.set(0, -ry * 0.12, rz * 0.75); brim.scale.z = 1.6; g.add(brim) })
 const beret = headTopHat('beret', (c, m, g) => { const { rx, ry } = c.head; const side = c.params.side === 'right' ? -1 : 1; const b = new THREE.Mesh(ellipsoid(rx * 1.05, ry * 0.32, rx * 1.02), m); b.position.set(side * rx * 0.18, -ry * 0.12, 0); b.rotation.z = -side * 0.35; g.add(b); c.outline(b) })
 const helmet = headTopHat('helmet', (c, m, g) => { const { rx, ry, rz } = c.head; const d = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 16, 0, P * 2, 0, 1.4).scale(rx * 1.12, ry * 0.95, rz * 1.12), m); d.position.y = -ry * 0.62; g.add(d); c.outline(d); const r = new THREE.Mesh(new THREE.TorusGeometry(rx * 1.12, 0.012, 8, 48), m); r.rotation.x = P / 2; r.position.y = -ry * 0.45; g.add(r) })
 const bandana = headTopHat('bandana', (c, m, g) => {
@@ -317,6 +335,20 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
         pupil.add(new THREE.Mesh(ell(es * 0.5, es * 0.68, es * 0.14), faceInk))
         const hl = new THREE.Mesh(ell(es * 0.14, es * 0.16, es * 0.05), white); hl.position.set(-es * 0.14, es * 0.22, es * 0.08); pupil.add(hl)
       }
+      // Eyes follow the curve of a round head: each part of the eye is bent back by the surface's sag at its offset from
+      // the eye centre, so a far eye in three-quarter view stays inside the head's outline instead of standing off it.
+      if (head.shape !== 'box') {
+        const Rx = Math.max(1e-6, (head.rx + head.rz) / 2), Ry = Math.max(1e-6, (head.ry + head.rz) / 2)
+        eye.updateMatrixWorld(true)
+        eye.traverse(o => {
+          const m = o as THREE.Mesh; if (!m.isMesh || o === eye) return
+          const g = m.geometry.clone(), pos = g.attributes.position as THREE.BufferAttribute
+          const off = new THREE.Vector3(); let q: THREE.Object3D | null = m; while (q && q !== eye) { off.add(q.position); q = q.parent }
+          for (let i = 0; i < pos.count; i++) { const x = pos.getX(i) + off.x, y = pos.getY(i) + off.y; pos.setZ(i, pos.getZ(i) - (x * x) / (2 * Rx) - (y * y) / (2 * Ry)) }
+          pos.needsUpdate = true; g.computeVertexNormals(); m.geometry = g
+        })
+        ;(eye.userData as { sag?: (x: number, y: number) => number }).sag = (x: number, y: number) => (x * x) / (2 * Rx) + (y * y) / (2 * Ry)
+      }
       const lidPts: THREE.Vector3[] = []; for (let i = 0; i <= 16; i++) { const t = i / 16; lidPts.push(v3((t - 0.5) * es * 2.1, Math.sin(P * t) * es * 0.35 - es * 0.1, es * 0.25)) }
       const lid = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(lidPts), 24, es * 0.09, 6), faceInk); lid.visible = false; eye.add(lid)
       let brow: THREE.Group | undefined
@@ -399,8 +431,10 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
       if (fig.arms.sleeve === 'long') addTube(cloth, u => ar * (1.12 - 0.22 * u), 0, 1)
       else { addTube(skin, u => ar * (0.86 - 0.16 * u), 0, 1); if (fig.arms.sleeve === 'short') addTube(cloth, u => ar * (1.18 - 0.05 * u), 0, 0.3) }
     }
-    const cap = new THREE.Mesh(ell(armStyle === 'stroke' ? strokeW * 1.05 : ar * (armStyle === 'segments' ? 1.15 : 1.18)), armStyle === 'stroke' ? ink : fig.arms.sleeve === 'none' ? skin : cloth); if (armStyle !== 'none') root.add(cap)
-    const joint = armStyle === 'segments' ? new THREE.Mesh(ell(ar * 0.95), matOf({ color: '#3b3f46', metalness: 0.4, roughness: 0.4 })) : undefined; if (joint) root.add(joint)
+    const cap = new THREE.Mesh(ell(armStyle === 'stroke' ? strokeW * 1.05 : ar * (armStyle === 'segments' ? 0.98 : 1.18)), armStyle === 'stroke' ? ink : fig.arms.sleeve === 'none' ? skin : cloth); if (armStyle !== 'none') root.add(cap)
+    // Segmented joints: metal on a robot (robot legs), otherwise the sleeve itself, so a blocky arm reads as one limb.
+    const robotJoint = fig.legs.style === 'robot'
+    const joint = armStyle === 'segments' ? new THREE.Mesh(ell(ar * 0.95), robotJoint ? matOf({ color: '#3b3f46', metalness: 0.4, roughness: 0.4 }) : fig.arms.sleeve === 'none' ? skin : cloth) : undefined; if (joint) root.add(joint)
     const hg = anchors[`wrist.${side}`]
     const hs = fig.arms.handSize
     const fingers: Arm['fingers'] = []
@@ -439,7 +473,7 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
       const limb = fig.legs.limb ?? 'tube', segs: THREE.Mesh[] = []
       let joint: THREE.Mesh | undefined
       if (limb === 'stroke') add(ink, () => strokeW, 1, false)
-      else if (limb === 'segments') { for (const k of [0, 1]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(lr * (k ? 0.85 : 1.05), lr * (k ? 0.7 : 0.9), 1, seg(10, 4)), legStyle === 'robot' ? matOf({ color: '#8f97a3', metalness: 0.55, roughness: 0.35 }) : cloth); root.add(m); outline(m); segs.push(m) } joint = new THREE.Mesh(ell(lr * 0.9), matOf({ color: '#3b3f46', metalness: 0.4, roughness: 0.4 })); root.add(joint) }
+      else if (limb === 'segments') { for (const k of [0, 1]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(lr * (k ? 0.85 : 1.05), lr * (k ? 0.7 : 0.9), 1, seg(10, 4)), legStyle === 'robot' ? matOf({ color: '#8f97a3', metalness: 0.55, roughness: 0.35 }) : cloth); root.add(m); outline(m); segs.push(m) } joint = new THREE.Mesh(ell(lr * 0.9), legStyle === 'robot' ? matOf({ color: '#3b3f46', metalness: 0.4, roughness: 0.4 }) : cloth); root.add(joint) }
       else if (limb === 'none') { /* drawn by a part */ }
       else if (legStyle === 'pants') add(cloth, u => lr * (1.12 - 0.3 * u), 1)
       else if (legStyle === 'shorts') { add(skin, u => lr * (0.85 - 0.25 * u), 1); add(cloth, u => lr * 1.15, 0.45) }
@@ -482,6 +516,9 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
       e.eye.scale.y = Math.max(0.08, open * (1 - 0.55 * sq))
       e.pupil.scale.set(f.pupil ?? 1, f.pupil ?? 1, 1)
       e.pupil.position.x = F.eyes.size * r * 0.32 * (f['eye.x'] ?? 0); e.pupil.position.y = F.eyes.size * r * 0.3 * (f['eye.y'] ?? 0)
+      // A pupil looking aside follows the curved eye (its geometry is bent for the centre; the rest of the sag moves it back).
+      const sag = (e.eye.userData as { sag?: (x: number, y: number) => number }).sag
+      if (sag) e.pupil.position.z = (e.pupil.userData.z0 ??= e.pupil.position.z) - sag(e.pupil.position.x, e.pupil.position.y)
       if (e.brow) {
         const raise = e.s > 0 ? f['brow.L'] : f['brow.R'], ang = f.browAngle ?? 0
         const by = F.eyes.height + F.eyes.size * 1.75 + 0.1 * raise - 0.08 * Math.max(0, ang)

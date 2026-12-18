@@ -1,4 +1,5 @@
 // V5.3 character system: schema, validation, generator, capabilities, basic motion path.
+import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -114,5 +115,5 @@ test('a definition written as a JSON file loads through the public API', () => {
 
 test('generated character docs are up to date with the parameter table', async () => {
   const { execFileSync } = await import('node:child_process')
-  assert.doesNotThrow(() => execFileSync(process.execPath, [new URL('../tools/character-docs.ts', import.meta.url).pathname, '--check'], { stdio: 'pipe' }))
+  assert.doesNotThrow(() => execFileSync(process.execPath, [fileURLToPath(new URL('../tools/character-docs.ts', import.meta.url)), '--check'], { stdio: 'pipe' }))
 })

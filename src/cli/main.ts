@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // rigo — preview, still, render, verify and doctor for a shot file (`export default shot({...})`).
+import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -101,6 +102,6 @@ async function verifyCmd(rest: string[], opt: Record<string, string>): Promise<n
   return results.every(r => r.ok) ? 0 : 1
 }
 
-const invoked = process.argv[1] && path.resolve(process.argv[1]).replace(/\.(ts|js)$/, '') === path.resolve(new URL(import.meta.url).pathname).replace(/\.(ts|js)$/, '')
+const invoked = process.argv[1] && path.resolve(process.argv[1]).replace(/\.(ts|js)$/, '') === path.resolve(fileURLToPath(import.meta.url)).replace(/\.(ts|js)$/, '')
 const isBin = process.argv[1] && /[\\/](rigo|main\.(ts|js))$/.test(process.argv[1])
 if (invoked || isBin) main(process.argv.slice(2)).then(code => { if (code >= 0) process.exit(code) }, e => { console.error(e instanceof Error ? e.message : e); process.exit(1) })

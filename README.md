@@ -43,7 +43,7 @@ renderer.render(yourScene, yourCamera)
 This is the exact app that `tools/vite-clean.ts` builds with Vite from a clean folder and renders on every release
 check. Its output:
 
-![The minimal example rendered by a Vite production build](docs/rc/evidence/vite-frame.png)
+![The minimal example rendered by a Vite production build](docs/rc/evidence/vite-frame.jpg)
 
 ## Install
 

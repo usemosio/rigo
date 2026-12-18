@@ -1,21 +1,29 @@
 {
   "name": "@usemosio/rigo",
-  "version": "0.1.0",
+  "version": "0.1.0-alpha.1",
   "private": true,
   "type": "module",
-  "description": "Rigo by Mosio: procedural character animation for AI agents. Describe what a character does; render it into any canvas on a host-controlled timeline (Mosio first), or export MP4.",
+  "description": "Procedural character animation for programmatic video: original characters, multi-character scenes and deterministic performances inside your own Three.js world.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/usemosio/rigo.git"
   },
   "homepage": "https://github.com/usemosio/rigo#readme",
   "keywords": [
+    "ai-agents",
     "animation",
     "character",
-    "three.js",
+    "character-animation",
+    "ik",
+    "lip-sync",
+    "mosio",
     "procedural",
-    "video",
-    "typescript"
+    "procedural-animation",
+    "three",
+    "three.js",
+    "threejs",
+    "typescript",
+    "video"
   ],
   "engines": {
     "node": ">=20.19"
@@ -145,7 +153,14 @@
     "examples/mosio/kopi-terakhir/build.mjs",
     "examples/mosio/kopi-terakhir/tools",
     "examples/mosio/kopi-terakhir/package.json",
-    "examples/acting/dialog.scene.ts"
+    "examples/acting/dialog.scene.ts",
+    "THIRD_PARTY_NOTICES.md",
+    "docs/LICENSING.md",
+    "src/adopted/locomotion/LICENSE",
+    "src/adopted/locomotion/ORIGIN.md",
+    "src/adopted/facs/LICENSE",
+    "src/adopted/facs/ORIGIN.md",
+    "CHANGELOG.md"
   ],
   "sideEffects": false,
   "peerDependencies": {
@@ -167,5 +182,12 @@
   },
   "bin": {
     "rigo": "./dist/src/cli/main.js"
+  },
+  "bugs": {
+    "url": "https://github.com/usemosio/rigo/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "tag": "alpha"
   }
 }

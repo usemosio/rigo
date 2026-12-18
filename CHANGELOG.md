@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes are listed here. The project follows semantic versioning once it reaches 1.0. During the alpha,
+minor versions may add features, and the scene contract stays at `version: 1`.
+
+## 0.1.0-alpha.1 (release candidate, unpublished)
+
+First public alpha candidate.
+
+### Characters and look
+- Four foundations: stylized, cartoon, stickman and blocky.
+- Generator v3: design archetypes (kid, young adult, professional, elder, traditional, creative, sporty) with
+  coherent outfits, natural hair colours, and age and personality cues. `version: 2` reproduces earlier output.
+- Eyes follow the curve of round heads, so the far eye stays inside the outline in three-quarter views.
+- Box heads get modular hair (short, bob, long, spiky, bun) and a box cap.
+- Blocky joints match the sleeve, and blocky shoulder caps are flatter.
+
+### Animation
+- Multi-actor scenes in one shared world:
+  - gaze, pointing and walking towards other actors;
+  - object ownership and handovers between two actors (`give` / `from`);
+  - `place`, and objects stay where they were left;
+  - space diagnostics.
+- Stickman and blocky hold objects on the hand socket (take, show or drink, put back; no handovers).
+- Acting:
+  - the cartoon acting layer with overlapping action;
+  - 40 FACS expressions and head gestures (adopted from motion-engine, MIT);
+  - listening;
+  - speech precedence.
+- Low-level overrides `faceKeys` and `poseKeys`, with explicit precedence.
+- `phonesFromAlignment` reads TTS character timestamps for exact lip-sync.
+
+### Integration
+- `@usemosio/rigo/three`: actors as ordinary `THREE.Group`s in the host's scene, with the host owning the renderer,
+  camera, lights and clock.
+- The standalone player is built on the same evaluation.
+- Mosio example projects, a plain Three.js consumer and a custom-character example.
+
+### Known limitations
+See `README.md` (Limitations) and `docs/rc/RELEASE-CHECKLIST.md`.

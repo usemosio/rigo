@@ -14,9 +14,12 @@ test('scene(): defaults and precise errors', () => {
   assert.equal(s.fps, 30); assert.deepEqual(s.size, [1080, 1920]); assert.equal(s.frames, 120); assert.equal(s.version, 1)
   assert.throws(() => scene({ ...base, actions: [{ object: 'teh', start: 0, end: 2 }] }), /not in objects/)
   assert.throws(() => scene({ ...base, actions: [{ gesture: 'wave', start: 3, end: 5 }] }), /end ≤ duration/)
-  // V5.3: non-articulated hands take the basic motion path; object actions are refused with a diagnostic, never substituted.
+  // Non-articulated hands take the basic motion path. Since the RC they hold objects on the hand socket (reported as
+  // 'simplified'); a body without arms is still refused with a diagnostic, never substituted.
   assert.doesNotThrow(() => scene({ ...base, character: { ...(arif as CharacterSpec), hands: 'cartoon' } }))
-  assert.throws(() => scene({ ...base, character: { ...(arif as CharacterSpec), hands: 'cartoon' }, objects: [{ id: 'teh', shape: { kind: 'cylinder', radius: 0.036, height: 0.095 }, at: [0.3, 0.8, 0.4] }], actions: [{ object: 'teh', start: 0, end: 3 }] }), /articulated/)
+  const teh = [{ id: 'teh', shape: { kind: 'cylinder' as const, radius: 0.036, height: 0.095 }, at: [0.3, 0.8, 0.4] as [number, number, number] }]
+  assert.doesNotThrow(() => scene({ ...base, table: { center: [0, 0.7, 0.4], size: [1, 0.05, 0.4] }, character: { ...(arif as CharacterSpec), hands: 'cartoon' }, objects: teh, actions: [{ object: 'teh', start: 0, end: 2.9 }] }))
+  assert.throws(() => scene({ ...base, table: { center: [0, 0.7, 0.4], size: [1, 0.05, 0.4] }, character: { ...(arif as CharacterSpec), hands: 'none', limbs: { arms: 'none' } }, objects: teh, actions: [{ object: 'teh', start: 0, end: 2.9 }] }), /no arms to hold an object/)
   assert.throws(() => scene({ ...base, walks: [{ to: 'table', at: 0 }] }), /table with objects/)
   assert.throws(() => scene({ ...base, expressions: [{ name: 'smug' as never, start: 0, end: 1 }] }), /unknown expression/)
   assert.throws(() => scene({ ...base, version: 2 as never }), /version 2/)

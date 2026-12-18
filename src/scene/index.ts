@@ -10,7 +10,7 @@ import { rigFromRecipe } from '../core/recipe.ts'
 import { EXPRESSIONS, NEUTRAL } from '../core/face.ts'
 import { type Anchor, type Q, type V3, compose, invert, qMul, qNorm, qSlerp, qX, qY, qZ } from '../core/math.ts'
 import { socketPoint, worldJoints } from '../core/rig.ts'
-import type { Diagnostic, Pose, Recipe, Rig } from '../core/types.ts'
+import type { Diagnostic, Pose, PropDef, Recipe, Rig } from '../core/types.ts'
 import type { Shape } from '../core/grasp.ts'
 import { type ArmAction, type GestureName, type HandleAction, type HandledObject, type Presentation, type Support, RECEIVE_HOLD_U, realTime, warpFor } from '../core/handling.ts'
 import { handlingPerformance, type HandlingPerformance, type HandlingSample } from '../locomotion/performance.ts'
@@ -318,6 +318,7 @@ function checkActor(spec: SceneSpec, a: ActorSpec, where: string, fail: (m: stri
     const name: SceneActionName = isGestureAction(x) ? x.gesture : x.use === 'drink' ? 'drink' : 'show'
     const cap = caps.actions[name]
     if (cap?.support === 'unsupported') fail(`${at(`actions[${i}]`)} "${name}" is not supported by character "${a.character.id}" (${caps.motionPath} motion, hands "${caps.hands.kind}"): ${cap.note}. See capabilities(character).`)
+    if (!isGestureAction(x) && caps.motionPath === 'basic' && (isGive(x) || isReceive(x))) fail(`${at(`actions[${i}]`)}: handovers need articulated hands (character "${a.character.id}" holds objects on its hand socket only); use a stylized or cartoon character, or put the object down and let the other actor take it`)
     if (!isGestureAction(x) && !actors && (isGive(x) || isReceive(x))) fail(`${at(`actions[${i}]`)}: give and from hand an object between actors; this is a single-actor scene (use actors: { ... })`)
     if (!isGestureAction(x) && x.place) {
       const tb = spec.table
@@ -701,8 +702,22 @@ function basicMotion(sc: Scene, rig: Rig, recipe: Recipe, viewer: () => Point, p
   }
   let k = 0
   const target = (x: Point | string | ActorRef | undefined, seconds = 0) => { const n = `pt${k++}`; world[n] = pointOf(x, seconds); return n }
+  // Objects on the basic path: the hand (mitten, stroke end) reaches, the object attaches to the grip socket, is
+  // carried presented (or raised to the face for 'drink'), and put back. No finger grasp is simulated.
+  const propDefs: PropDef[] = []
   for (const a of sc.actions ?? []) {
-    if (!isGestureAction(a)) continue // refused by scene() for these characters
+    if (isGestureAction(a)) continue
+    const o = (sc.objects ?? []).find(x => x.id === a.object); if (!o) continue
+    if (!propDefs.some(p => p.id === o.id)) propDefs.push({ id: o.id, handle: [0, 0, 0], model: o.look ?? 'cup', rest: { p: [o.at[0], o.at[1], o.at[2]], q: qY(o.yaw ?? 0) } })
+    const hand = a.hand === 'R' ? 'right' : 'left', s0 = F(a.start!), s1 = F(a.end), d = s1 - s0
+    const t1 = s0 + Math.round(0.28 * d), t2 = s1 - Math.round(0.3 * d)
+    const spot = `put${k++}`; world[spot] = a.place ? [a.place[0], a.place[1], a.place[2]] : [o.at[0], o.at[1], o.at[2]]
+    tracks.push(['take', s0, t1, { prop: o.id, hand }])
+    tracks.push(['carry', t1, t2, { prop: o.id, hand, at: a.use === 'drink' ? [0.1 * (hand === 'left' ? 1 : -1), 0.24, 0.32] : 'present', attached: true }])
+    tracks.push(['place', t2, s1, { prop: o.id, hand, target: spot }])
+  }
+  for (const a of sc.actions ?? []) {
+    if (!isGestureAction(a)) continue // object actions above
     const hand = a.hand === 'L' ? 'left' : 'right'
     if (a.gesture === 'wave') tracks.push(['wave', F(a.start), F(a.end), { hand, gaze: a.target === undefined || a.target === 'camera' ? 'camera' : target(a.target, a.start + 0.4) }])
     else if (a.gesture === 'point') tracks.push(['point', F(a.start), F(a.end), { hand, target: target(a.target, a.start + 0.4) }])
@@ -717,7 +732,7 @@ function basicMotion(sc: Scene, rig: Rig, recipe: Recipe, viewer: () => Point, p
   const start = sc.start?.at ?? [0, 0]
   const s = shot({
     fps, frames: sc.frames, size: [sc.size[0], sc.size[1]], seed: sc.seed ?? 1, cast: { lead: recipe }, camera: fixedCamera(), stage: { kind: 'studio' },
-    performance: shotPerformance('lead', tracks, { fps, frames: sc.frames, world, start: { p: [start[0], 0, start[1]], yaw: sc.start?.facing ?? 0 } }),
+    performance: shotPerformance('lead', tracks, { fps, frames: sc.frames, world, props: propDefs, start: { p: [start[0], 0, start[1]], yaw: sc.start?.facing ?? 0 } }),
   })
   const plan = evaluateShot(s).plans.lead
   const props = Object.fromEntries((sc.objects ?? []).map(o => [o.id, { p: [o.at[0], o.at[1], o.at[2]] as V3, q: qY(o.yaw ?? 0) }]))
@@ -725,7 +740,13 @@ function basicMotion(sc: Scene, rig: Rig, recipe: Recipe, viewer: () => Point, p
   void rig
   return {
     rig, diagnostics, steps: [], stand: { position: start, heading: sc.start?.facing ?? 0 },
-    sample: (frame: number) => { const x = sampleShot(plan, frame); return { pose: x.pose, world: x.world, sockets: x.sockets, props, metrics: NEUTRAL_METRICS, owners: {}, hands: undefined } },
+    sample: (frame: number) => {
+      const x = sampleShot(plan, frame), held = propDefs.length ? { ...props, ...(x.pose.props as Record<string, Anchor>) } : props
+      // Which object is in a hand now (for ownership, the acting layer and held-prop following).
+      const t = frame / fps, act = (sc.actions ?? []).find(a => !isGestureAction(a) && t >= a.start! && t <= a.end) as HandleObject | undefined
+      const metrics = act ? { ...NEUTRAL_METRICS, object: act.object, hand: act.hand === 'R' ? 'R' : 'L', offset: Math.hypot(held[act.object].p[0] - props[act.object].p[0], held[act.object].p[1] - props[act.object].p[1], held[act.object].p[2] - props[act.object].p[2]) } : NEUTRAL_METRICS
+      return { pose: x.pose, world: x.world, sockets: x.sockets, props: held, metrics, owners: {}, hands: undefined }
+    },
   } as unknown as HandlingPerformance
 }
 export { evaluateWorld, worldOf, type WorldEvaluation, type WorldFrame } from './world.ts'

@@ -1,0 +1,32 @@
+{
+ "tarball": "usemosio-rigo-0.1.0-alpha.1.tgz",
+ "viteBuild": true,
+ "bundleKB": 1235,
+ "threeCopiesInstalled": 1,
+ "deterministic": true,
+ "distinctFrames": 4,
+ "errors": [],
+ "steps": [
+  {
+   "step": "build library",
+   "ok": true,
+   "ms": 13520
+  },
+  {
+   "step": "npm pack",
+   "ok": true,
+   "ms": 16544
+  },
+  {
+   "step": "install vite, three and the tarball",
+   "ok": true,
+   "ms": 4689
+  },
+  {
+   "step": "vite build",
+   "ok": true,
+   "ms": 5644
+  }
+ ],
+ "frame": "/tmp/claude-0/s/774656022454/scratchpad/vite/vite-frame.png"
+}

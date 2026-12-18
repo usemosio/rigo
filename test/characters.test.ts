@@ -77,13 +77,15 @@ test('generateCharacter: deterministic, diverse, overrides win, no Math.random',
   assert.equal(fromFoundation('stickman', { id: 'stick' }).hands, FOUNDATIONS.stickman.base.hands)
 })
 
-test('capabilities: object handling only with articulated hands; no silent substitution', () => {
+test('capabilities: full object handling with articulated hands, socket holding otherwise; no silent substitution', () => {
   for (const f of FOUNDATION_NAMES) {
     const c = capabilities(generateCharacter({ foundation: f, seed: 'cap' }).spec)
     assert.deepEqual(Object.keys(c.actions).sort(), [...SCENE_ACTIONS].sort())
     const art = c.hands.articulated
     assert.equal(c.motionPath, art ? 'handling' : 'basic')
-    for (const a of ['pickUp', 'show', 'drink', 'place'] as const) assert.equal(c.actions[a].support, art ? 'full' : 'unsupported', `${f} ${a}`)
+    // Articulated hands: full handling. Other hands with arms: the object rides on the hand socket ('simplified', with a note).
+    for (const a of ['pickUp', 'show', 'drink', 'place'] as const) assert.equal(c.actions[a].support, art ? 'full' : 'simplified', `${f} ${a}`)
+    assert.equal(c.objectInteraction, art ? 'full' : 'simplified')
     for (const a of ['walk', 'wave', 'point', 'look', 'speak'] as const) assert.notEqual(c.actions[a].support, 'unsupported', `${f} ${a}`)
     for (const [a, v] of Object.entries(c.actions)) if (v.support !== 'full') assert.ok(v.note, `${f} ${a} needs a note`)
   }

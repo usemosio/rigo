@@ -612,10 +612,14 @@ export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly Part
       if (a.segs.length) {
         // A box torso's side face is flat: keep the rigid upper arm (shoulder and elbow balls) outside it, or the arm
         // sinks into the torso and its outline breaks off where it enters.
+        // The shoulder ball also stays at the torso's top edge (not perched above it on tall, small-headed builds).
         if (boxTorso) for (const P of [S, E]) {
           const sq = new THREE.Quaternion(...(w.spine.q as [number, number, number, number])), inv = sq.clone().invert()
           const l = P.clone().sub(W(w.spine.p)).applyQuaternion(inv), side = a.s, clear = tr + ar * 0.92
-          if (l.y > 0 && l.y < th && Math.abs(l.z) < tr * torsoDepth + ar * 0.6 && side * l.x < clear) { l.x = side * clear; P.copy(l.applyQuaternion(sq).add(W(w.spine.p))) }
+          let moved = false
+          if (P === S && l.y > th - ar * 0.8) { l.y = th - ar * 0.8; moved = true }
+          if (l.y > 0 && l.y < th && Math.abs(l.z) < tr * torsoDepth + ar * 0.6 && side * l.x < clear) { l.x = side * clear; moved = true }
+          if (moved) P.copy(l.applyQuaternion(sq).add(W(w.spine.p)))
         }
         a.cap.position.copy(S); placeSegment(a.segs[0], S, E); placeSegment(a.segs[1], E, Wr); a.joint?.position.copy(E)
       }

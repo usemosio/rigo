@@ -1,0 +1,54 @@
+{
+  "stylized": {
+    "fpsGridMm": 0.575,
+    "fpsOffGridMm": 0.575,
+    "popExcessCm": 1.45,
+    "popAt": 6.83,
+    "popJoint": "knee.L",
+    "wristSnapDeg": 0,
+    "wristAt": 0,
+    "idleJitterMm": 0.0146,
+    "plantedSlideCm": 7.21,
+    "slideAt": 4.15,
+    "diagnostics": []
+  },
+  "cartoon": {
+    "fpsGridMm": 0.618,
+    "fpsOffGridMm": 0.618,
+    "popExcessCm": 0.66,
+    "popAt": 10,
+    "popJoint": "elbow.L",
+    "wristSnapDeg": 0,
+    "wristAt": 0,
+    "idleJitterMm": 0.0094,
+    "plantedSlideCm": 10.39,
+    "slideAt": 4.29,
+    "diagnostics": []
+  },
+  "stickman": {
+    "fpsGridMm": 0.197,
+    "fpsOffGridMm": 0.197,
+    "popExcessCm": 0.65,
+    "popAt": 3.34,
+    "popJoint": "knee.R",
+    "wristSnapDeg": 0,
+    "wristAt": 0,
+    "idleJitterMm": 1.3853,
+    "plantedSlideCm": 0.12,
+    "slideAt": 3.27,
+    "diagnostics": []
+  },
+  "blocky": {
+    "fpsGridMm": 0.197,
+    "fpsOffGridMm": 0.197,
+    "popExcessCm": 0.22,
+    "popAt": 6.68,
+    "popJoint": "elbow.R",
+    "wristSnapDeg": 0,
+    "wristAt": 0,
+    "idleJitterMm": 1.2554,
+    "plantedSlideCm": 0.13,
+    "slideAt": 5.11,
+    "diagnostics": []
+  }
+}

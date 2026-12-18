@@ -295,3 +295,15 @@ test('basic-path characters (stickman, blocky) hold objects on the hand socket; 
     s: { character: stickman as CharacterSpec, start: { at: [0.45, -0.1] }, actions: [{ object: 'box', hand: 'L', start: 0.5, end: 5, give: { actor: 'c' } }] },
     c: { character: cartoon as CharacterSpec, start: { at: [-0.45, -0.1] }, actions: [{ object: 'box', hand: 'R', from: 's', end: 7.9 }] } } }), /handovers need articulated hands/)
 })
+
+test('appearance-only changes reuse the motion plan (identical poses, new look); motion changes plan again', () => {
+  const base: SceneSpec = { duration: 6, fps: 30, size: [320, 240], table, objects: hoObjects, character: stylized as CharacterSpec, start: { at: [0.1, 0.5], facing: Math.PI }, actions: [{ object: 'cup', hand: 'R', start: 0.5, end: 5 }] }
+  const a = evaluateScene(base)
+  const recolour = { ...base, character: { ...(stylized as CharacterSpec), top: { ...(stylized as CharacterSpec).top, color: '#123456' }, hair: { style: 'bob' as const, color: '#ff0000' } } }
+  const t0 = performance.now(), b = evaluateScene(recolour), dt = performance.now() - t0
+  assert.ok(dt < 100, `recolour re-evaluated in ${dt.toFixed(0)} ms`)
+  assert.notEqual(a.recipe, b.recipe)
+  for (const f of [0, 60, 150]) assert.equal(JSON.stringify(a.sample(f)), JSON.stringify(b.sample(f)))
+  const moved = evaluateScene({ ...base, actions: [{ object: 'cup', hand: 'R', start: 0.8, end: 5 }] })
+  assert.notEqual(JSON.stringify(moved.sample(60).world), JSON.stringify(a.sample(60).world))
+})

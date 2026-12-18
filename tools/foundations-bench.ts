@@ -1,13 +1,14 @@
 // The V5.3 comparative benchmark: renders the four foundation scenes (examples/foundations/*.scene.ts) with the
 // same stage, light and camera, then builds one 2×2 comparison MP4, a contact sheet of the script's beats and a
 // four-view sheet. Run: node tools/foundations-bench.ts [--out dir] [--skip-render]
+import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const FOUNDATIONS = ['stylized', 'cartoon', 'stickman', 'blocky'] as const
 const BEATS: [string, number][] = [['idle', 15], ['walk', 70], ['stop', 115], ['look', 125], ['wave', 145], ['react', 180], ['speak', 220], ['object', 300], ['object', 330], ['turn', 378], ['walk away', 410]]
-const root = resolve(new URL('..', import.meta.url).pathname)
+const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const oi = process.argv.indexOf('--out')
 const out = resolve(oi > 0 ? process.argv[oi + 1] : join(root, 'out', 'foundations'))
 const font = ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/truetype/freefont/FreeSansBold.ttf'].find(existsSync)

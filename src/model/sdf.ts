@@ -29,8 +29,8 @@ function boxSdf(b: SdfBox): (x: number, y: number, z: number) => number {
 }
 
 /**
- * Mesh the union of rounded boxes. `cell` is the grid spacing (default: a third of the thinnest box, at most 1/48 of
- * the largest extent and at least 1/110 of it). Vertices are projected onto the exact surface, so flat faces stay flat
+ * Mesh the union of rounded boxes. `cell` is the grid spacing (default: a third of the thinnest box, kept between
+ * 1/72 and 1/36 of the largest extent). Vertices are projected onto the exact surface, so flat faces stay flat
  * and rounded edges keep their radius. Normals come from the field's gradient.
  */
 export function roundedBoxUnion(boxes: readonly SdfBox[], cell?: number): THREE.BufferGeometry {
@@ -38,20 +38,32 @@ export function roundedBoxUnion(boxes: readonly SdfBox[], cell?: number): THREE.
   const f = (x: number, y: number, z: number) => { let m = Infinity; for (const g of fs) { const v = g(x, y, z); if (v < m) m = v } return m }
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]
   for (const b of boxes) {
-    const e = Math.hypot(...b.size) / 2
-    for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], b.at[k] - e); hi[k] = Math.max(hi[k], b.at[k] + e) }
+    // Axis-aligned extent of the (possibly Z-rotated) box.
+    const c = Math.abs(Math.cos(b.rotZ ?? 0)), sn = Math.abs(Math.sin(b.rotZ ?? 0)), [w, hh, d] = b.size
+    const e = [(c * w + sn * hh) / 2, (sn * w + c * hh) / 2, d / 2]
+    for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], b.at[k] - e[k]); hi[k] = Math.max(hi[k], b.at[k] + e[k]) }
   }
   const ext = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]), thin = Math.min(...boxes.map(b => Math.min(...b.size)))
-  const h = cell ?? Math.max(ext / 110, Math.min(thin / 3, ext / 48))
+  const h = cell ?? Math.max(ext / 72, Math.min(thin / 3, ext / 36))
   for (let k = 0; k < 3; k++) { lo[k] -= h * 1.5; hi[k] += h * 1.5 }
   const nx = Math.ceil((hi[0] - lo[0]) / h) + 1, ny = Math.ceil((hi[1] - lo[1]) / h) + 1, nz = Math.ceil((hi[2] - lo[2]) / h) + 1
   const at = (i: number, j: number, k: number) => i + nx * (j + ny * k)
+  // Narrow band: the field is 1-Lipschitz, so a coarse sample (every C cells) bounds the fine ones around it. Fine
+  // points whose coarse neighbour is far from the surface keep that value (only its sign is ever used: a sign change
+  // needs both ends within one cell of the surface); points near the surface are evaluated exactly.
+  const C = 4, cx = Math.ceil((nx - 1) / C) + 1, cy = Math.ceil((ny - 1) / C) + 1, cz = Math.ceil((nz - 1) / C) + 1
+  const coarse = new Float32Array(cx * cy * cz)
+  for (let k = 0; k < cz; k++) for (let j = 0; j < cy; j++) for (let i = 0; i < cx; i++) coarse[i + cx * (j + cy * k)] = f(lo[0] + i * C * h, lo[1] + j * C * h, lo[2] + k * C * h)
+  const band = h * (C * 0.5 * Math.sqrt(3) + 2)
   const val = new Float32Array(nx * ny * nz)
-  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) val[at(i, j, k)] = f(lo[0] + i * h, lo[1] + j * h, lo[2] + k * h)
+  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const dc = coarse[Math.round(i / C) + cx * (Math.round(j / C) + cy * Math.round(k / C))]
+    val[at(i, j, k)] = Math.abs(dc) > band ? dc : f(lo[0] + i * h, lo[1] + j * h, lo[2] + k * h)
+  }
 
-  const grad = (x: number, y: number, z: number, out: THREE.Vector3) => {
-    const e = h * 0.05
-    return out.set(f(x + e, y, z) - f(x - e, y, z), f(x, y + e, z) - f(x, y - e, z), f(x, y, z + e) - f(x, y, z - e)).normalize()
+  const grad = (x: number, y: number, z: number, d: number, out: THREE.Vector3) => {
+    const e = h * 0.02
+    return out.set(f(x + e, y, z) - d, f(x, y + e, z) - d, f(x, y, z + e) - d).normalize()
   }
   // One vertex per cell that the surface crosses: the mean of the edge crossings, then projected onto the surface.
   const vid = new Int32Array((nx - 1) * (ny - 1) * (nz - 1)).fill(-1)
@@ -59,20 +71,24 @@ export function roundedBoxUnion(boxes: readonly SdfBox[], cell?: number): THREE.
   const pos: number[] = [], nor: number[] = [], g = new THREE.Vector3()
   const corners = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]]
   const edges = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]
+  const coff = corners.map(([a, b, d]) => a + nx * (b + ny * d))
   const cv = new Float32Array(8)
   for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
     let inside = 0
-    for (let c = 0; c < 8; c++) { const [a, b, d] = corners[c]; cv[c] = val[at(i + a, j + b, k + d)]; if (cv[c] < 0) inside++ }
+    const base = at(i, j, k)
+    for (let c = 0; c < 8; c++) { cv[c] = val[base + coff[c]]; if (cv[c] < 0) inside++ }
     if (inside === 0 || inside === 8) continue
     let sx = 0, sy = 0, sz = 0, n = 0
-    for (const [a, b] of edges) {
+    for (let e = 0; e < 12; e++) {
+      const a = edges[e][0], b = edges[e][1]
       if ((cv[a] < 0) === (cv[b] < 0)) continue
       const t = cv[a] / (cv[a] - cv[b]), A = corners[a], B = corners[b]
       sx += A[0] + (B[0] - A[0]) * t; sy += A[1] + (B[1] - A[1]) * t; sz += A[2] + (B[2] - A[2]) * t; n++
     }
     let x = lo[0] + (i + sx / n) * h, y = lo[1] + (j + sy / n) * h, z = lo[2] + (k + sz / n) * h
-    for (let it = 0; it < 4; it++) { const d = f(x, y, z); if (Math.abs(d) < h * 1e-4) break; grad(x, y, z, g); x -= g.x * d; y -= g.y * d; z -= g.z * d }
-    grad(x, y, z, g)
+    let d = f(x, y, z)
+    for (let it = 0; it < 3 && Math.abs(d) > h * 1e-3; it++) { grad(x, y, z, d, g); x -= g.x * d; y -= g.y * d; z -= g.z * d; d = f(x, y, z) }
+    grad(x, y, z, d, g)
     vid[cid(i, j, k)] = pos.length / 3; pos.push(x, y, z); nor.push(g.x, g.y, g.z)
   }
   // One quad per grid edge with a sign change, joining the four cells around it.

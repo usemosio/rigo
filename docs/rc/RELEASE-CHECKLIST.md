@@ -6,8 +6,8 @@ Branch `dev/rc1` (from `main` 2bb84b0). Local commits only: nothing pushed, merg
 
 | Item | Status | Evidence |
 |---|---|---|
-| P0 issues | Resolved, except the root license (owner) | `AUDIT.md` |
-| Root license | **Pending owner decision** (MIT recommended) | `LICENSE-RECOMMENDATION.md` |
+| P0 issues | Resolved | `AUDIT.md` |
+| Root license | **MIT** (owner's decision, 2026-12-18): `LICENSE`, `"license": "MIT"` | `LICENSE`, `docs/LICENSING.md` |
 | Third-party notices in the package | Done | `THIRD_PARTY_NOTICES.md`, `src/adopted/*/LICENSE` in `files` |
 | Visual quality of the foundations | Improved (eyes, box hair, joints, shoulders) | `evidence/before-*.jpg`, `evidence/eyes-after.jpg`, `../media/characters.jpg` |
 | Generator v3, v2 reproducible | Done | `evidence/generator-v3-*.jpg`, tests |
@@ -21,8 +21,9 @@ Branch `dev/rc1` (from `main` 2bb84b0). Local commits only: nothing pushed, merg
 
 ## Before publishing (owner)
 
-1. Choose the license and add `LICENSE`.
-2. In `package.json`, set `"license"` and remove `"private": true`.
+1. License: done (MIT). Remove `"private": true` from `package.json` (kept until now as a guard against an accidental
+   publish).
+2. Review the visual hardening evidence (`docs/rc/VISUAL-HARDENING.md`).
 3. Push `dev/rc1`, open a PR to `main`, and wait for CI to be green on all six unit jobs and on integration.
 4. Decide the version. The proposal is `0.1.0-alpha.1` on the `alpha` dist-tag (`publishConfig.tag` is already
    `alpha`).

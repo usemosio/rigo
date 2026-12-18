@@ -47,6 +47,30 @@ export type LocomotionTrack = {
 }
 
 /** Simulates the whole track once (deterministic). */
+/**
+ * Inertialization of single-tick pops in a baked track (positions, per joint). Mode switches inside the gait (walk →
+ * idle settle, the first step from standing) can move a joint by millimetres to centimetres within one 120 Hz tick:
+ * with near-straight legs that shows as a knee or pelvis pop. A step much larger than both neighbours is treated as a
+ * discontinuity: the jump is removed at that tick and blended back in over `span` ticks (smoothstep), so the motion
+ * arrives at the same place without the jolt. Ordinary fast motion (steps similar to their neighbours) is untouched.
+ * Joints flagged in `skip` (the ankles: their pose holds the heel and toe on the floor) are left to the simulation;
+ * moving them would slide a planted foot or push a lifting one into the floor.
+ */
+function inertialize(data: Float64Array, ticks: number, nj: number, span: number, skip: readonly boolean[]): void {
+  const step = (k: number, j: number) => { const a = (k * nj + j) * 7, b = ((k - 1) * nj + j) * 7; return Math.hypot(data[a] - data[b], data[a + 1] - data[b + 1], data[a + 2] - data[b + 2]) }
+  for (let j = 0; j < nj; j++) {
+    if (skip[j]) continue
+    for (let k = 2; k < ticks - 1; k++) {
+      const s = step(k, j)
+      if (s < 0.002 || s < 3 * Math.max(step(k - 1, j), step(k + 1, j))) continue
+      // Jump beyond what the previous velocity predicts.
+      const a = (k * nj + j) * 7, b = ((k - 1) * nj + j) * 7, c = ((k - 2) * nj + j) * 7
+      const o = [0, 1, 2].map(i => -((data[a + i] - data[b + i]) - (data[b + i] - data[c + i])))
+      for (let m = k; m < Math.min(ticks, k + span); m++) { const u = (m - k) / span, w = 1 - u * u * (3 - 2 * u), x = (m * nj + j) * 7; for (let i = 0; i < 3; i++) data[x + i] += o[i] * w }
+    }
+  }
+}
+
 export function bakeLocomotion(rig: Rig, opt: LocomotionOptions): LocomotionTrack {
   const hz = opt.hz ?? 120, fps = opt.fps
   const d = rig.dims
@@ -95,6 +119,7 @@ export function bakeLocomotion(rig: Rig, opt: LocomotionOptions): LocomotionTrac
       data[o++] = p.x; data[o++] = p.y; data[o++] = p.z; data[o++] = q.x; data[o++] = q.y; data[o++] = q.z; data[o++] = q.w
     }
   }
+  inertialize(data, ticks, joints.length, Math.round(0.12 * hz), joints.map(id => id.startsWith('ankle')))
   const diagnostics: Diagnostic[] = []
   const pel = joints.indexOf('pelvis')
   const at = (tk: number): V3 => { const o = (Math.max(0, Math.min(ticks - 1, tk)) * joints.length + pel) * 7; return [data[o], data[o + 1], data[o + 2]] }

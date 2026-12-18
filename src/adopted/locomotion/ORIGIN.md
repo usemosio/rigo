@@ -20,10 +20,12 @@ uses the one Three.js instance of the host project (Rigo's peer dependency).
 | Date | Change |
 |---|---|
 | 2026-12-15 | Initial copy of 0.11.1. No source edits. `src/debug/` omitted. |
+| 2026-12-18 | Rigo patch in `src/locomotion/LocomotionController.ts` (marked `Rigo patch`): starting to walk from idle, the trailing foot's heel rises from flat over 0.16 s (`liftRamp`). Before, the phase resumed inside that foot's LIFT window and the heel appeared half raised in one frame (a 6 cm ankle pop at walk start). No other change. |
 
 The copy is checked against the upstream commit with
-`diff -r -w -B <upstream>/src src/adopted/locomotion/src -x debug` (no differences). It is also
-identical to the copy in the Pak Arif V5 reference package.
+`diff -r -w -B <upstream>/src src/adopted/locomotion/src -x debug`: the only differences are the lines marked
+`Rigo patch` (change log below). Before that patch it was identical to the copy in the Pak Arif V5 reference
+package.
 
 ## How Rigo uses it
 

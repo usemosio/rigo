@@ -1,21 +1,20 @@
-# Licensing readiness
+# Licensing
 
-**Status: no license has been chosen.**
-- The repository has no LICENSE file.
-- `package.json` has no `license` field and is marked `private: true`.
-- Until the owner decides, all rights are reserved by default. Others cannot legally reuse the code, even though the
-  repository can be read.
-- Choosing a license (for example MIT, Apache-2.0, or a proprietary EULA) is the owner's decision. It has not been made
-  on their behalf.
+**Rigo is MIT-licensed** (`LICENSE`, "Copyright (c) 2026 Mosio"; `"license": "MIT"` in package.json). The owner chose
+MIT on 2026-12-18.
+
+- `LICENSE` is in the package `files` (npm would include it anyway).
+- The adopted MIT components keep their own copyright and full license text (table below, `THIRD_PARTY_NOTICES.md`,
+  `src/adopted/*/LICENSE`). MIT asks that those notices travel with every copy; the package does that.
+- `package.json` keeps `"private": true` on purpose until the owner decides to publish: it makes an accidental
+  `npm publish` fail. Remove it as the first step of the publication (see `docs/rc/RELEASE-CHECKLIST.md`).
 
 ## Before publishing
 
-1. The owner chooses a license.
-2. Add `LICENSE`, set `"license"` in package.json and remove `"private": true`.
-3. Make sure every contributor agrees to the chosen terms. Commits so far use the placeholder author `dev <dev@local>`,
+1. Remove `"private": true` from package.json (the only remaining publication guard).
+2. Make sure every contributor agrees to the MIT terms. Commits so far use the placeholder author `dev <dev@local>`,
    and the work was produced in Claude Code sessions for the owner.
-4. Keep the third-party notices below in the README or in a `THIRD_PARTY_NOTICES` file if the project is distributed
-   bundled with dependencies.
+3. Keep `THIRD_PARTY_NOTICES.md` and `src/adopted/*/{LICENSE,ORIGIN.md}` in the package (they are in `files`).
 
 ## Third-party software
 
@@ -27,7 +26,7 @@
 | ffmpeg / ffprobe (libx264) | external executables called for encoding and probing | LGPL/GPL (x264 is GPL) | No, the user installs them. Rigo only spawns the binaries; it does not link or ship them. The encoded videos are not covered by the GPL |
 | TypeScript, @types/* | development only | Apache-2.0 / MIT | No |
 | Node.js | runtime | MIT | No |
-| three-procedural-locomotion v0.11.1 (Pablo Mesquida © 2026) | copied source in `src/adopted/locomotion/` (commit 03e7c43, unchanged, `debug/` omitted), used only by the opt-in `@usemosio/rigo/locomotion` entry | MIT, full text in `src/adopted/locomotion/LICENSE`; origin and change log in `ORIGIN.md` | **Yes**, it is compiled into `dist/`. Keep its LICENSE with every copy |
+| three-procedural-locomotion v0.11.1 (Pablo Mesquida © 2026) | copied source in `src/adopted/locomotion/` (commit 03e7c43, `debug/` omitted, one small patch marked `Rigo patch` and logged in `ORIGIN.md`), used only by the opt-in `@usemosio/rigo/locomotion` entry | MIT, full text in `src/adopted/locomotion/LICENSE`; origin and change log in `ORIGIN.md` | **Yes**, it is compiled into `dist/`. Keep its LICENSE with every copy |
 
 Technique references without code reuse: the articulated hand follows the idea of apekshik/procedural-arm-rig
 (no licence, nothing copied); the clothed arm, grasp timing and finger contact rule are adapted from the internal

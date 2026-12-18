@@ -1,13 +1,13 @@
 # V5.5 production-readiness checklist (persistent)
 
-Branch `dev/v5.3`. All commits are local: nothing pushed, merged or published.
+Branch `dev/v5.3`, pushed to `main` with the owner's approval (2026-12-18). Not published to npm.
 
 ## Status per phase
 
 | Phase | Status | Evidence / notes |
 |---|---|---|
 | 1 Stabilisation (portability, lifecycle, docs) | Done in V5.2.1 and re-verified | `docs/v53/REPORT.md`; the joni-clean and consumer runs |
-| 1 CI | Cause found and workflow fixed; remote not run | Runs 49820199781 and 49560591453 failed only because a macOS runner was never acquired, so integration was skipped. Integration now runs on its own, and unit jobs time out after 30 min. Needs a push to verify |
+| 1 CI | Done, green on GitHub | Run 50207533596 on main (c93a30f): six unit jobs (Ubuntu, macOS and Windows, Node 22 and 24) and integration all succeed. CI found two Windows bugs (URL.pathname paths and CRLF in the docs check), both fixed |
 | 2 Native Three.js | Done (V5.4) + new checks | `npm run test:three`: orthographic camera, nested groups, host transform and visibility kept, remount stable |
 | 3 Multi-actor | Done (V5.4) + **handover** + **space diagnostics** | `test/world.test.ts` (handover errors, timing, ownership, still object, 0 mm hand-in-hand and hand-in-cup, determinism; ACTORS_OVERLAP and ACTOR_IN_TABLE) |
 | 4 Character system | Done (V5.3, generator v2 in V5.4) | `docs/v53`, `docs/v54` |

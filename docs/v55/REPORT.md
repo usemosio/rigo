@@ -1,7 +1,6 @@
 # V5.5: kesiapan produksi
 
-Branch: `dev/v5.3`. SHA: commit yang memuat laporan ini (lihat `git log -1 -- docs/v55/REPORT.md`). Semua commit masih lokal: belum di-push, belum di-merge, dan belum
-dipublikasikan. Kontrak API v1 tetap berlaku dan semua perubahan bersifat aditif. Untuk scene tanpa fitur baru, jalur
+Branch: `dev/v5.3`. SHA: commit yang memuat laporan ini (lihat `git log -1 -- docs/v55/REPORT.md`). Sudah di-push ke `main` atas persetujuan pemilik. Belum dipublikasikan ke npm. Kontrak API v1 tetap berlaku dan semua perubahan bersifat aditif. Untuk scene tanpa fitur baru, jalur
 lama tetap identik byte dengan `main`.
 
 Laporan ini meneruskan `docs/v54/REPORT.md` (Three.js native, multi-aktor, Kopi Siapa) dan `docs/v53/REPORT.md`
@@ -52,7 +51,7 @@ Laporan ini meneruskan `docs/v54/REPORT.md` (Three.js native, multi-aktor, Kopi 
 
   Tanpa inferensi runtime: agen yang menyutradarai, Rigo yang mengeksekusi. Divalidasi dengan video dialog dan
   inspeksi close-up wajah.
-- **CI.** Penyebab kegagalan ditemukan dan workflow diperbaiki. Belum diverifikasi di GitHub karena butuh push.
+- **CI.** Penyebab kegagalan lama ditemukan dan workflow diperbaiki. CI di GitHub sekarang hijau di Ubuntu, macOS dan Windows (Node 22/24), termasuk integrasi.
 
 ## 2. Status per kemampuan
 
@@ -74,7 +73,7 @@ lokal, **E** = experimental, **U** = tidak didukung, **B** = terblokir faktor ek
 | Stickman/blocky: tanpa handling objek | E | dokumentasi |
 | Produksi Mosio dengan CLI Mosio asli | L, I | §4, `mosio-clean` |
 | Render di Mosio cloud | B | belum diuji: butuh akses cloud renderer |
-| CI GitHub | B | workflow diperbaiki, belum jalan (butuh push) |
+| CI GitHub | I | run 50207533596 di `main` (c93a30f): 6 job unit (Ubuntu, macOS, Windows × Node 22/24) dan integrasi, semua sukses |
 | Ekspresi FACS (40), beat, relaksasi, prioritas bicara | L | test; `evidence/dialog-closeups.jpg`, `out/v53/dialog-ekspresi.mp4` |
 | Gerak kepala (nod, nod_small, shake, tilt, bow) | L | test |
 | Perilaku pendengar (`listen`) | L, E | test; video dialog |
@@ -195,7 +194,7 @@ Semua dijalankan di mesin ini pada 2026-12-17.
 | `node tools/consumer-characters.ts` | PASS |
 | `node tools/vanilla-clean.ts` | PASS |
 | `node tools/integration.ts` (commit 4643b4f) | **INTEGRATION PASS**, 49 langkah, 0 FAIL |
-| CI GitHub | Belum jalan (perlu push) |
+| CI GitHub (run 50207533596, c93a30f) | **semua hijau**, termasuk integrasi. Dua bug Windows ditemukan CI dan diperbaiki: path `URL.pathname` dan CRLF di pemeriksaan docs |
 
 ## 7. Performa
 
@@ -255,10 +254,9 @@ Laporan lengkapnya ada di `evidence/fresh-agent-report.md`, sheet di `evidence/f
 - **Video yang dirender host:** `rigo verify full` hanya untuk render player Rigo. Untuk render host ada checklist di
   `production.md`.
 - **Terblokir faktor eksternal:**
-  - CI GitHub belum jalan untuk branch ini (perlu push yang disetujui);
   - render di Mosio cloud belum diuji;
   - lisensi menunggu keputusan pemilik.
-- **Belum dilakukan:** push, merge, dan publikasi npm. Semua menunggu persetujuan.
+- **Status git:** sudah di-push ke `main` atas persetujuan pemilik (2026-12-18). Publikasi npm belum dilakukan.
 
 ### Atribusi dan lisensi
 

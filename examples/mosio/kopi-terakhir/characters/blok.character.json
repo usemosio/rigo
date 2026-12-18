@@ -64,5 +64,13 @@
     "color": "#c0392b",
     "kind": "shirt",
     "sleeves": "long"
+  },
+  "hair": {
+    "style": "short",
+    "color": "#2b1d16"
+  },
+  "headwear": {
+    "kind": "cap",
+    "color": "#f2b33d"
   }
 }

@@ -281,3 +281,17 @@ test('listening: nods at the speaker\'s phrase ends and looks at them, never ove
   assert.ok((bs.looks ?? []).some(l => typeof l.at === 'object' && !Array.isArray(l.at) && (l.at as { actor: string }).actor === 'a'))
   assert.throws(() => scene({ duration: 2, character: stylized as CharacterSpec, listen: true } as SceneSpec), /single-actor scene/)
 })
+
+test('basic-path characters (stickman, blocky) hold objects on the hand socket; handovers refused with a fix', () => {
+  const tableB = { center: [0, 0.6, 0.45] as [number, number, number], size: [1.4, 0.05, 0.5] as [number, number, number] }
+  const objs = [{ id: 'box', shape: { kind: 'box' as const, size: [0.12, 0.12, 0.12] as [number, number, number] }, at: [0.35, 0.685, 0.35] as [number, number, number] }]
+  const w = evaluateWorld({ duration: 6, fps: 30, size: [320, 240], table: tableB, objects: objs, actors: { s: { character: stickman as CharacterSpec, start: { at: [0.45, -0.1] }, actions: [{ object: 'box', hand: 'L', start: 0.8, end: 5.2, place: [0.5, 0.685, 0.5] }] } } })
+  assert.equal(w.owner('box', 90), 's')
+  const f = w.sampleAt(3), g = f.actors.s.sockets['grip.L']
+  assert.ok(Math.hypot(g[0] - f.props.box.p[0], g[1] - f.props.box.p[1], g[2] - f.props.box.p[2]) < 1e-6, 'the box is on the hand socket')
+  const end = w.sampleAt(5.9).props.box.p
+  assert.ok(Math.hypot(end[0] - 0.5, end[2] - 0.5) < 1e-6 && Math.abs(end[1] - 0.685) < 1e-6, `placed at ${end}`)
+  assert.throws(() => scene({ duration: 8, fps: 30, size: [320, 240], table: tableB, objects: objs, actors: {
+    s: { character: stickman as CharacterSpec, start: { at: [0.45, -0.1] }, actions: [{ object: 'box', hand: 'L', start: 0.5, end: 5, give: { actor: 'c' } }] },
+    c: { character: cartoon as CharacterSpec, start: { at: [-0.45, -0.1] }, actions: [{ object: 'box', hand: 'R', from: 's', end: 7.9 }] } } }), /handovers need articulated hands/)
+})

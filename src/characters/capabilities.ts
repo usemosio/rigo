@@ -54,17 +54,17 @@ export function capabilities(input: CharacterSpec): Capabilities {
     fist: arms ? (handling ? full() : no('a fist needs articulated hands (hands: "articulated")')) : no('no arms'),
     react: full(),
     speak: mouth ? full() : simple('body rhythm only: no mouth to lip-sync'),
-    pickUp: handling ? full() : no('object handling needs articulated hands (hands: "articulated")'),
-    show: handling ? full() : no('object handling needs articulated hands (hands: "articulated")'),
-    drink: handling ? full() : no('object handling needs articulated hands (hands: "articulated")'),
-    place: handling ? full() : no('object handling needs articulated hands (hands: "articulated")'),
+    pickUp: handling ? full() : arms ? simple('the object attaches to the hand socket (no finger grasp); no handovers') : no('no arms to hold an object'),
+    show: handling ? full() : arms ? simple('the object attaches to the hand socket (no finger grasp); no handovers') : no('no arms to hold an object'),
+    drink: handling ? full() : arms ? simple('the object attaches to the hand socket (no finger grasp); no handovers') : no('no arms to hold an object'),
+    place: handling ? full() : arms ? simple('the object attaches to the hand socket (no finger grasp); no handovers') : no('no arms to hold an object'),
   }
   const customization = {} as Record<ParamGroup, string[]>
   for (const p of CHARACTER_PARAMS) (customization[p.group] ??= []).push(p.path)
   return {
     foundation: spec.foundation, motionPath: handling ? 'handling' : 'basic',
     hands: { kind: handKind, articulated, grip: handling },
-    actions, objectInteraction: handling ? 'full' : 'unsupported',
+    actions, objectInteraction: handling ? 'full' : arms ? 'simplified' : 'unsupported',
     expressions: Object.keys(EXPRESSIONS), lipSync: mouth,
     attachments: Object.keys(rig.sockets ?? {}).sort(),
     customization,

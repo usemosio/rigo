@@ -71,6 +71,22 @@ default camera, y up, z towards the default camera; the floor is y = 0.
 | `camera` | `'follow'` | Orthographic keys (replaced by the player's `camera` option while set) `{ at, aim: body \| chest \| head \| hand \| table \| [x, y, z], size, angle?, lift? }` |
 | `stage` | opaque warm background and floor | `{ background?: color \| 'transparent', floor?: color \| false, floorRadius?, floorCenter? }` |
 
+### Walk style (`walkStyle`)
+
+`SceneSpec.walkStyle` or `ActorSpec.walkStyle`: `'natural'` (default), `'cartoon'`, `'proud'`, `'tired'`, `'none'`,
+or your own `Partial<WalkStyle>` over `'natural'` (`lean`, `counter`, `armSwing`, `armDrag`, `elbow`, `headLead`,
+`chestLead`, `lookAhead`, `bank`, `bob`, `sway`; see `WALK_STYLES`).
+
+How walks and turns are performed, on top of the motion system (legs, feet and contacts unchanged): a turn is led by
+the head, then the chest, then the hips; the body banks into curves and leans into its speed; the shoulders
+counter-rotate against the step; the arms swing opposite the legs with drag and an elbow bend on the forward swing;
+the head nods a little at each contact. Free arms only (an arm doing an action or holding an object keeps its motion).
+Pure function of time: deterministic, seekable, frame-rate independent.
+
+Paths: back-to-back walks (the next one due by the time the previous would arrive, plus 0.9 s) are walked as one
+curve through the inside of the corner instead of stop, pivot, go. Corners sharper than 120° (a U-turn) still stop
+and turn. To pause at a waypoint, start the next walk later.
+
 ### Acting style (Experimental, `acting`)
 
 `SceneSpec.acting` or `ActorSpec.acting`: `'cartoon'`, or

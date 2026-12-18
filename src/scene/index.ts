@@ -16,6 +16,7 @@ import { type ArmAction, type GestureName, type HandleAction, type HandledObject
 import { handlingPerformance, type HandlingPerformance, type HandlingSample } from '../locomotion/performance.ts'
 import { capabilities, withSceneDefaults, type SceneActionName } from '../characters/capabilities.ts'
 import { actingProblems, cartoonActing, type ActingOptions } from '../acting/cartoon.ts'
+import { WALK_STYLES, walkStyleLayer, type WalkStyle, type WalkStyleName } from '../acting/walk.ts'
 import { applyFacs, headAt, isFacialExpression, unknownAus, FACIAL_EXPRESSIONS, HEAD_GESTURES, HEAD_GESTURE_NAMES, headGestureDuration, type FacsCue, type HeadCue } from '../acting/facs.ts'
 export { AU_CHANNELS, FACIAL_EXPRESSIONS, FACIAL_EXPRESSION_NAMES, HEAD_GESTURES, HEAD_GESTURE_NAMES, facsToChannels } from '../acting/facs.ts'
 export { ACTING_POSES, ACTING_POSE_NAMES, actingProblems, cuesFromSpeech, type ActingCue, type ActingOptions, type ActingPose, type ActingPoseName } from '../acting/cartoon.ts'
@@ -188,6 +189,13 @@ export type SceneSpec = {
    * Default: none (the motion systems alone).
    */
   readonly acting?: 'cartoon' | ActingOptions
+  /**
+   * How walks and turns are performed (legs and feet stay with the motion system): 'natural' (default), 'cartoon'
+   * (bigger, bouncier), 'proud', 'tired', 'none' (the bare motion system), or your own parameters over 'natural'.
+   * Turns are led by the head, then the chest, then the hips; the body banks into curves and leans into its speed;
+   * shoulders counter-rotate against the step and the arms swing with drag.
+   */
+  readonly walkStyle?: WalkStyleName | 'none' | Partial<WalkStyle>
   /** Camera keys, eased between; or 'follow' (default): a full-body shot that follows the character. */
   readonly camera?: readonly CameraKey[] | 'follow'
   /** Floor and background colours; 'transparent' background for compositing over other layers. */
@@ -297,6 +305,7 @@ export function scene(spec: SceneSpec): Scene {
     if (spec.acting && spec.acting !== 'cartoon') { const bad = actingProblems(spec.acting, spec.duration); if (bad.length) fail(`acting: ${bad.join('; ')}`) }
     if (Array.isArray(spec.camera)) for (const [i, k] of spec.camera.entries()) if (k.actor !== undefined && !names.includes(k.actor)) fail(`camera[${i}].actor "${k.actor}" is not one of the actors (${names.join(', ')})`)
   } else checkActor(spec, spec as ActorSpec, '', fail, ids, undefined, undefined)
+  if (typeof spec.walkStyle === 'string' && spec.walkStyle !== 'none' && !(spec.walkStyle in WALK_STYLES)) fail(`walkStyle: unknown style "${spec.walkStyle}"${near(spec.walkStyle, Object.keys(WALK_STYLES))} (${Object.keys(WALK_STYLES).join(', ')}, none)`)
   if (Array.isArray(spec.camera)) { if (!spec.camera.length) fail('camera needs at least one key (or "follow")'); for (const [i, k] of spec.camera.entries()) if (!(k.size > 0)) fail(`camera[${i}].size must be positive (visible height in metres)`) }
   return Object.freeze({ ...spec, ...(actorsOut ? { actors: actorsOut } : {}), kind: 'rigo.scene' as const, version: SCENE_VERSION, fps, size: [size[0], size[1]] as const, frames: Math.max(1, Math.round(spec.duration * fps)) })
 }
@@ -388,6 +397,8 @@ export type ActorSpec = {
   readonly speech?: readonly SpeechLine[]
   /** Experimental: acting style for this actor (see SceneSpec.acting). */
   readonly acting?: 'cartoon' | ActingOptions
+  /** How this actor walks (see SceneSpec.walkStyle; default: the scene's). */
+  readonly walkStyle?: WalkStyleName | 'none' | Partial<WalkStyle>
   /** Default: the scene's seed + the actor's index. */
   readonly seed?: number
 }
@@ -591,7 +602,26 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   const busy = (side: 'L' | 'R', tt: number) => Math.max(0, ...(sc.actions ?? []).filter(x => handOf(x) === side).map(x => Math.min(clampU((tt - x.start! + 0.35) / 0.35), clampU((x.end + 0.35 - tt) / 0.35))))
   const headScale = (recipe as { style?: { figure?: { head?: { scale?: [number, number, number] } } } }).style?.figure?.head?.scale
   const act = actingOpt ? cartoonActing(rig, actingOpt, sc.speech ?? [], sc.seed ?? 1, busy, { headScale }) : undefined
+  // Walk style (default 'natural'): how walks and turns are performed on top of the motion system: turns led by the
+  // head, then the chest, then the hips; banking, lean, shoulder counter-rotation, arm swing with drag.
+  const walkOpt = sc.walkStyle ?? 'natural'
+  let heldHand: 'L' | 'R' | undefined
+  const walkLayer = walkOpt === 'none' ? undefined : walkStyleLayer(rig, typeof walkOpt === 'string' ? WALK_STYLES[walkOpt] : { ...WALK_STYLES.natural, ...walkOpt },
+    tt => perf.sample(Math.min(frames - 1, Math.max(0, tt * fps))).world, (side, tt) => (heldHand === side ? 0 : 1 - busy(side, tt)))
   const sample0 = (n0: number): SceneFrame => {
+    const fr = sample1(n0)
+    if (!walkLayer) return fr
+    heldHand = fr.metrics.object && fr.metrics.hand ? fr.metrics.hand as 'L' | 'R' : undefined
+    const pose = walkLayer(fr.t, fr.pose)
+    if (!pose) return fr
+    const world = worldJoints(rig, pose), sockets: Record<string, V3> = {}
+    for (const id of Object.keys(rig.sockets)) { const p = socketPoint(rig, world, id); if (p) sockets[id] = p }
+    let props = fr.props
+    const m = fr.metrics
+    if (m.object && m.hand && fr.props[m.object]) { const w = `wrist.${m.hand}`; props = { ...fr.props, [m.object]: compose(world[w], compose(invert(fr.world[w]), fr.props[m.object])) } }
+    return { ...fr, pose, world, sockets, props }
+  }
+  const sample1 = (n0: number): SceneFrame => {
     if (!Number.isFinite(n0)) throw new Error(`scene: frame ${n0} is not a number`)
     const n = clampFrame(n0), t = n / fps
     const s = perf.sample(n)
@@ -697,6 +727,8 @@ const VISEME_OF: Record<string, string> = { a: 'A', e: 'E', ɛ: 'E', ə: 'E', i:
  */
 /** Internal rate of the basic-path plan (a multiple of 24, 30 and 60). */
 const BASIC_RATE = 120
+/** Back-to-back walks bending more than this (radians) are not joined into a curve (a U-turn stops and turns). */
+const CHAIN_MAX_BEND = (2 * Math.PI) / 3
 function basicMotion(sc: Scene, rig: Rig, recipe: Recipe, viewer: () => Point, pointOf: (x: Point | string | ActorRef | undefined, seconds?: number) => Point): HandlingPerformance {
   // The plan is compiled at a fixed internal rate and sampled by time, so a scene looks the same at 24, 30 or 60 fps
   // (event times are not snapped to the output frame grid, and per-frame smoothing runs at one rate).
@@ -705,13 +737,27 @@ function basicMotion(sc: Scene, rig: Rig, recipe: Recipe, viewer: () => Point, p
   const tracks: TrackTuple[] = []
   let here: FloorPoint = sc.start?.at ?? [0, 0]
   const speed = 1.05
-  for (const [i, w] of (sc.walks ?? []).entries()) {
-    const to: FloorPoint = w.to === 'table' ? [sc.table!.center[0], sc.table!.center[2] - sc.table!.size[2] / 2 - 0.4] : w.to as FloorPoint
-    const d = Math.hypot(to[0] - here[0], to[1] - here[1])
-    const a = F(w.at), b = Math.min(planFrames, a + Math.max(F(0.8), F(d / speed + 0.3)))
+  const walks = sc.walks ?? [], pointOfWalk = (w: Walk): FloorPoint => w.to === 'table' ? [sc.table!.center[0], sc.table!.center[2] - sc.table!.size[2] / 2 - 0.4] : w.to as FloorPoint
+  for (let i = 0; i < walks.length; i++) {
+    const w = walks[i]
+    let to = pointOfWalk(w), via: FloorPoint | undefined
+    let d = Math.hypot(to[0] - here[0], to[1] - here[1])
+    const a = F(w.at)
+    // Back-to-back walks are one path: the next walk, due by the time this one would arrive (plus 0.9 s), joins it,
+    // and the corner is walked as a curve through its inside instead of stop, pivot, go.
+    const next = walks[i + 1]
+    const bend = (n: Walk) => { const e = pointOfWalk(n), u = [to[0] - here[0], to[1] - here[1]], v = [e[0] - to[0], e[1] - to[1]]; return Math.acos(Math.min(1, Math.max(-1, (u[0] * v[0] + u[1] * v[1]) / Math.max(1e-6, Math.hypot(u[0], u[1]) * Math.hypot(v[0], v[1]))))) }
+    // (Not a U-turn: past 120° people stop and turn round.)
+    if (next && w.face === undefined && w.to !== 'table' && next.to !== 'table' && next.at <= w.at + d / speed + 0.3 + 0.9 && bend(next) < CHAIN_MAX_BEND) {
+      const corner = to, end = pointOfWalk(next), mid: FloorPoint = [(here[0] + end[0]) / 2, (here[1] + end[1]) / 2]
+      via = [corner[0] * 0.8 + mid[0] * 0.2, corner[1] * 0.8 + mid[1] * 0.2]
+      d += Math.hypot(end[0] - corner[0], end[1] - corner[1]); to = end; i++
+    }
+    const last = walks[i], b = Math.min(planFrames, a + Math.max(F(0.8), F(d / speed + 0.3)))
     world[`walk${i}`] = [to[0], 0, to[1]]
-    tracks.push(['walkTo', a, b, { target: `walk${i}` }])
-    const face = w.face ?? (w.to === 'table' ? 0 : undefined)
+    if (via) world[`via${i}`] = [via[0], 0, via[1]]
+    tracks.push(['walkTo', a, b, { target: `walk${i}`, ...(via ? { via: `via${i}` } : {}) }])
+    const face = last.face ?? (last.to === 'table' ? 0 : undefined)
     if (face !== undefined && b + F(0.7) <= planFrames) tracks.push(['turn', b, b + F(0.7), { face }])
     here = to
   }
@@ -765,3 +811,4 @@ function basicMotion(sc: Scene, rig: Rig, recipe: Recipe, viewer: () => Point, p
   } as unknown as HandlingPerformance
 }
 export { evaluateWorld, worldOf, type WorldEvaluation, type WorldFrame } from './world.ts'
+export { WALK_STYLES, type WalkStyle, type WalkStyleName } from '../acting/walk.ts'

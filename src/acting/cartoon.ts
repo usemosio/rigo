@@ -83,6 +83,8 @@ export type ActingOptions = {
    * and the hand travels on an outward arc instead of a straight line. false: every joint moves together.
    */
   readonly overlap?: boolean
+  /** Windows (seconds) with no automatic poses: the arms settle to idle and only your explicit cues play there. */
+  readonly quiet?: readonly { readonly start: number; readonly end: number }[]
 }
 
 type Line = { readonly start: number; readonly end?: number; readonly text?: string }
@@ -217,9 +219,10 @@ export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[]
     return a
   }
   const energy = clamp(o.energy ?? 1, 0, 1.5)
-  const explicit = (o.cues ?? []).flatMap(c => c.hold ? [c, { pose: 'idle', at: c.at + c.hold }] : [c])
-  // Explicit cues win: automatic ones within 0.6 s of an explicit cue are dropped.
-  const auto = o.auto === false ? [] : cuesFromSpeech(lines, seed, o).filter(a => !explicit.some(c => Math.abs(c.at - a.at) < 0.6))
+  const quiet = o.quiet ?? []
+  const explicit = [...(o.cues ?? []).flatMap(c => c.hold ? [c, { pose: 'idle', at: c.at + c.hold }] : [c]), ...quiet.filter(q => !(o.cues ?? []).some(c => Math.abs(c.at - q.start) < 0.05)).map(q => ({ pose: 'idle', at: q.start }))]
+  // Explicit cues win: automatic ones within 0.6 s of an explicit cue, or inside a quiet window, are dropped.
+  const auto = o.auto === false ? [] : cuesFromSpeech(lines, seed, o).filter(a => !explicit.some(c => Math.abs(c.at - a.at) < 0.6) && !quiet.some(q => a.at >= q.start - 0.1 && a.at <= q.end))
   const cues = [...auto, ...explicit].sort((a, b) => a.at - b.at)
   const library: Record<string, ActingPose> = { ...ACTING_POSES, ...(o.poses ?? {}) }
   const poseOf = (c: ActingCue | undefined): ActingPose => !c ? library.idle : typeof c.pose === 'string' ? (library[c.pose] ?? library.idle) : c.pose
@@ -329,6 +332,7 @@ export function actingProblems(o: ActingOptions, duration: number): string[] {
     for (const k of POSE_NUM) { const v = p[k]; if (v !== undefined && !(typeof v === 'number' && Math.abs(v) <= 1.2)) out.push(`${where}.${k} must be a number in −1.2…1.2`) }
   }
   for (const [n, p] of Object.entries(o.poses ?? {})) checkPose(p, `poses.${n}`)
+  for (const [i, q] of (o.quiet ?? []).entries()) if (!(q && q.start >= 0 && q.end > q.start && q.end <= duration + 1e-9)) out.push(`quiet[${i}] needs 0 ≤ start < end ≤ duration (${duration} s)`)
   const near = (n: string) => [...names].sort((a, b) => lev(n, a) - lev(n, b))[0]
   for (const [i, c] of (o.cues ?? []).entries()) {
     if (typeof c.pose === 'string') { if (!names.has(c.pose)) out.push(`cues[${i}].pose "${c.pose}" is not a pose (did you mean "${near(c.pose)}"? poses: ${[...names].join(', ')})`) }

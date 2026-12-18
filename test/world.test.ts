@@ -307,3 +307,18 @@ test('appearance-only changes reuse the motion plan (identical poses, new look);
   const moved = evaluateScene({ ...base, actions: [{ object: 'cup', hand: 'R', start: 0.8, end: 5 }] })
   assert.notEqual(JSON.stringify(moved.sample(60).world), JSON.stringify(a.sample(60).world))
 })
+
+test('acting quiet windows: no automatic poses inside, validated; null overrides remove generated fields', async () => {
+  const { generateCharacter } = await import('../src/index.ts')
+  const lines = [{ start: 0.5, end: 3.5, text: 'Ini contoh kalimat yang cukup panjang untuk pose.' }]
+  const loud = evaluateScene({ duration: 5, character: stylized as CharacterSpec, speech: lines, acting: 'cartoon' })
+  const calm = evaluateScene({ duration: 5, character: stylized as CharacterSpec, speech: lines, acting: { style: 'cartoon', quiet: [{ start: 0, end: 4 }] } })
+  const idle = evaluateScene({ duration: 5, character: stylized as CharacterSpec, speech: lines, acting: { style: 'cartoon', auto: false } })
+  const wr = (e: typeof loud, t: number) => e.sampleAt(t).world['wrist.R'].p
+  const d = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+  assert.ok(d(wr(calm, 2.5), wr(idle, 2.5)) < 0.03 && d(wr(loud, 2.5), wr(idle, 2.5)) > d(wr(calm, 2.5), wr(idle, 2.5)), 'quiet keeps the arms near idle')
+  assert.throws(() => scene({ duration: 5, character: stylized as CharacterSpec, acting: { style: 'cartoon', quiet: [{ start: 3, end: 2 }] } }), /quiet\[0\]/)
+  let seed = 0; while (!generateCharacter({ foundation: 'stylized', seed }).spec.headwear) seed++
+  const plain = generateCharacter({ foundation: 'stylized', seed, overrides: { headwear: null, accessories: [] } }).spec
+  assert.ok(!('headwear' in plain) && plain.accessories!.length === 0)
+})

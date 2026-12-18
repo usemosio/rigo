@@ -49,8 +49,10 @@ export default scene({
   guest:   { actions: [{ object: 'cup', hand: 'R', from: 'cashier', end: 12.5, use: 'drink' }] },   // no start: derived
   ```
 
-  - Stand them so that their shoulders are at most about 0.9 m apart across the table. `HANDOVER_INCOMPLETE`
-    says how much closer they must be.
+  - Stand them so that their shoulders are at most about 0.85 m apart; 0.9 m is the edge, where a handover can
+    fail. `HANDOVER_INCOMPLETE` says how much closer they must be.
+  - Objects need about 8 cm of height for a side grip: a flat box fails with `BLOCKED_APPROACH`, and the message
+    says so. Cylinders (cups, bottles, cans) are the most reliable.
   - The giver holds the object out from about 2.2 s into its action. Make that moment readable: a close-up of the
     hands (`aim: [x, y, z]` at the handover point), with both actors looking at the object or at each other.
   - `place: [x, y, z]` on the receiver's action puts the object down somewhere else on the table.
@@ -61,6 +63,27 @@ export default scene({
     the prefix.
   - The approach margins (`APPROACH_MARGIN`, `APPROACH_CLEARANCE`) are measured against the other objects, the table
     and the sleeve.
+- **A prop's position** (for a camera that follows the object):
+  `cast.props[id].getWorldPosition(new THREE.Vector3())`. Use `cast.actors[id].socket('head.center')` for a point on
+  a character (sockets: `actor.sockets`).
+- **Rendering your own world to MP4.** Make `renderAt(t)` a pure function in your page, then capture it frame by
+  frame:
+
+  ```js
+  // render.mjs — node render.mjs (page.html loads your bundle and defines window.renderAt)
+  import { createRequire } from 'node:module'; import fs from 'node:fs'; import { execFileSync } from 'node:child_process'
+  const { chromium } = createRequire(import.meta.url)('playwright')
+  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--use-gl=angle'] })
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } }); await page.goto('file://' + process.cwd() + '/page.html')
+  fs.mkdirSync('frames', { recursive: true }); const FPS = 30, N = 16 * FPS
+  for (let f = 0; f < N; f++) { const png = await page.evaluate(t => { window.renderAt(t); return document.querySelector('canvas').toDataURL('image/png') }, f / FPS)
+    fs.writeFileSync(`frames/f${String(f).padStart(4, '0')}.png`, Buffer.from(png.split(',')[1], 'base64')) }
+  await browser.close()
+  execFileSync('ffmpeg', ['-y', '-framerate', String(FPS), '-i', 'frames/f%04d.png', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', 'out.mp4'])
+  ```
+
+  Use `WebGLRenderer({ preserveDrawingBuffer: true })` so that `toDataURL` reads the frame. Add audio with a second
+  ffmpeg input. Mosio does all of this for you (`mosio render`).
 - **Checking a video your own renderer made** (Three.js, Mosio). `rigo verify full` compares against a render by
   Rigo's own player, so it cannot check your MP4. Check these instead:
   1. `diagnostics` has no warnings or errors you did not expect.
@@ -70,7 +93,9 @@ export default scene({
      in a close-up.
   4. The audio, captions and cuts line up with the `speech` times.
 - **Editing a line changes more than the mouth.** The acting layer and the listeners' nods and gaze come from the
-  words. With `acting`, a new text can move that speaker's arms for the length of the line. Through gaze and the
+  words. With `acting`, a new text can move that speaker's arms for the length of the line (`acting: { style:
+  'cartoon', quiet: [{ start, end }] }` keeps the arms still for a line; `auto: false` keeps only your own `cues`).
+  Through gaze and the
   handover point, the other characters can shift by a few millimetres around it. A colour change moves nothing.
 - **Space:** characters do not steer around each other or the table. `ACTORS_OVERLAP` and `ACTOR_IN_TABLE` warn
   with the time; move a start point or a walk, or time the walks so they do not cross.

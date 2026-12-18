@@ -340,7 +340,7 @@ function checkActor(spec: SceneSpec, a: ActorSpec, where: string, fail: (m: stri
   for (const [i, e] of (a.expressions ?? []).entries()) {
     const w = at(`expressions[${i}]`), legacy = e.name !== undefined && e.name in EXPRESSIONS && !e.aus, beat = e.name !== undefined && FACIAL_EXPRESSIONS[e.name]?.kind === 'beat'
     if (e.name === undefined && !e.aus) fail(`${w}: give a name or aus`)
-    if (e.name !== undefined && !(e.name in EXPRESSIONS) && !isFacialExpression(e.name)) { const all = [...Object.keys(EXPRESSIONS), ...Object.keys(FACIAL_EXPRESSIONS)]; fail(`${w}: unknown expression "${e.name}"${near(e.name, all)} (${all.join(', ')})`) }
+    if (e.name !== undefined && !(e.name in EXPRESSIONS) && !isFacialExpression(e.name)) { const all = [...new Set([...Object.keys(EXPRESSIONS), ...Object.keys(FACIAL_EXPRESSIONS)])]; fail(`${w}: unknown expression "${e.name}"${near(e.name, all)} (${all.join(', ')})`) }
     if (e.aus) { const bad = unknownAus(e.aus); if (bad.length) fail(`${w}.aus: unknown Action Unit ${bad.join(', ')} (AU1, AU2, AU4–AU7, AU9, AU10, AU12, AU14, AU15, AU17–AU20, AU23, AU25, AU26, AU43, AU61–AU64; _L/_R for one side)`) }
     if (legacy || e.end !== undefined || !beat) inTime(w, e.start, e.end ?? (beat ? spec.duration : e.start + 2))
     else if (!(e.start >= 0 && e.start < spec.duration)) fail(`${w}.start must be inside the scene`)

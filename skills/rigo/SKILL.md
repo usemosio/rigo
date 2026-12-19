@@ -21,6 +21,8 @@ Passing numbers are not proof: look at the frames.
 
 **Drawn 2D:** `flat2d` (or `look: { render: 'card' }` on any character) draws the same rig as flat ink-line 2D art on a card that always faces the camera; motion, handling and handovers are unchanged.
 
+**Built-in characters:** `builtinCharacter(id)` gives one of 36 ready-made characters (families kubo, bata, robo, tanah, rimba, nila, kertas, selang, malam, bayang, ugh, gaya; each with two more variations such as `robo-medis`, `nila-merah`, `malam-bara`). `BUILTIN_CHARACTER_IDS` lists them.
+
 **Sticktoon Classic:** `sticktoonCharacter(id, 'detective' | 'scientist' | 'farmer' | 'builder' | 'pilot' | 'teacher' | 'chef' | 'student', { costume })` gives a clean stick-cartoon (round head, dot eyes, bean costume, line limbs) on the same rig; a new profession is just a costume object. 16 expressions (smile, proud, suspicious, worried, wink…). `postures: [{ kind: 'crouch' | 'sit', start, end }]` lowers the body with the feet planted. Not yet: running, two-handed carrying, pulling a rope, walking sideways while the torso faces the camera.
 
 **Walks with character:** cartoon, stickman, blocky and flat2d characters walk `'cartoon'` by default (knee bend at each landing, squash and stretch, big arm arcs), stylized ones `'natural'`; set `walkStyle` to change it (`'proud'`, `'tired'`, `'none'`). Queue walks back to back to walk a curved path; leave a gap to stop at a waypoint.

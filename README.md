@@ -82,6 +82,10 @@ Diagnostics name the field to fix, for example "shoulders 1.08 m apart; bring th
 | `flat2d` | Drawn 2D: ink-line limbs, bean body, on a card facing the camera | Full (same rig and motion as cartoon) |
 | `sticktoon` | Sticktoon Classic: round head, dot eyes, costume presets (detective, scientist, chef…) | Full |
 
+**36 built-in characters** (twelve families × three variations), ready to use: `builtinCharacter('kubo')`, `'robo-medis'`,
+`'nila-merah'`, `'selang-topi'`, `'malam-bara'`… 3D voxel, robot, clay, low-poly and toon figures, and drawn paper-cut,
+rubber-hose, noir, silhouette, caveman and meme cards. See `docs/API.md` (Built-in characters).
+
 A character is versioned plain JSON. Generate one from a seed or set any field yourself:
 
 ```ts

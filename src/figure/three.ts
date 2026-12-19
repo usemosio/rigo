@@ -289,7 +289,28 @@ const scarf = definePart('scarf', c => {
   return { update(_p, ctx) { tail.rotation.x = 0.08 * Math.sin(ctx.t * 2.3) } }
 })
 
-export const BUILTIN_PARTS: PartDef[] = [hair, hijab, glasses, moustache, beard, apron, kopiah, cap, beret, helmet, bandana, antenna, screen, wheel, scarf]
+// Block (voxel) heads: flat square eyes that blink, two bent hair sprouts, a flat block cap with a visor.
+const voxelEyes = definePart('voxel-eyes', c => {
+  const m = c.material({ color: color(c.params.color, '#111111'), roughness: 0.6 })
+  const s = c.head.rx * Number(c.params.size ?? 0.3), out: THREE.Mesh[] = []
+  for (const sd of [-1, 1]) { const e = new THREE.Mesh(new THREE.BoxGeometry(s, s * 1.15, 0.006), m); e.position.copy(c.surf(sd * 0.36, Number(c.params.y ?? 0.06), 0.004)); c.anchors.face.add(e); out.push(e) }
+  return { hidesFace: true, update(pose) { out.forEach((e, i) => { e.scale.y = Math.max(0.12, 1 - (pose.face[i ? 'lid.L' : 'lid.R'] ?? 0)) }) } }
+})
+const sprouts = definePart('sprouts', c => {
+  const m = c.material({ color: color(c.params.color, '#111111'), roughness: 0.6 }), w = c.head.rx * 0.08
+  for (const sd of [-1, 1]) {
+    const a = new THREE.Mesh(new THREE.BoxGeometry(w, c.head.ry * 0.28, w), m); a.position.set(sd * w * 1.4, c.head.ry * 0.14, 0); a.rotation.z = -sd * 0.18; c.anchors['head.top'].add(a)
+    const b = new THREE.Mesh(new THREE.BoxGeometry(c.head.rx * 0.18, w, w), m); b.position.set(sd * c.head.rx * 0.11, c.head.ry * 0.27, 0); c.anchors['head.top'].add(b)
+  }
+  return { hidesHairTop: true }
+})
+const blockCap = definePart('block-cap', c => {
+  const m = c.material({ color: color(c.params.color, '#c0392b'), roughness: 0.8 })
+  const top = new THREE.Mesh(new THREE.BoxGeometry(c.head.rx * 2.1, c.head.ry * 0.35, c.head.rz * 2.1), m); top.position.y = c.head.ry * 0.1; c.anchors['head.top'].add(top)
+  const v = new THREE.Mesh(new THREE.BoxGeometry(c.head.rx * 1.6, c.head.ry * 0.08, c.head.rz * 0.9), m); v.position.set(0, -c.head.ry * 0.03, c.head.rz * 1.25); c.anchors['head.top'].add(v)
+  return { hidesHairTop: true }
+})
+export const BUILTIN_PARTS: PartDef[] = [hair, hijab, glasses, moustache, beard, apron, kopiah, cap, beret, helmet, bandana, antenna, screen, wheel, scarf, voxelEyes, sprouts, blockCap]
 
 // ---------------------------------------------------------------- figure builder
 export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly PartDef[] = []): ActorAdapter {

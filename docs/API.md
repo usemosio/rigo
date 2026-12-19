@@ -420,6 +420,29 @@ Others use the basic path (Experimental): the scene's walks, gestures, looks, ex
 existing `shot()` verbs. `scene()` refuses any action the character cannot do, naming the action, the motion path and
 the reason; nothing is substituted. The matrix for the four foundations: `examples/foundations/CAPABILITIES.md`.
 
+### Built-in characters
+
+`builtinCharacter(id, { id?, name? })` returns a ready-made character (plain JSON); `BUILTIN_FAMILIES` lists the twelve
+families with their three variations, `BUILTIN_CHARACTER_IDS` all 36 ids.
+
+| Family | Kind | Variations |
+|---|---|---|
+| Kubo (voxel) | 3D | `kubo`, `kubo-mint`, `kubo-malam` |
+| Bata (voxel miner) | 3D | `bata`, `bata-batu`, `bata-lumut` |
+| Robo (robot) | 3D | `robo`, `robo-kuning`, `robo-medis` |
+| Bu Tanah (clay) | 3D | `tanah`, `tanah-kebun`, `tanah-roti` |
+| Rimba (low-poly) | 3D | `rimba`, `rimba-pendaki`, `rimba-nelayan` |
+| Nila (toon) | 3D | `nila`, `nila-ungu`, `nila-merah` |
+| Kertas (paper cut) | card | `kertas`, `kertas-kraft`, `kertas-biru` |
+| Selang (rubber hose) | card | `selang`, `selang-topi`, `selang-jerami` |
+| Malam (noir hood) | card | `malam`, `malam-bara`, `malam-emas` |
+| Bayang (silhouette) | card | `bayang`, `bayang-sian`, `bayang-hangat` |
+| Ugh (caveman) | card | `ugh`, `ugh-serigala`, `ugh-sanggul` |
+| Gaya (meme) | card | `gaya`, `gaya-topi`, `gaya-kupluk` |
+
+Block heads use the built-in parts `voxel-eyes` (square eyes that blink; `color`, `size`), `sprouts` (two hair sprouts;
+`color`) and `block-cap` (`color`).
+
 ### Drawn 2D characters (`look.render: 'card'`) and Sticktoon Classic
 
 `look: { render: 'card' }` draws any character as flat 2D art on a card that faces the camera that renders it; the rig,

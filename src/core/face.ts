@@ -35,6 +35,14 @@ export const EXPRESSIONS: Record<string, Face> = {
   laugh: { squint: 1, 'mouth.open': 0.8, smile: 1, cheek: 1, 'brow.L': 0.25, 'brow.R': 0.25 },
   joy: { squint: 0.55, 'mouth.open': 0.55, smile: 1, cheek: 0.9, 'brow.L': 0.35, 'brow.R': 0.35 },
   neutral: {},
+  // Stick-cartoon set (Sticktoon Classic; proud, curious, confused, wink and relieved come from the FACS catalogue).
+  smile: { smile: 0.6 },
+  suspicious: { browAngle: 0.8, 'brow.L': -0.3, 'brow.R': -0.3, smile: -0.5, 'lid.L': 0.3, 'lid.R': 0.3 },
+  thinking: { 'brow.R': 0.9, 'brow.L': 0.05, smile: -0.4, 'eye.x': 0.45, 'eye.y': 0.45 },
+  scared: { browAngle: -1, 'brow.L': 0.4, 'brow.R': 0.4, 'mouth.open': 0.45, smile: -0.6, 'mouth.wave': 0.6 },
+  shocked: { 'brow.L': 1, 'brow.R': 1, 'mouth.open': 0.8, 'mouth.round': 1, pupil: -0.3 },
+  worried: { browAngle: -1, 'brow.L': 0.3, 'brow.R': 0.3, 'mouth.wave': 1, smile: -0.2 },
+  tired: { 'lid.L': 0.85, 'lid.R': 0.85, smile: -0.55, browAngle: -0.3 },
 }
 export const EXPRESSION_ALIASES: Record<string, string> = { shock: 'surprise', mad: 'angry', senang: 'happy', kaget: 'surprise', sedih: 'sad', kesal: 'angry', tertawa: 'laugh' }
 export const resolveExpression = (name: unknown, extra: Readonly<Record<string, unknown>> = {}): string | undefined => {

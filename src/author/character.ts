@@ -10,7 +10,7 @@ export type CharacterSpec = {
   /** Definition format ('rigo.character/1'). Optional: definitions without it are read as version 1. */
   readonly schema?: 'rigo.character/1'
   /** Style foundation it was made from (informational): stylized, cartoon, stickman, blocky, flat2d. */
-  readonly foundation?: 'stylized' | 'cartoon' | 'stickman' | 'blocky' | 'flat2d'
+  readonly foundation?: 'stylized' | 'cartoon' | 'stickman' | 'blocky' | 'flat2d' | 'sticktoon'
   /** Set by generateCharacter(): generator version and seed, so the definition can be traced and regenerated. */
   readonly generator?: { readonly name: string; readonly version: number; readonly seed: string; readonly foundation: string }
   /** Stable actor id (seeds blinks and variation). */
@@ -64,11 +64,13 @@ export type CharacterSpec = {
   readonly rig?: Partial<Proportions>
   readonly outline?: { readonly color?: Color; readonly width?: number } | false
   /** Rendering technique for every material (and parts), geometry detail, and stroke ink for line-art limbs. */
-  readonly look?: { /** 'mesh' (default): 3D geometry. 'card': drawn flat 2D ink art on a card facing the camera (same rig and motion). */ readonly render?: 'mesh' | 'card'; readonly shading?: Shading; readonly detail?: number; /** Head material: 'skin' or 'top' (default: top for a box head, skin otherwise). */ readonly headMaterial?: 'skin' | 'top'; readonly stroke?: { readonly color?: Color; readonly width?: number } }
+  readonly look?: { /** 'mesh' (default): 3D geometry. 'card': drawn flat 2D ink art on a card facing the camera (same rig and motion). */ readonly render?: 'mesh' | 'card'; /** Card drawing style: 'ink' (default) or 'classic' (Sticktoon Classic, with a costume). */ readonly card?: { readonly style?: 'ink' | 'classic'; readonly costume?: Readonly<Record<string, unknown>> }; readonly shading?: Shading; readonly detail?: number; /** Head material: 'skin' or 'top' (default: top for a box head, skin otherwise). */ readonly headMaterial?: 'skin' | 'top'; readonly stroke?: { readonly color?: Color; readonly width?: number } }
   /** Limb drawing: 'tube' (default), 'stroke' (ink lines), 'segments' (rigid parts), 'none' (draw them in a part). */
   readonly limbs?: { readonly arms?: LimbStyle; readonly legs?: LimbStyle; readonly armRadius?: number; readonly legRadius?: number }
   /** Motion style: steps = hold each pose N frames (stop-motion "on twos"); snap 0..1 = sharper, mechanical transitions. */
   readonly motion?: { readonly steps?: number; readonly snap?: number }
+  /** Own expression recipes (face channels by name). They take precedence over the built-in names for this character. */
+  readonly expressions?: Readonly<Record<string, Readonly<Record<string, number>>>>
 }
 
 export type Anatomy = {
@@ -161,7 +163,7 @@ export function character(spec: CharacterSpec): Recipe {
     torso: { shape: P.torsoShape ?? (P.belly !== undefined && P.belly > 0.5 ? 'pear' : spec.top?.kind === 'shell' ? 'box' : 'bean'), radius: proportions.torsoDepth ?? 0.15, depth: P.torsoDepth ?? 0.88, material: 'top', profile: P.torsoProfile, collar: spec.top?.collar, buttons: spec.top?.buttons === undefined ? undefined : typeof spec.top.buttons === 'number' ? { count: spec.top.buttons, color: '#f5c077' } : { count: spec.top.buttons.count, color: spec.top.buttons.color ?? '#f5c077' } },
     arms: { radius: spec.limbs?.armRadius ?? Math.max(0.025, 0.24 * (proportions.torsoDepth ?? 0.15)), sleeve: spec.top?.sleeves ?? (spec.top?.kind === 'tshirt' ? 'short' : 'long'), material: 'top', hand: spec.hands ?? 'cartoon', handSize: spec.hands === 'articulated' ? handLength({ ...proportions, legLength: 0, thigh: 0, shin: 0, armLength: 0 }) : Math.max(0.045, r * 0.3), style: spec.limbs?.arms },
     legs: { radius: spec.limbs?.legRadius ?? Math.max(0.03, 0.3 * (proportions.torsoDepth ?? 0.15)), style: bottomKind, material: 'bottom', shoe: spec.shoes === null ? null : { color: spec.shoes ?? '#2a201c', roughness: 0.6 }, limb: spec.limbs?.legs },
-    shading: spec.look?.shading, detail: spec.look?.detail, ...(spec.look?.render === 'card' ? { render: 'card' as const } : {}),
+    shading: spec.look?.shading, detail: spec.look?.detail, ...(spec.look?.render === 'card' ? { render: 'card' as const, ...(spec.look.card ? { card: spec.look.card } : {}) } : {}),
     stroke: spec.look?.stroke ? { color: spec.look.stroke.color ?? '#1b1b1f', width: spec.look.stroke.width ?? 0.012 } : undefined,
     face,
     materials: { top: mat(spec.top, '#3d7ea6'), bottom: mat(spec.bottom, '#33384a') },
@@ -171,6 +173,6 @@ export function character(spec: CharacterSpec): Recipe {
   return {
     id: spec.renderer ?? FIGURE_RENDERER, actor: spec.id, proportions, capabilities: [...caps],
     style: { name: spec.name ?? spec.id, anatomy: anatomy.id, figure },
-    personality, timingOffset: f.onsetLag, ...(spec.motion ? { motion: spec.motion } : {}),
+    personality, timingOffset: f.onsetLag, ...(spec.motion ? { motion: spec.motion } : {}), ...(spec.expressions ? { expressions: spec.expressions } : {}),
   }
 }

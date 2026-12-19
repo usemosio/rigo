@@ -14,6 +14,7 @@ import { FIGURE_RENDERER } from '../author/character.ts'
 import type { ActorAdapter, ApplyContext } from '../render/adapter.ts'
 import { disposeDeep } from '../model/index.ts'
 import { radialShadow } from '../render/util.ts'
+import { drawSticktoon, sticktoonCostume } from './sticktoon.ts'
 
 type V = THREE.Vector3
 type Pt = { x: number; y: number }
@@ -64,7 +65,9 @@ export function createCard(recipe: Recipe, rig: Rig): ActorAdapter {
 
   const root = new THREE.Group(); root.name = `card:${recipe.actor}`
   // Card area in metres, around the hips: wide enough for raised and reaching arms, tall enough for hats and hops.
-  const cardW = H * 1.5, cardH = H * 1.62, below = H * 0.06
+  const classic = fig.card?.style === 'classic'
+  const costume = classic ? sticktoonCostume(parts, fig) : {}
+  const cardW = H * 1.5, cardH = H * (classic ? 1.75 : 1.62), below = H * 0.06
   const geo = new THREE.PlaneGeometry(1, 1); geo.translate(0, 0.5, 0)
   const mat = new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.02, side: THREE.DoubleSide, toneMapped: false })
   const card = new THREE.Mesh(geo, mat); card.name = 'rigo:card'; card.frustumCulled = false
@@ -121,11 +124,22 @@ export function createCard(recipe: Recipe, rig: Rig): ActorAdapter {
     const key = `${t}|${camDir.x.toFixed(4)},${camDir.z.toFixed(4)}|${bucket}`
     if (key === drawnKey) return
     drawnKey = key
-    draw(canvas.g, canvas.el.width, canvas.el.height, pel, base, right, camDir)
+    if (classic) drawClassic(canvas.g, canvas.el.width, canvas.el.height, pel, base, right, camDir, (camera as THREE.OrthographicCamera).isOrthographicCamera ? null : camPos.clone())
+    else draw(canvas.g, canvas.el.width, canvas.el.height, pel, base, right, camDir)
     tex.needsUpdate = true
   }
 
   // ------------------------------------------------------------ drawing
+  // Sticktoon Classic: points are carried along the camera ray onto the card plane, so a painted hand lands exactly
+  // where the 3D grip (and the prop in it) appears on screen; nearer parts are drawn a little larger.
+  function drawClassic(g: Ctx2, cw: number, ch: number, pel: V, base: number, right: V, view: V, cam: V | null) {
+    const s = ch / cardH
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cw, ch)
+    const k = (p: V) => { if (!cam) return 1; const den = p.clone().sub(cam).dot(view); return den > 1e-3 ? pel.clone().sub(cam).dot(view) / den : 1 }
+    const onPlane = (p: V) => (cam ? cam.clone().addScaledVector(p.clone().sub(cam), k(p)) : p.clone().addScaledVector(view, -p.clone().sub(pel).dot(view)))
+    const P = (p: V): Pt => { const q = onPlane(p); return { x: (q.clone().sub(pel).dot(right) + cardW / 2) * s, y: (cardH - (q.y - base)) * s } }
+    drawSticktoon({ g, fig, costume, world: world!, face: pose!.face, dims: { pelvisHeight: d.pelvisHeight, gripDistance: d.gripDistance, footLength: d.footLength, headCenter: d.headCenter, height: H }, P, scale: p => s * k(p), depth: p => p.clone().sub(pel).dot(view), right, view })
+  }
   function draw(g: Ctx2, cw: number, ch: number, pel: V, base: number, right: V, view: V) {
     const w = world!, f = pose!.face
     const s = ch / cardH // px per metre

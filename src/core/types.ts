@@ -119,6 +119,8 @@ export type Recipe = {
   readonly personality?: import('./personality.ts').Personality
   /** Motion style: steps = hold each pose N frames (stop-motion); snap 0..1 = sharper, mechanical transitions. */
   readonly motion?: { readonly steps?: number; readonly snap?: number }
+  /** Expression recipes of this character (face channels); a scene expression with one of these names uses it. */
+  readonly expressions?: Readonly<Record<string, Readonly<Record<string, number>>>>
 }
 
 export type Q4 = Q

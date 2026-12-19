@@ -29,7 +29,7 @@ export type CharacterParam = {
 
 const PATTERNS = ['plain', 'plaid', 'check', 'stripes', 'dots', 'batik', 'floral', 'knit'] as const
 const LIMBS = ['tube', 'stroke', 'segments', 'none'] as const
-export const FOUNDATION_NAMES = ['stylized', 'cartoon', 'stickman', 'blocky', 'flat2d'] as const
+export const FOUNDATION_NAMES = ['stylized', 'cartoon', 'stickman', 'blocky', 'flat2d', 'sticktoon'] as const
 export type FoundationName = (typeof FOUNDATION_NAMES)[number]
 
 export const CHARACTER_PARAMS: readonly CharacterParam[] = [
@@ -92,6 +92,7 @@ export const CHARACTER_PARAMS: readonly CharacterParam[] = [
   // style
   { path: 'hands', label: 'Hands', group: 'style', type: 'enum', options: ['articulated', 'cartoon', 'mitten', 'claw', 'none'], default: 'articulated', description: 'Hand representation. "articulated" enables per-finger grasping and object handling. scene() treats a missing value as "articulated"; the low-level character() builder as "cartoon".' },
   { path: 'look.render', label: 'Render', group: 'style', type: 'enum', options: ['mesh', 'card'], default: 'mesh', description: 'mesh: 3D geometry. card: drawn flat 2D ink art on a card that faces the camera (same rig and motion; the flat2d foundation uses it).' },
+  { path: 'look.card.style', label: 'Card style', group: 'style', type: 'enum', options: ['ink', 'classic'], default: 'ink', description: 'Drawing style of a card: ink (soft ink cartoon) or classic (Sticktoon Classic: round head, dot eyes, costume from look.card.costume).' },
   { path: 'look.shading', label: 'Shading', group: 'style', type: 'enum', options: ['standard', 'toon', 'flat', 'clay', 'lowpoly'], default: 'standard', description: 'Rendering technique of every material.' },
   { path: 'look.detail', label: 'Detail', group: 'style', type: 'number', min: 0.15, max: 2, default: 1, description: 'Geometry detail (lower = faceted).' },
   { path: 'look.headMaterial', label: 'Head material', group: 'style', type: 'enum', options: ['skin', 'top'], description: 'Skin, or the top garment\'s material (default: top for a box head, skin otherwise).' },
@@ -115,7 +116,7 @@ export const CHARACTER_PARAMS: readonly CharacterParam[] = [
 ]
 
 /** Fields that exist in CharacterSpec but carry structured or free-form data validated elsewhere. */
-const OPEN_FIELDS = ['accessories', 'parts', 'capabilities', 'rig', 'anatomy', 'renderer', 'generator', 'proportions.torsoProfile', 'proportions.torsoDepth', 'proportions.drape', 'top.buttons.count', 'top.buttons.color', 'outline', 'personality']
+const OPEN_FIELDS = ['expressions', 'look.card.costume', 'accessories', 'parts', 'capabilities', 'rig', 'anatomy', 'renderer', 'generator', 'proportions.torsoProfile', 'proportions.torsoDepth', 'proportions.drape', 'top.buttons.count', 'top.buttons.color', 'outline', 'personality']
 
 export type CharacterDiagnostic = { readonly code: string; readonly severity: 'error' | 'warning' | 'info'; readonly path: string; readonly message: string; readonly fix?: string }
 export type CharacterValidation = { readonly ok: boolean; readonly diagnostics: readonly CharacterDiagnostic[] }

@@ -349,9 +349,10 @@ function checkActor(spec: SceneSpec, a: ActorSpec, where: string, fail: (m: stri
   const acting = (a as ActorSpec).acting ?? (where ? undefined : spec.acting)
   if (acting !== undefined && acting !== 'cartoon') { if (!acting || typeof acting !== 'object') fail(`${at('acting')} must be 'cartoon' or { style: 'cartoon', … }`); const bad = actingProblems(acting, spec.duration); if (bad.length) fail(`${at('acting')}: ${bad.join('; ')}`) }
   for (const [i, e] of (a.expressions ?? []).entries()) {
-    const w = at(`expressions[${i}]`), legacy = e.name !== undefined && e.name in EXPRESSIONS && !e.aus, beat = e.name !== undefined && FACIAL_EXPRESSIONS[e.name]?.kind === 'beat'
+    const own = (a.character as { expressions?: Record<string, unknown> }).expressions ?? {}
+    const w = at(`expressions[${i}]`), legacy = e.name !== undefined && (e.name in own || e.name in EXPRESSIONS) && !e.aus, beat = e.name !== undefined && FACIAL_EXPRESSIONS[e.name]?.kind === 'beat'
     if (e.name === undefined && !e.aus) fail(`${w}: give a name or aus`)
-    if (e.name !== undefined && !(e.name in EXPRESSIONS) && !isFacialExpression(e.name)) { const all = [...new Set([...Object.keys(EXPRESSIONS), ...Object.keys(FACIAL_EXPRESSIONS)])]; fail(`${w}: unknown expression "${e.name}"${near(e.name, all)} (${all.join(', ')})`) }
+    if (e.name !== undefined && !(e.name in own) && !(e.name in EXPRESSIONS) && !isFacialExpression(e.name)) { const all = [...new Set([...Object.keys(own), ...Object.keys(EXPRESSIONS), ...Object.keys(FACIAL_EXPRESSIONS)])]; fail(`${w}: unknown expression "${e.name}"${near(e.name, all)} (${all.join(', ')})`) }
     if (e.aus) { const bad = unknownAus(e.aus); if (bad.length) fail(`${w}.aus: unknown Action Unit ${bad.join(', ')} (AU1, AU2, AU4–AU7, AU9, AU10, AU12, AU14, AU15, AU17–AU20, AU23, AU25, AU26, AU43, AU61–AU64; _L/_R for one side)`) }
     if (legacy || e.end !== undefined || !beat) inTime(w, e.start, e.end ?? (beat ? spec.duration : e.start + 2))
     else if (!(e.start >= 0 && e.start < spec.duration)) fail(`${w}.start must be inside the scene`)
@@ -576,15 +577,17 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   const blinks = sc.blinks === false ? [] : Array.isArray(sc.blinks) ? sc.blinks : autoBlinks(sc.seed ?? 1, sc.duration)
   const phones: Phone[] = (sc.speech ?? []).flatMap(l => l.phones ?? (l.text ? phonesFromText(l.text, l.start, l.end) : []))
   // Classic presets (byte-identical to before) and FACS catalog cues (catalog names or custom Action Units).
-  const isLegacy = (c: ExpressionCue) => c.name !== undefined && c.name in EXPRESSIONS && !c.aus
-  const cues = (sc.expressions ?? []).filter(isLegacy) as (ExpressionCue & { name: string; end: number })[]
+  // A character's own expression recipes take precedence over the built-in names (a beat without an end lasts 1.2 s).
+  const ownFaces = recipe.expressions ?? {}
+  const isLegacy = (c: ExpressionCue) => c.name !== undefined && (c.name in ownFaces || c.name in EXPRESSIONS) && !c.aus
+  const cues = (sc.expressions ?? []).filter(isLegacy).map(c => ({ ...c, end: c.end ?? Math.min(sc.duration, c.start + 1.2) })) as (ExpressionCue & { name: string; end: number })[]
   const facs: FacsCue[] = (sc.expressions ?? []).filter(c => !isLegacy(c))
   const face = (t: number, engine: Readonly<Record<string, number>>, m: HandlingSample['metrics']): Record<string, number> => {
     const f: Record<string, number> = { ...NEUTRAL }
     for (const c of cues) {
       const fade = Math.min(0.25, (c.end - c.start) / 3)
       const w = gate(t, c.start - fade, c.start + fade, c.end - fade, c.end + fade) * (c.amount ?? 1)
-      const e = EXPRESSIONS[c.name]
+      const e = ownFaces[c.name] ?? EXPRESSIONS[c.name]
       if (w > 0) for (const k in e) f[k] = (f[k] ?? 0) + e[k] * w
     }
     for (const at of blinks) for (const s of ['L', 'R']) f['lid.' + s] += gate(t, at, at + 0.065, at + 0.088, at + 0.18)

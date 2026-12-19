@@ -1,0 +1,133 @@
+{
+  "schema": "rigo.character/1",
+  "bottom": {
+    "color": "#151515",
+    "kind": "pants"
+  },
+  "expressions": {
+    "confused": {
+      "brow.L": 0.3,
+      "brow.R": 0.3,
+      "browAngle": -0.7,
+      "mouth.open": 0.2,
+      "mouth.round": 1
+    },
+    "curious": {
+      "brow.L": 0.9,
+      "brow.R": 0.05,
+      "mouth.open": 0.25,
+      "mouth.round": 1
+    },
+    "proud": {
+      "brow.L": -0.1,
+      "brow.R": -0.1,
+      "browAngle": 0.7,
+      "smile": 0.55,
+      "squint": 1
+    },
+    "relieved": {
+      "lid.L": 0.9,
+      "lid.R": 0.9,
+      "smile": 0.55
+    },
+    "sad": {
+      "brow.L": 0.15,
+      "brow.R": 0.15,
+      "browAngle": -1,
+      "lid.L": 0.15,
+      "lid.R": 0.15,
+      "smile": -0.75
+    },
+    "wink": {
+      "lid.L": 1,
+      "smile": 0.65
+    }
+  },
+  "face": {
+    "brows": {
+      "color": "#151515",
+      "style": "thin"
+    },
+    "cheeks": {
+      "blush": false
+    },
+    "ears": false,
+    "eyes": {
+      "height": 0.16,
+      "size": 0.18,
+      "spacing": 0.3,
+      "style": "dot"
+    },
+    "mouth": {
+      "drop": 0.37,
+      "style": "line"
+    },
+    "nose": {
+      "style": "none"
+    }
+  },
+  "foundation": "sticktoon",
+  "hands": "articulated",
+  "id": "sticktoon-detective",
+  "limbs": {
+    "arms": "stroke",
+    "legs": "stroke"
+  },
+  "look": {
+    "card": {
+      "costume": {
+        "bottom": null,
+        "coat": {
+          "color": "#a8703a",
+          "kind": "suit",
+          "notch": true,
+          "shirt": "#ffffff",
+          "tie": "#3b2412"
+        },
+        "glasses": null,
+        "hair": null,
+        "hat": {
+          "band": "#4a2a12",
+          "color": "#a8703a",
+          "kind": "fedora"
+        },
+        "hijab": null,
+        "moustache": null
+      },
+      "style": "classic"
+    },
+    "render": "card",
+    "shading": "flat",
+    "stroke": {
+      "color": "#151515",
+      "width": 0.022
+    }
+  },
+  "name": "Detective",
+  "outline": {
+    "color": "#151515",
+    "width": 0.018
+  },
+  "proportions": {
+    "armRatio": 0.3,
+    "belly": 0.2,
+    "build": 0.3,
+    "headRatio": 0.353,
+    "headWidth": 1,
+    "height": 1.5,
+    "legRatio": 0.6,
+    "shoulders": 0.4
+  },
+  "rig": {
+    "hipWidth": 0.12,
+    "stanceWidth": 0.13
+  },
+  "shoes": null,
+  "skin": "#fde3cc",
+  "top": {
+    "buttons": 0,
+    "color": "#a8703a",
+    "kind": "shirt",
+    "sleeves": "long"
+  }
+}

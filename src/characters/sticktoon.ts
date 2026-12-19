@@ -37,7 +37,7 @@ export function sticktoonCharacter(id: string, preset: SticktoonPresetName | Sti
   const p: SticktoonPreset = typeof preset === 'string' ? STICKTOON_PRESETS[preset] : preset
   if (!p) throw new Error(`sticktoonCharacter: unknown preset "${String(preset)}" (${Object.keys(STICKTOON_PRESETS).join(', ')})`)
   const base = p.costume as Record<string, unknown>, ov = (over.costume ?? {}) as Record<string, unknown>
-  const costume: Record<string, unknown> = { ...base }
+  const costume: Record<string, unknown> = { hat: null, hair: null, bottom: null, glasses: null, moustache: null, hijab: null, ...base }
   for (const [k, v] of Object.entries(ov)) costume[k] = v && typeof v === 'object' && !Array.isArray(v) && base[k] && typeof base[k] === 'object' ? { ...(base[k] as object), ...v } : v
   const coat = costume.coat as { color?: string } | undefined
   return fromFoundation('sticktoon', {

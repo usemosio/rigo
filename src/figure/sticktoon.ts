@@ -336,12 +336,14 @@ function drawHead(fr: SticktoonFrame, hc: V, q: THREE.Quaternion, LW: number, in
 
   // Behind the head: hijab drape, bun (when the hair sits behind), curly volume.
   if (C.hijab) {
-    const hp = new Path2D(); hp.arc(0, -0.05 * R, R * 1.14, 0, Math.PI * 2)
-    hp.moveTo(-R * 1.05, R * 0.35); hp.quadraticCurveTo(-R * 1.25, R * 1.25, -R * 0.2, R * 1.45); hp.lineTo(R * 0.5, R * 1.4); hp.quadraticCurveTo(R * 1.2, R * 1.1, R * 1.05, R * 0.35)
-    fill(hp, C.hijab)
+    // One silhouette (head cover + drape over the shoulders): ink all pieces first, then fill them, so no inner lines.
+    const cap = circle(0, -0.05 * R, R * 1.14), drape = new Path2D()
+    drape.moveTo(-R * 1.08, R * 0.1); drape.quadraticCurveTo(-R * 1.3, R * 1.2, -R * 0.55, R * 1.5); drape.lineTo(R * 0.55, R * 1.5); drape.quadraticCurveTo(R * 1.3, R * 1.2, R * 1.08, R * 0.1); drape.closePath()
+    for (const p of [cap, drape]) fill(p, null, LW * 2)
+    for (const p of [cap, drape]) fill(p, C.hijab, 0)
   }
-  if (hair?.style === 'curly' && !C.hijab) { const cp = new Path2D(); for (let i = 0; i < 11; i++) { const a = Math.PI * (1.02 + (i / 10) * 0.96); cp.moveTo(Math.cos(a) * R * 0.98 + R * 0.24, Math.sin(a) * R * 0.98); cp.arc(Math.cos(a) * R * 0.98, Math.sin(a) * R * 0.98, R * 0.24, 0, Math.PI * 2) } fill(cp, hairC) }
-  if (hair?.style === 'tufts' && !C.hijab) for (const s of [-1, 1]) { const tp = new Path2D(); for (const [dx, dy] of [[0, 0], [0.1, 0.18], [-0.05, 0.3]]) { const x = s * R * (0.98 + dx), y = -R * 0.18 + dy * R; tp.moveTo(x + R * 0.15, y); tp.arc(x, y, R * 0.15, 0, Math.PI * 2) } fill(tp, hairC) }
+  if (hair?.style === 'curly' && !C.hijab) { const cs = Array.from({ length: 11 }, (_, i) => { const a = Math.PI * (1.02 + (i / 10) * 0.96); return circle(Math.cos(a) * R * 0.98, Math.sin(a) * R * 0.98, R * 0.24) }); for (const p of cs) fill(p, null, LW * 2); for (const p of cs) fill(p, hairC, 0) }
+  if (hair?.style === 'tufts' && !C.hijab) { const ts = [-1, 1].flatMap(s => [[0, 0], [0.1, 0.18], [-0.05, 0.3]].map(([dx, dy]) => circle(s * R * (0.98 + dx), -R * 0.18 + dy * R, R * 0.15))); for (const p of ts) fill(p, null, LW * 2); for (const p of ts) fill(p, hairC, 0) }
 
   // Head.
   const head = circle(0, 0, R)
@@ -353,11 +355,9 @@ function drawHead(fr: SticktoonFrame, hc: V, q: THREE.Quaternion, LW: number, in
     const hp = new Path2D(), line0 = back ? 0.62 : hair.style === 'fringe' ? -0.28 : -0.42
     hp.moveTo(-R * 1.2, line0 * R + turnS * 0.2 * R); hp.quadraticCurveTo(turnS * R * 0.6, (line0 - 0.28) * R, R * 1.2, line0 * R - turnS * 0.2 * R)
     hp.lineTo(R * 1.2, -R * 1.3); hp.lineTo(-R * 1.2, -R * 1.3); hp.closePath()
-    if (!back && Math.abs(turnS) > 0.25) { const sx = -Math.sign(turnS) * R; hp.moveTo(sx * 1.2, -R * 0.4); hp.lineTo(sx * 0.55, -R * 0.4); hp.lineTo(sx * 0.75, R * 0.15); hp.lineTo(sx * 1.2, R * 0.15) }
     g.fillStyle = hairC; g.fill(hp); g.restore()
   }
   fill(head, null, C.hijab && !back ? 0 : LW)
-  if (C.hijab) { const hh = circle(0, -0.05 * R, R * 1.14); fill(hh, null) }
   if (hair?.style === 'bun' && !C.hijab) { const bx = back ? 0 : -turnS * R * 0.4; const bp = circle(bx - R * 0.15, -R * 1.02, R * 0.36); fill(bp, hairC) }
 
   // Face.
@@ -462,10 +462,10 @@ function drawHead(fr: SticktoonFrame, hc: V, q: THREE.Quaternion, LW: number, in
         const em = new Path2D(), ex = turnS * R * 0.45, eyy = -R * 0.98; em.ellipse(ex, eyy, R * 0.09, R * 0.07, 0, 0, Math.PI * 2); for (const s of [-1, 1]) { em.moveTo(ex, eyy); em.quadraticCurveTo(ex + s * R * 0.2, eyy - R * 0.08, ex + s * R * 0.32, eyy - R * 0.02); em.quadraticCurveTo(ex + s * R * 0.2, eyy + R * 0.02, ex, eyy) } fill(em, '#f1c40f', LW * 0.4) }
     } else if (hat.kind === 'chef') {
       const by = -0.62 * R
-      const puff = new Path2D(); for (const [x, y, rr] of [[-0.55, -1.25, 0.5], [0.55, -1.25, 0.5], [0, -1.5, 0.6]]) { puff.moveTo(x * R + rr * R, y * R); puff.arc(x * R, y * R, rr * R, 0, Math.PI * 2) }
-      fill(puff, hc2)
+      const puffs = ([[-0.55, -1.25, 0.5], [0.55, -1.25, 0.5], [0, -1.5, 0.6]] as const).map(([x, y, rr]) => circle(x * R, y * R, rr * R))
+      for (const p of puffs) fill(p, null, LW * 2)
+      for (const p of puffs) fill(p, hc2, 0)
       const bnd = new Path2D(); bnd.rect(-R * 0.78, by - R * 0.5, R * 1.56, R * 0.55); fill(bnd, hc2)
-      g.save(); g.clip(puff); g.restore()
       for (const x of [-0.35, 0, 0.35]) line([{ x: x * R, y: by - R * 0.85 }, { x: x * R, y: by - R * 0.6 }], LW * 0.7)
     } else if (hat.kind === 'beanie') {
       const bp = new Path2D(); bp.moveTo(-R * 1.0, -R * 0.45); bp.bezierCurveTo(-R * 1.0, -R * 1.45, R * 1.0, -R * 1.45, R * 1.0, -R * 0.45); bp.closePath(); fill(bp, hc2)

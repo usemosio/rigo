@@ -24,6 +24,12 @@ export function furnish(root: THREE.Object3D, table: SceneTable | undefined, obj
     const main = o.color ? color(o.color) : undefined
     if (look === 'plain') {
       add(g, s.kind === 'sphere' ? new THREE.SphereGeometry(s.radius, 40, 28) : s.kind === 'cylinder' ? new THREE.CylinderGeometry(s.radius, s.radius, s.height, 40) : new RoundedBoxGeometry(s.size[0], s.size[1], s.size[2], 4, Math.min(0.006, Math.min(...s.size) / 4)), main ?? 0x9aa3ad)
+    } else if (s.kind === 'cylinder' && look === 'magnifier') {
+      // Magnifying glass: the gripped cylinder is the handle; the lens ring sits above it.
+      const h = s.height / 2, R = Math.max(0.035, s.height * 0.42)
+      add(g, new THREE.CylinderGeometry(s.radius, s.radius * 1.1, s.height, 24), main ?? 0x2b2b2b)
+      add(g, new THREE.TorusGeometry(R, Math.max(0.006, R * 0.16), 12, 48), 0x1b1b1b, 0, h + R * 1.05)
+      const lens = add(g, new THREE.CircleGeometry(R * 0.98, 48), 0xbfe3f2, 0, h + R * 1.05); lens.material.side = THREE.DoubleSide
     } else if (s.kind === 'cylinder' && look === 'cup') {
       const r = s.radius, h = s.height / 2
       const pts = [[0, -h], [r * 0.9, -h], [r, -h + 0.004], [r, h], [r * 0.92, h], [r * 0.9, -h + 0.008], [0, -h + 0.008]]

@@ -18,6 +18,8 @@ import { capabilities, withSceneDefaults, type SceneActionName } from '../charac
 import { actingProblems, cartoonActing, type ActingOptions } from '../acting/cartoon.ts'
 import { WALK_STYLES, walkStyleLayer, type WalkStyle, type WalkStyleName } from '../acting/walk.ts'
 import { CARTOON_WALK, cartoonWalk } from '../acting/cartoon-walk.ts'
+import { applyPosture, postureProblems, type PostureCue } from '../acting/posture.ts'
+export { POSTURE_KINDS, type PostureCue } from '../acting/posture.ts'
 import { applyFacs, headAt, isFacialExpression, unknownAus, FACIAL_EXPRESSIONS, HEAD_GESTURES, HEAD_GESTURE_NAMES, headGestureDuration, type FacsCue, type HeadCue } from '../acting/facs.ts'
 export { AU_CHANNELS, FACIAL_EXPRESSIONS, FACIAL_EXPRESSION_NAMES, HEAD_GESTURES, HEAD_GESTURE_NAMES, facsToChannels } from '../acting/facs.ts'
 export { ACTING_POSES, ACTING_POSE_NAMES, actingProblems, cuesFromSpeech, type ActingCue, type ActingOptions, type ActingPose, type ActingPoseName } from '../acting/cartoon.ts'
@@ -42,7 +44,7 @@ export type SceneObject = {
   /** Turn about the vertical axis (radians). */
   readonly yaw?: number
   /** How the player draws it. Default from the shape: cylinder → bottle, sphere → fruit, box → box. */
-  readonly look?: 'bottle' | 'cup' | 'fruit' | 'box' | 'plain'
+  readonly look?: 'bottle' | 'cup' | 'fruit' | 'box' | 'plain' | 'magnifier'
   /** Main colour of the drawn model (CSS colour). */
   readonly color?: string
 }
@@ -181,6 +183,8 @@ export type SceneSpec = {
   readonly faceKeys?: readonly FaceKeys[]
   /** Low-level joint rotation keyframes; applied after every procedural layer (see PoseKeys). */
   readonly poseKeys?: readonly PoseKeys[]
+  /** Crouch or sit for a while: the pelvis drops, the trunk leans, the feet stay planted (see PostureCue). */
+  readonly postures?: readonly PostureCue[]
   /** 'auto' (default): natural blinking; or the blink times in seconds; or false. */
   readonly blinks?: 'auto' | readonly number[] | false
   readonly speech?: readonly SpeechLine[]
@@ -365,6 +369,7 @@ function checkActor(spec: SceneSpec, a: ActorSpec, where: string, fail: (m: stri
   }
   for (let k = 1; k < heads.length; k++) { const p = heads[k - 1], q = heads[k]; if (p.h.at + headGestureDuration(p.h) > q.h.at + 1e-9) fail(`${at(`head[${p.i}]`)} (${p.h.gesture}, until ${(p.h.at + headGestureDuration(p.h)).toFixed(2)} s) and ${at(`head[${q.i}]`)} overlap; one head gesture at a time: start the second later or speed the first up`) }
   for (const [i, k] of (a.faceKeys ?? []).entries()) { if (typeof k.channel !== 'string' || !k.keys?.length) fail(`${at(`faceKeys[${i}]`)} needs a channel and at least one key`); for (let j = 1; j < k.keys.length; j++) if (!(k.keys[j][0] > k.keys[j - 1][0])) fail(`${at(`faceKeys[${i}]`)}.keys must be in increasing time order`) }
+  { const bad = postureProblems((a as { postures?: readonly PostureCue[] }).postures ?? [], spec.duration); if (bad.length) fail(bad.map(b => at(b)).join('; ')) }
   for (const [i, k] of (a.poseKeys ?? []).entries()) { if (typeof k.joint !== 'string' || !k.keys?.length) fail(`${at(`poseKeys[${i}]`)} needs a joint and at least one key`); for (let j = 1; j < k.keys.length; j++) if (!(k.keys[j][0] > k.keys[j - 1][0])) fail(`${at(`poseKeys[${i}]`)}.keys must be in increasing time order`) }
   if ((a as ActorSpec).listen !== undefined && !actors) fail(`${at('listen')}: listening reacts to other actors; this is a single-actor scene`)
   for (const [i, l] of (a.looks ?? []).entries()) { inTime(at(`looks[${i}]`), l.start, l.end); ref(at(`looks[${i}].at`), l.at) }
@@ -390,6 +395,7 @@ export type ActorSpec = {
   readonly head?: readonly HeadGesture[]
   readonly faceKeys?: readonly FaceKeys[]
   readonly poseKeys?: readonly PoseKeys[]
+  readonly postures?: readonly PostureCue[]
   /**
    * Multi-actor scenes: listen while others speak. The listener looks at whoever is speaking (unless a look of yours
    * covers that time), gives small nods at the ends of their phrases and a brow flash at their questions. Your own
@@ -690,7 +696,19 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
     if (m.object && m.hand && fr.props[m.object]) { const w = `wrist.${m.hand}`; props = { ...fr.props, [m.object]: compose(world[w], compose(invert(fr.world[w]), fr.props[m.object])) } }
     return { ...fr, pose, world, sockets, props }
   }
-  const sample = (n: number): SceneFrame => finish(sample0(n))
+  const postures = sc.postures ?? []
+  const posture = (fr: SceneFrame): SceneFrame => {
+    if (!postures.length) return fr
+    const r = applyPosture(rig, postures, fr.t, fr.pose, fr.world)
+    if (!r) return fr
+    const sockets: Record<string, V3> = {}
+    for (const id of Object.keys(rig.sockets)) { const p = socketPoint(rig, r.world, id); if (p) sockets[id] = p }
+    let props = fr.props
+    const m = fr.metrics
+    if (m.object && m.hand && fr.props[m.object]) { const w = `wrist.${m.hand}`; props = { ...fr.props, [m.object]: compose(r.world[w], compose(invert(fr.world[w]), fr.props[m.object])) } }
+    return { ...fr, pose: r.pose, world: r.world, sockets, props }
+  }
+  const sample = (n: number): SceneFrame => finish(posture(sample0(n)))
   const keys: readonly CameraKey[] = Array.isArray(sc.camera) ? [...sc.camera].sort((a, b) => a.at - b.at) : [{ at: 0, aim: 'body', size: rig.height * 1.3, angle: 0 }]
   const view = (n: number, aspect: number, adjust: ViewAdjust = {}): View => {
     const s = perf.sample(clampFrame(n)), t = clampFrame(n) / fps, w = s.world, m = s.metrics

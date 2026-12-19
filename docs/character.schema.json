@@ -33,7 +33,8 @@
         "cartoon",
         "stickman",
         "blocky",
-        "flat2d"
+        "flat2d",
+        "sticktoon"
       ]
     },
     "proportions": {
@@ -528,6 +529,20 @@
             "mesh",
             "card"
           ]
+        },
+        "card": {
+          "type": "object",
+          "properties": {
+            "style": {
+              "title": "Card style",
+              "description": "Drawing style of a card: ink (soft ink cartoon) or classic (Sticktoon Classic: round head, dot eyes, costume from look.card.costume).",
+              "default": "ink",
+              "enum": [
+                "ink",
+                "classic"
+              ]
+            }
+          }
         },
         "shading": {
           "title": "Shading",

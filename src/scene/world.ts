@@ -53,7 +53,7 @@ export function evaluateWorld(input: SceneSpec | Scene): WorldEvaluation {
   const ids = Object.keys(sc.actors), specs = withListening(sc.actors, sc.duration)
   const actorScene = (id: string, a: ActorSpec, over: Partial<ActorSpec>): Scene => freeze({
     duration: sc.duration, fps, size: sc.size, seed: a.seed ?? (sc.seed ?? 1) + ids.indexOf(id), name: `${sc.name ?? 'scene'}-${id}`,
-    character: a.character, start: a.start, walks: a.walks, actions: a.actions, looks: a.looks, expressions: a.expressions, head: a.head, faceKeys: a.faceKeys, poseKeys: a.poseKeys, blinks: a.blinks, speech: a.speech, acting: a.acting ?? sc.acting, walkStyle: a.walkStyle ?? sc.walkStyle,
+    character: a.character, start: a.start, walks: a.walks, actions: a.actions, looks: a.looks, expressions: a.expressions, head: a.head, faceKeys: a.faceKeys, poseKeys: a.poseKeys, postures: a.postures, blinks: a.blinks, speech: a.speech, acting: a.acting ?? sc.acting, walkStyle: a.walkStyle ?? sc.walkStyle,
     table: sc.table, objects: sc.objects, stage: sc.stage, camera: 'follow', ...over,
   }, sc)
 

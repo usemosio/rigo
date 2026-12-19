@@ -86,6 +86,7 @@ function styleMeshes(root: THREE.Object3D, o: ActorOptions) {
     const m = x as THREE.Mesh
     if (!m.isMesh) return
     if (m.name === 'rigo:blob-shadow') { if (o.blobShadows === false) m.visible = false; return }
+    if (m.name === 'rigo:card') return
     if (o.castShadow) m.castShadow = true
     if (o.receiveShadow) m.receiveShadow = true
   })

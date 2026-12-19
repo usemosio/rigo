@@ -29,7 +29,7 @@ export type CharacterParam = {
 
 const PATTERNS = ['plain', 'plaid', 'check', 'stripes', 'dots', 'batik', 'floral', 'knit'] as const
 const LIMBS = ['tube', 'stroke', 'segments', 'none'] as const
-export const FOUNDATION_NAMES = ['stylized', 'cartoon', 'stickman', 'blocky'] as const
+export const FOUNDATION_NAMES = ['stylized', 'cartoon', 'stickman', 'blocky', 'flat2d'] as const
 export type FoundationName = (typeof FOUNDATION_NAMES)[number]
 
 export const CHARACTER_PARAMS: readonly CharacterParam[] = [
@@ -91,6 +91,7 @@ export const CHARACTER_PARAMS: readonly CharacterParam[] = [
   { path: 'shoes', label: 'Shoes', group: 'clothing', type: 'color', nullable: true, default: '#2a201c', description: 'Shoe colour; null for bare feet or stick legs.' },
   // style
   { path: 'hands', label: 'Hands', group: 'style', type: 'enum', options: ['articulated', 'cartoon', 'mitten', 'claw', 'none'], default: 'articulated', description: 'Hand representation. "articulated" enables per-finger grasping and object handling. scene() treats a missing value as "articulated"; the low-level character() builder as "cartoon".' },
+  { path: 'look.render', label: 'Render', group: 'style', type: 'enum', options: ['mesh', 'card'], default: 'mesh', description: 'mesh: 3D geometry. card: drawn flat 2D ink art on a card that faces the camera (same rig and motion; the flat2d foundation uses it).' },
   { path: 'look.shading', label: 'Shading', group: 'style', type: 'enum', options: ['standard', 'toon', 'flat', 'clay', 'lowpoly'], default: 'standard', description: 'Rendering technique of every material.' },
   { path: 'look.detail', label: 'Detail', group: 'style', type: 'number', min: 0.15, max: 2, default: 1, description: 'Geometry detail (lower = faceted).' },
   { path: 'look.headMaterial', label: 'Head material', group: 'style', type: 'enum', options: ['skin', 'top'], description: 'Skin, or the top garment\'s material (default: top for a box head, skin otherwise).' },
@@ -145,7 +146,7 @@ export type CharacterRule = {
 const at = (spec: object, path: string) => get(spec, path)
 export const CHARACTER_RULES: readonly CharacterRule[] = [
   { code: 'INCOMPATIBLE', severity: 'warning', path: 'top.sleeves', involves: ['hands', 'top.sleeves'], rule: 'Articulated hands are always drawn with a long sleeve.', message: 'Articulated hands are drawn with a long sleeve; the sleeve setting is ignored.', applies: s => at(s, 'hands') === 'articulated' && at(s, 'top.sleeves') !== undefined && at(s, 'top.sleeves') !== 'long' },
-  { code: 'INCOMPATIBLE', severity: 'error', path: 'limbs.arms', involves: ['hands', 'limbs.arms'], rule: 'Articulated hands need tube arms.', message: s => `Articulated hands need tube arms (got "${String(at(s, 'limbs.arms'))}").`, fix: 'remove limbs.arms, or use hands "cartoon"/"mitten"/"none"', applies: s => at(s, 'hands') === 'articulated' && at(s, 'limbs.arms') !== undefined && at(s, 'limbs.arms') !== 'tube' },
+  { code: 'INCOMPATIBLE', severity: 'error', path: 'limbs.arms', involves: ['hands', 'limbs.arms'], rule: 'Articulated hands need tube arms (a drawn card may use ink-line arms).', message: s => `Articulated hands need tube arms (got "${String(at(s, 'limbs.arms'))}").`, fix: 'remove limbs.arms, or use hands "cartoon"/"mitten"/"none"', applies: s => at(s, 'hands') === 'articulated' && at(s, 'limbs.arms') !== undefined && at(s, 'limbs.arms') !== 'tube' && at(s, 'look.render') !== 'card' },
   { code: 'INCOMPATIBLE', severity: 'warning', path: 'limbs.arms', involves: ['proportions.torsoShape', 'limbs.arms'], rule: 'A stroke torso goes with stroke arms and legs.', message: 'A stroke torso reads best with stroke arms and legs.', applies: s => at(s, 'proportions.torsoShape') === 'stroke' && at(s, 'limbs.arms') !== 'stroke' },
   { code: 'HIDDEN', severity: 'info', path: 'hair.style', involves: ['headwear.kind', 'hair.style'], rule: 'A hijab hides the hair (a bun shows as a covered bump).', message: 'Hair is hidden under a hijab (a bun shows as a covered bump).', applies: s => at(s, 'headwear.kind') === 'hijab' && !!at(s, 'hair.style') && at(s, 'hair.style') !== 'bun' },
   { code: 'IGNORED', severity: 'info', path: 'headwear.side', involves: ['headwear.kind', 'headwear.side'], rule: 'headwear.side applies to a beret only.', message: 'headwear.side only applies to a beret.', applies: s => at(s, 'headwear.side') !== undefined && at(s, 'headwear.kind') !== 'beret' },

@@ -1,0 +1,80 @@
+{
+  "schema": "rigo.character/1",
+  "bottom": {
+    "color": "#5a4632",
+    "kind": "pants"
+  },
+  "face": {
+    "brows": {
+      "style": "thick"
+    },
+    "cheeks": {
+      "blush": false
+    },
+    "ears": false,
+    "eyes": {
+      "height": 0.06,
+      "size": 0.202,
+      "spacing": 0.44,
+      "style": "dot"
+    },
+    "mouth": {
+      "drop": 0.42
+    },
+    "nose": {
+      "style": "none"
+    }
+  },
+  "foundation": "flat2d",
+  "generator": {
+    "foundation": "flat2d",
+    "name": "rigo.generate",
+    "seed": "ujang",
+    "version": 3
+  },
+  "hair": {
+    "color": "#4a3020",
+    "style": "bob"
+  },
+  "hands": "articulated",
+  "id": "flat2d-ujang",
+  "limbs": {
+    "arms": "stroke",
+    "legs": "stroke"
+  },
+  "look": {
+    "render": "card",
+    "shading": "flat",
+    "stroke": {
+      "color": "#2a1b26",
+      "width": 0.016
+    }
+  },
+  "outline": {
+    "color": "#2a1b26",
+    "width": 0.016
+  },
+  "personality": "neutral",
+  "proportions": {
+    "belly": 0.131,
+    "build": 0.646,
+    "headRatio": 0.269,
+    "headWidth": 1.08,
+    "height": 1.659,
+    "legRatio": 0.485,
+    "shoulders": 0.699
+  },
+  "shoes": "#3a2a20",
+  "skin": "#4a2c1d",
+  "top": {
+    "buttons": 0,
+    "color": "#9bb59a",
+    "colors": [
+      "#4a6b52",
+      "#9bb59a"
+    ],
+    "kind": "shirt",
+    "pattern": "check",
+    "sleeves": "long"
+  }
+}

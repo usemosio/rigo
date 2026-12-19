@@ -11,6 +11,7 @@ const out: Record<string, CharacterSpec> = {
   cartoon: fromFoundation('cartoon', { ...read('../examples/scenes/joni.character.json'), hands: 'articulated' }),
   stickman: generateCharacter({ foundation: 'stickman', seed: 'ujang' }).spec,
   blocky: generateCharacter({ foundation: 'blocky', seed: 'ujang' }).spec,
+  flat2d: generateCharacter({ foundation: 'flat2d', seed: 'ujang' }).spec,
 }
 for (const [k, spec] of Object.entries(out)) writeFileSync(new URL(`../examples/foundations/${k}.character.json`, import.meta.url), saveCharacter(spec))
 console.log('wrote', Object.keys(out).join(', '))

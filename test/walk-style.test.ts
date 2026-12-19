@@ -36,8 +36,9 @@ test('walk style: seekable and deterministic; none leaves the upper body to the 
   const a = evaluateScene(sc), b = evaluateScene(sc)
   const frames = [0, 75, 30, 120, 61, 170]
   assert.deepEqual(frames.map(n => JSON.stringify(b.sample(n).world)), frames.map(n => JSON.stringify(a.sample(n).world)))
-  // Arms swing more with a style than without, mid-walk.
-  const swing = (ev: ReturnType<typeof evaluateScene>) => { let m = 0; for (let t = 1.0; t < 2.0; t += 0.05) { const w = ev.sampleAt(t).world; m = Math.max(m, Math.abs(w['wrist.R'].p[0] - w['shoulder.R'].p[0])) } return m }
-  assert.ok(swing(a) > swing(evaluateScene(turnScene('stylized', 'none'))) + 0.02)
+  // Arms swing more with a style than without, mid-walk: the hand's fore-and-aft range relative to the hips.
+  const swing = (ev: ReturnType<typeof evaluateScene>) => { let lo = Infinity, hi = -Infinity; for (let t = 1.0; t < 2.0; t += 0.02) { const w = ev.sampleAt(t).world, d = w['wrist.R'].p[0] - w.pelvis.p[0]; lo = Math.min(lo, d); hi = Math.max(hi, d) } return hi - lo }
+  const styled = swing(a), plain = swing(evaluateScene(turnScene('stylized', 'none')))
+  assert.ok(styled > plain + 0.05, `swing ${styled.toFixed(3)} m vs ${plain.toFixed(3)} m without a style`)
   assert.throws(() => scene(turnSpec('stylized', 'bouncey') as never), /walkStyle: unknown style "bouncey"/)
 })

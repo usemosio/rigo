@@ -73,7 +73,7 @@ default camera, y up, z towards the default camera; the floor is y = 0.
 
 ### Walk style (`walkStyle`)
 
-`SceneSpec.walkStyle` or `ActorSpec.walkStyle`: `'cartoon'` (default for the cartoon, stickman and blocky
+`SceneSpec.walkStyle` or `ActorSpec.walkStyle`: `'cartoon'` (default for the cartoon, stickman, blocky and flat2d
 foundations), `'natural'` (default otherwise), `'proud'`, `'tired'`, `'none'`, or your own `Partial<WalkStyle>` over
 `'natural'` (`lean`, `counter`, `armSwing`, `armDrag`, `elbow`, `headLead`, `chestLead`, `lookAhead`, `bank`, `bob`,
 `sway`, `bounce`, `stretch`, `hipRoll`, `armArc`; see `WALK_STYLES`).
@@ -403,7 +403,7 @@ valid. The parameter table `CHARACTER_PARAMS` is the single source for validatio
 | `validateCharacter(json)` | Stable | `{ ok, diagnostics }`; each diagnostic has `code`, `severity`, `path`, `message`, `fix?` |
 | `saveCharacter(spec)` / `loadCharacter(json)` | Stable | Stable, sorted JSON text; load validates and throws on errors |
 | `characterSchema()`, `CHARACTER_PARAMS`, `CHARACTER_RULES`, `paramAt(path)` | Stable | Names, labels, types, defaults, options, min/max, tested ranges, groups, dependencies |
-| `FOUNDATIONS`, `fromFoundation(name, fields)` | Stable | `stylized`, `cartoon`, `stickman`, `blocky` starting definitions |
+| `FOUNDATIONS`, `fromFoundation(name, fields)` | Stable | `stylized`, `cartoon`, `stickman`, `blocky`, `flat2d` starting definitions (`flat2d` is drawn 2D: `look.render: 'card'`) |
 | `generateCharacter({ foundation, seed, overrides?, id? })` | Stable | Seeded (no `Math.random`); the same seed and `GENERATOR.version` give the same JSON; overrides win; invalid results throw |
 | `capabilities(spec)` | Stable (fields); Experimental (notes) | Motion path, hands, per-action support (`full`, `simplified`, `unsupported`), objects, expressions, lip-sync, attachments, customization |
 

@@ -108,7 +108,12 @@ export function createCard(recipe: Recipe, rig: Rig): ActorAdapter {
     camDir.y = 0; if (camDir.lengthSq() < 1e-8) camDir.set(0, 0, -1); camDir.normalize()
     const right = v3(-camDir.z, 0, camDir.x) // screen right on the card
     const base = pel.y - d.pelvisHeight - below
-    card.position.set(pel.x, base, pel.z)
+    // The card stands where the body is nearest the camera (hips, knees or feet), so a seat or a box behind the
+    // legs never covers them (sitting moves the hips back over the seat while the knees stay in front).
+    let near = 0
+    for (const k of ['knee.L', 'knee.R', 'ankle.L', 'ankle.R', 'chest']) { const j = world[k]; if (j) near = Math.min(near, (j.p[0] - pel.x) * camDir.x + (j.p[2] - pel.z) * camDir.z) }
+    const origin = pel.clone().addScaledVector(camDir, near - 0.02)
+    card.position.set(origin.x, base, origin.z)
     card.quaternion.setFromAxisAngle(v3(0, 1, 0), Math.atan2(-camDir.x, -camDir.z))
     card.updateMatrix(); card.matrixWorld.multiplyMatrices(root.matrixWorld, card.matrix)
     card.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, card.matrixWorld)
@@ -124,8 +129,8 @@ export function createCard(recipe: Recipe, rig: Rig): ActorAdapter {
     const key = `${t}|${camDir.x.toFixed(4)},${camDir.z.toFixed(4)}|${bucket}`
     if (key === drawnKey) return
     drawnKey = key
-    if (classic) drawClassic(canvas.g, canvas.el.width, canvas.el.height, pel, base, right, camDir, (camera as THREE.OrthographicCamera).isOrthographicCamera ? null : camPos.clone())
-    else draw(canvas.g, canvas.el.width, canvas.el.height, pel, base, right, camDir)
+    if (classic) drawClassic(canvas.g, canvas.el.width, canvas.el.height, origin, base, right, camDir, (camera as THREE.OrthographicCamera).isOrthographicCamera ? null : camPos.clone())
+    else draw(canvas.g, canvas.el.width, canvas.el.height, origin, base, right, camDir)
     tex.needsUpdate = true
   }
 

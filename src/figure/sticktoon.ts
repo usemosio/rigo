@@ -411,10 +411,14 @@ function drawHead(fr: SticktoonFrame, hc: V, q: THREE.Quaternion, LW: number, in
       } else {
         const mh = R * (0.05 + 0.24 * mo), mp = new Path2D()
         const topY = m.y - Math.max(0, cv) * 0.3 - (sm < 0 ? mh * 0.3 : 0)
-        if (sm >= 0) { mp.moveTo(mx - mw, topY); mp.lineTo(mx + mw, topY); mp.quadraticCurveTo(mx + mw * 0.9, topY + mh * 1.5, mx, topY + mh * 1.5); mp.quadraticCurveTo(mx - mw * 0.9, topY + mh * 1.5, mx - mw, topY) }
-        else { mp.moveTo(mx - mw * 0.8, topY + mh); mp.quadraticCurveTo(mx, topY - mh * 0.4, mx + mw * 0.8, topY + mh); mp.closePath() }
-        mp.closePath(); fill(mp, '#ffffff', LW * 0.85)
-        if (sm >= 0) { g.save(); g.clip(mp); g.fillStyle = ink; g.fillRect(mx - mw * 1.2, topY + mh * 0.55, mw * 2.4, mh * 2); g.restore(); fill(mp, null, LW * 0.85) }
+        // A big laugh is a D with teeth; talking is a dark oval (a wide grin on every vowel reads as giggling);
+        // an unhappy open mouth is an arch.
+        const grin = sm > 0.45, arch = sm < -0.35
+        if (grin) { mp.moveTo(mx - mw, topY); mp.lineTo(mx + mw, topY); mp.quadraticCurveTo(mx + mw * 0.9, topY + mh * 1.5, mx, topY + mh * 1.5); mp.quadraticCurveTo(mx - mw * 0.9, topY + mh * 1.5, mx - mw, topY) }
+        else if (arch) { mp.moveTo(mx - mw * 0.8, topY + mh); mp.quadraticCurveTo(mx, topY - mh * 0.4, mx + mw * 0.8, topY + mh); mp.closePath() }
+        else mp.ellipse(mx, m.y + mh * 0.35, mw * 0.62, mh * 0.72, 0, 0, Math.PI * 2)
+        mp.closePath(); fill(mp, grin || arch ? '#ffffff' : ink, LW * 0.85)
+        if (grin) { g.save(); g.clip(mp); g.fillStyle = ink; g.fillRect(mx - mw * 1.2, topY + mh * 0.55, mw * 2.4, mh * 2); g.restore(); fill(mp, null, LW * 0.85) }
       }
       if (C.moustache) {
         const mm = feat(0, -0.1); if (mm.vis > -0.3) {

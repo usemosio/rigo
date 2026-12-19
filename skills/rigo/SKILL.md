@@ -1,6 +1,6 @@
 ---
 name: rigo
-description: Create original animated character videos in code with Rigo (@usemosio/rigo), the character animation engine of the Mosio ecosystem. Add characters as ordinary objects to a Three.js scene (or a Mosio mosio-three scene), direct several characters in one shared world (looking at, pointing at and walking towards each other, sharing objects), cut between camera shots, and render the video. Generate or customize a character as versioned JSON from five foundations (stylized, cartoon, stickman, blocky, flat2d: drawn 2D), discover what it can do, describe a scene (a character walks, looks, gestures, takes/shows/drinks from objects, speaks with lip-sync, changes expression) in seconds, preview it, embed it in a Mosio composition with HTML/CSS layers, render MP4 and verify. Also covers the multi-actor shot API (stickman, grandpa, bean card, custom anatomies).
+description: Create original animated character videos in code with Rigo (@usemosio/rigo), the character animation engine of the Mosio ecosystem. Add characters as ordinary objects to a Three.js scene (or a Mosio mosio-three scene), direct several characters in one shared world (looking at, pointing at and walking towards each other, sharing objects), cut between camera shots, and render the video. Generate or customize a character as versioned JSON from six foundations (stylized, cartoon, stickman, blocky, flat2d and sticktoon: drawn 2D), discover what it can do, describe a scene (a character walks, looks, gestures, takes/shows/drinks from objects, speaks with lip-sync, changes expression) in seconds, preview it, embed it in a Mosio composition with HTML/CSS layers, render MP4 and verify. Also covers the multi-actor shot API (stickman, grandpa, bean card, custom anatomies).
 ---
 
 # Rigo — character scenes for agents
@@ -20,6 +20,8 @@ grasping, fingers, gaze, blinking and lip-sync. Never set bones, IK, finger angl
 Passing numbers are not proof: look at the frames.
 
 **Drawn 2D:** `flat2d` (or `look: { render: 'card' }` on any character) draws the same rig as flat ink-line 2D art on a card that always faces the camera; motion, handling and handovers are unchanged.
+
+**Sticktoon Classic:** `sticktoonCharacter(id, 'detective' | 'scientist' | 'farmer' | 'builder' | 'pilot' | 'teacher' | 'chef' | 'student', { costume })` gives a clean stick-cartoon (round head, dot eyes, bean costume, line limbs) on the same rig; a new profession is just a costume object. 16 expressions (smile, proud, suspicious, worried, wink…). `postures: [{ kind: 'crouch' | 'sit', start, end }]` lowers the body with the feet planted. Not yet: running, two-handed carrying, pulling a rope, walking sideways while the torso faces the camera.
 
 **Walks with character:** cartoon, stickman, blocky and flat2d characters walk `'cartoon'` by default (knee bend at each landing, squash and stretch, big arm arcs), stylized ones `'natural'`; set `walkStyle` to change it (`'proud'`, `'tired'`, `'none'`). Queue walks back to back to walk a curved path; leave a gap to stop at a waypoint.
 
@@ -57,7 +59,7 @@ npx rigo doctor
 
 ```ts
 import { FOUNDATIONS, generateCharacter, fromFoundation, saveCharacter, loadCharacter, validateCharacter, capabilities, FACIAL_EXPRESSION_NAMES } from '@usemosio/rigo'
-Object.keys(FOUNDATIONS)                                  // stylized, cartoon, stickman, blocky, flat2d
+Object.keys(FOUNDATIONS)                                  // stylized, cartoon, stickman, blocky, flat2d, sticktoon
 const { spec, diagnostics } = generateCharacter({ foundation: 'cartoon', seed: 'ujang',   // same seed → same JSON
   overrides: { skin: '#c98a5e', hair: { style: 'bun', color: '#1d1410' } } })           // overrides always win
 writeFileSync('ujang.character.json', saveCharacter(spec))                              // reload: loadCharacter(text).spec

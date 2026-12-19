@@ -8,7 +8,13 @@ minor versions may add features, and the scene contract stays at `version: 1`.
 First public alpha candidate. MIT license.
 
 ### Characters and look
-- Five foundations: stylized, cartoon, stickman, blocky and flat2d.
+- Six foundations: stylized, cartoon, stickman, blocky, flat2d and sticktoon.
+- Sticktoon Classic (`sticktoonCharacter`, `look.card.style: 'classic'`): a clean vector stick-cartoon drawn from the
+  rig, eight costume presets on one rig, the 16-expression set, magnifier prop look. Card points follow the camera ray
+  (painted hands land on 3D grips) and the card stands at the body part nearest the camera.
+- `postures`: crouch and sit as timed cues with planted feet.
+- Characters may carry their own expression recipes (`expressions`); built-in names gain smile, suspicious, thinking,
+  scared, shocked, worried and tired. A built-in expression without an end now lasts 1.2 s (it was silently ignored).
 - `flat2d` and `look.render: 'card'`: the character is drawn as flat 2D ink art on a card that faces the camera
   (soft superellipse head with heavier lower-right ink, bean torso, thin ink-line or coloured limbs, dot hands, a face
   whose features turn with the head, hair, hijab, kopiah, cap, beret, moustache, beard, glasses, apron). Same rig,

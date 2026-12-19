@@ -8,7 +8,11 @@ minor versions may add features, and the scene contract stays at `version: 1`.
 First public alpha candidate. MIT license.
 
 ### Characters and look
-- Four foundations: stylized, cartoon, stickman and blocky.
+- Five foundations: stylized, cartoon, stickman, blocky and flat2d.
+- `flat2d` and `look.render: 'card'`: the character is drawn as flat 2D ink art on a card that faces the camera
+  (soft superellipse head with heavier lower-right ink, bean torso, thin ink-line or coloured limbs, dot hands, a face
+  whose features turn with the head, hair, hijab, kopiah, cap, beret, moustache, beard, glasses, apron). Same rig,
+  motion and full object handling (handovers too); any foundation can opt in with `look.render: 'card'`.
 - Generator v3: design archetypes (kid, young adult, professional, elder, traditional, creative, sporty) with
   coherent outfits, natural hair colours, and age and personality cues. `version: 2` reproduces earlier output.
 - Eyes follow the curve of round heads, so the far eye stays inside the outline in three-quarter views.

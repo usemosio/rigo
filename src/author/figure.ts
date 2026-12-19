@@ -38,6 +38,8 @@ export type FigureSpec = {
   }
   readonly arms: { readonly radius: number; readonly sleeve: 'long' | 'short' | 'none'; readonly material: string; readonly hand: 'cartoon' | 'mitten' | 'claw' | 'articulated' | 'none'; readonly handSize: number; readonly style?: LimbStyle }
   readonly legs: { readonly radius: number; readonly style: 'pants' | 'shorts' | 'sarong' | 'skirt' | 'long-skirt' | 'robot' | 'none'; readonly material: string; readonly shoe: MaterialSpec | null; readonly limb?: LimbStyle }
+  /** How the figure is drawn: 3D meshes (default) or a flat 2D ink card facing the camera. */
+  readonly render?: 'mesh' | 'card'
   /** Default shading for every material of the figure (and of parts that call ctx.material). */
   readonly shading?: Shading
   /** Geometry detail multiplier (1 = default; 0.2–0.4 gives faceted low-poly shapes). */

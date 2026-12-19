@@ -12,6 +12,7 @@ A character is plain JSON. Every field is optional except `id`. `validateCharact
 | `cartoon` | Expressive cartoon | Flat colours and an ink outline, big eyes, articulated hands: reads as 2D animation, keeps full object handling (Joni). |
 | `stickman` | Stickman | Ink-line limbs and spine with a round head: minimal geometry, expressive body language and face. No hands to grip with (gestures only). |
 | `blocky` | Blocky humanoid | Modular geometric body: box head and torso, rigid limb segments, mitten hands, flat colours. Rigid articulation; gestures and walking, no object handling yet. |
+| `flat2d` | Flat 2D (drawn) | Drawn 2D cartoon on a card that faces the camera: soft bean head, bean torso, thin ink-line limbs, dot hands, tapered ink. Same rig, motion and full object handling as the 3D foundations. |
 
 ## Identity
 
@@ -20,7 +21,7 @@ A character is plain JSON. Every field is optional except `id`. `validateCharact
 | `schema` | Schema | enum | `"rigo.character/1"` | `"rigo.character/1"` |  | Format of this definition. Older definitions without it are read as rigo.character/1. |
 | `id` | Id | string |  |  |  | Stable identifier (letters, digits, . _ -; starts with a letter). Seeds blinking and gait variation. |
 | `name` | Name | string |  |  |  | Display name. |
-| `foundation` | Foundation | enum |  | `"stylized"` `"cartoon"` `"stickman"` `"blocky"` |  | Style foundation the character was made from (informational; see capabilities()). |
+| `foundation` | Foundation | enum |  | `"stylized"` `"cartoon"` `"stickman"` `"blocky"` `"flat2d"` |  | Style foundation the character was made from (informational; see capabilities()). |
 
 ## Body
 
@@ -94,6 +95,7 @@ A character is plain JSON. Every field is optional except `id`. `validateCharact
 | path | label | type | default | range / options | tested range | description |
 |---|---|---|---|---|---|---|
 | `hands` | Hands | enum | `"articulated"` | `"articulated"` `"cartoon"` `"mitten"` `"claw"` `"none"` |  | Hand representation. "articulated" enables per-finger grasping and object handling. scene() treats a missing value as "articulated"; the low-level character() builder as "cartoon". |
+| `look.render` | Render | enum | `"mesh"` | `"mesh"` `"card"` |  | mesh: 3D geometry. card: drawn flat 2D ink art on a card that faces the camera (same rig and motion; the flat2d foundation uses it). |
 | `look.shading` | Shading | enum | `"standard"` | `"standard"` `"toon"` `"flat"` `"clay"` `"lowpoly"` |  | Rendering technique of every material. |
 | `look.detail` | Detail | number | `1` | 0.15…2 |  | Geometry detail (lower = faceted). |
 | `look.headMaterial` | Head material | enum |  | `"skin"` `"top"` |  | Skin, or the top garment's material (default: top for a box head, skin otherwise). |
@@ -124,7 +126,7 @@ A character is plain JSON. Every field is optional except `id`. `validateCharact
 | code | severity | reported on | involves | rule | fix |
 |---|---|---|---|---|---|
 | INCOMPATIBLE | warning | `top.sleeves` | `hands`, `top.sleeves` | Articulated hands are always drawn with a long sleeve. |  |
-| INCOMPATIBLE | error | `limbs.arms` | `hands`, `limbs.arms` | Articulated hands need tube arms. | remove limbs.arms, or use hands "cartoon"/"mitten"/"none" |
+| INCOMPATIBLE | error | `limbs.arms` | `hands`, `limbs.arms` | Articulated hands need tube arms (a drawn card may use ink-line arms). | remove limbs.arms, or use hands "cartoon"/"mitten"/"none" |
 | INCOMPATIBLE | warning | `limbs.arms` | `proportions.torsoShape`, `limbs.arms` | A stroke torso goes with stroke arms and legs. |  |
 | HIDDEN | info | `hair.style` | `headwear.kind`, `hair.style` | A hijab hides the hair (a bun shows as a covered bump). |  |
 | IGNORED | info | `headwear.side` | `headwear.kind`, `headwear.side` | headwear.side applies to a beret only. |  |

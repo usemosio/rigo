@@ -37,7 +37,11 @@ export const FOUNDATIONS: Readonly<Record<FoundationName, Foundation>> = {
   blocky: {
     id: 'blocky', label: 'Blocky humanoid', description: 'Modular geometric body: box head and torso, rigid limb segments, mitten hands, flat colours. Rigid articulation; gestures and walking, no object handling yet.',
     base: { foundation: 'blocky', hands: 'mitten', look: { shading: 'flat', headMaterial: 'skin' }, outline: { color: '#1b1d24', width: 0.012 }, limbs: { arms: 'segments', legs: 'segments' }, proportions: { height: 1.55, headRatio: 0.27, build: 0.6, shoulders: 0.8, legRatio: 0.46, headShape: 'box', torsoShape: 'box', headWidth: 1.15 }, top: { kind: 'shirt', sleeves: 'long' }, bottom: { kind: 'pants' }, face: { eyes: { style: 'dot', size: 0.2, spacing: 0.44, height: 0.1 }, brows: { style: 'thick' }, nose: { style: 'none' }, mouth: { style: 'line' }, cheeks: { blush: false }, ears: false } },
+  },  flat2d: {
+    id: 'flat2d', label: 'Flat 2D (drawn)', description: 'Drawn 2D cartoon on a card that faces the camera: soft bean head, bean torso, thin ink-line limbs, dot hands, tapered ink. Same rig, motion and full object handling as the 3D foundations.',
+    base: { foundation: 'flat2d', hands: 'articulated', look: { render: 'card', shading: 'flat', stroke: { color: '#2a1b26', width: 0.016 } }, outline: { color: '#2a1b26', width: 0.016 }, limbs: { arms: 'stroke', legs: 'stroke' }, proportions: { height: 1.6, headRatio: 0.27, build: 0.4, belly: 0.3, shoulders: 0.4, legRatio: 0.5, headWidth: 1.08 }, top: { kind: 'shirt', sleeves: 'long', buttons: 0 }, bottom: { kind: 'pants' }, face: { eyes: { style: 'dot', size: 0.19, spacing: 0.34, height: 0.06 }, brows: { style: 'thin' }, nose: { style: 'none' }, mouth: { drop: 0.42 }, cheeks: { blush: false }, ears: false } },
   },
+
 }
 
 // ---------------------------------------------------------------- seeded generation

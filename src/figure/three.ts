@@ -13,6 +13,8 @@ import { roundedBoxUnion, type SdfBox } from '../model/sdf.ts'
 import { TaperedTube, addOutline, disposeDeep, ellipsoid, flatMaterial, lathe, materialFrom, styledMaterial, normalQuat, onEllipsoid, outlineMaterial, roundedBox, torsoProfile } from '../model/index.ts'
 import { radialShadow } from '../render/util.ts'
 import { clothedArm } from './sleeve.ts'
+import { createCard } from './card.ts'
+export { createCard } from './card.ts'
 
 const P = Math.PI
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
@@ -293,6 +295,7 @@ export const BUILTIN_PARTS: PartDef[] = [hair, hijab, glasses, moustache, beard,
 export function createFigure(recipe: Recipe, rig: Rig, extraParts: readonly PartDef[] = []): ActorAdapter {
   const fig = recipe.style.figure
   if (!isFigure(fig)) throw new Error(`Recipe "${recipe.id}" for actor "${recipe.actor}" has no figure spec. Build it with character({...}).`)
+  if (fig.render === 'card') return createCard(recipe, rig)
   const d = rig.dims
   const shading = fig.shading ?? 'standard', detail = fig.detail ?? 1
   const stickArms = fig.arms.style === 'stroke' && fig.torso.shape === 'stroke', stickLegs = fig.legs.limb === 'stroke' && fig.torso.shape === 'stroke'

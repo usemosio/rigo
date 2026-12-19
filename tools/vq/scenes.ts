@@ -6,7 +6,7 @@
 import { scene, type Scene } from '@usemosio/rigo/scene'
 import { fromFoundation, type CharacterSpec } from '@usemosio/rigo'
 
-export type Foundation = 'stylized' | 'cartoon' | 'stickman' | 'blocky'
+export type Foundation = 'stylized' | 'cartoon' | 'stickman' | 'blocky' | 'flat2d'
 export type Body = 'regular' | 'short' | 'tall' | 'broad' | 'narrow'
 const BODY: Record<Body, Record<string, number>> = {
   regular: {},
@@ -20,6 +20,7 @@ const LOOK: Record<Foundation, Record<string, unknown>> = {
   cartoon: { hair: { style: 'bob', color: '#2b1d16' }, top: { kind: 'shirt', color: '#d9677f' }, bottom: { kind: 'pants', color: '#3f5f8c' } },
   stickman: {},
   blocky: { hair: { style: 'short', color: '#2b1d16' }, top: { kind: 'shirt', color: '#c4613d' }, bottom: { kind: 'pants', color: '#3f5f8c' } },
+  flat2d: { skin: '#f2c29b', hair: { style: 'short', color: '#2b1d16' }, top: { kind: 'shirt', color: '#e8a33a' }, bottom: { kind: 'pants', color: '#3f5f8c' }, shoes: '#3a2a22' },
 }
 export function character(f: Foundation, body: Body = 'regular'): CharacterSpec {
   const base = LOOK[f] as Record<string, unknown>

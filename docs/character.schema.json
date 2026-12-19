@@ -32,7 +32,8 @@
         "stylized",
         "cartoon",
         "stickman",
-        "blocky"
+        "blocky",
+        "flat2d"
       ]
     },
     "proportions": {
@@ -519,6 +520,15 @@
     "look": {
       "type": "object",
       "properties": {
+        "render": {
+          "title": "Render",
+          "description": "mesh: 3D geometry. card: drawn flat 2D ink art on a card that faces the camera (same rig and motion; the flat2d foundation uses it).",
+          "default": "mesh",
+          "enum": [
+            "mesh",
+            "card"
+          ]
+        },
         "shading": {
           "title": "Shading",
           "description": "Rendering technique of every material.",

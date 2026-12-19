@@ -606,7 +606,7 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   const act = actingOpt ? cartoonActing(rig, actingOpt, sc.speech ?? [], sc.seed ?? 1, busy, { headScale }) : undefined
   // Walk style (default 'natural'): how walks and turns are performed on top of the motion system: turns led by the
   // head, then the chest, then the hips; banking, lean, shoulder counter-rotation, arm swing with drag.
-  const walkOpt = sc.walkStyle ?? (['cartoon', 'stickman', 'blocky'].includes(spec.foundation ?? '') ? 'cartoon' : 'natural')
+  const walkOpt = sc.walkStyle ?? (['cartoon', 'stickman', 'blocky', 'flat2d'].includes(spec.foundation ?? '') ? 'cartoon' : 'natural')
   let heldHand: 'L' | 'R' | undefined
   const motionAt = (tt: number) => perf.sample(Math.min(frames - 1, Math.max(0, tt * fps))).world
   const freeArm = (side: 'L' | 'R', tt: number) => (heldHand === side ? 0 : 1 - busy(side, tt))

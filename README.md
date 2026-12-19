@@ -80,6 +80,7 @@ Diagnostics name the field to fix, for example "shoulders 1.08 m apart; bring th
 | `stickman` | Ink lines; bean-head variant | Gestures, walking, expressions; holds objects on the hand socket |
 | `blocky` | Modular boxes with box hair | Gestures, walking, expressions; holds objects on the hand socket |
 | `flat2d` | Drawn 2D: ink-line limbs, bean body, on a card facing the camera | Full (same rig and motion as cartoon) |
+| `sticktoon` | Sticktoon Classic: round head, dot eyes, costume presets (detective, scientist, chef…) | Full |
 
 A character is versioned plain JSON. Generate one from a seed or set any field yourself:
 

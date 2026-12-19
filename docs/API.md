@@ -90,6 +90,14 @@ Paths: back-to-back walks (the next one due by the time the previous would arriv
 curve through the inside of the corner instead of stop, pivot, go. Corners sharper than 120° (a U-turn) still stop
 and turn. To pause at a waypoint, start the next walk later.
 
+### Postures (Experimental, `postures`)
+
+`postures: [{ kind: 'crouch' | 'sit', start, end, depth?, seat?, lean?, blend? }]` on a scene or an actor. The pelvis
+drops (and moves back over the seat for `sit`), the trunk leans for balance, the neck keeps the head level, and both
+legs are re-solved to where the feet already were: the feet stay planted (drift under 4 mm in the tests) and the body
+comes back up when the cue ends. Arms keep their angles, so a held object goes down with the hand. `depth` is 0–0.8 of
+the leg length (default 0.42); `seat` is a height in metres (default 0.45 of the leg).
+
 ### Acting style (Experimental, `acting`)
 
 `SceneSpec.acting` or `ActorSpec.acting`: `'cartoon'`, or
@@ -411,6 +419,32 @@ Motion: characters with articulated hands use the V5.1 handling path (adopted lo
 Others use the basic path (Experimental): the scene's walks, gestures, looks, expressions and speech are mapped to the
 existing `shot()` verbs. `scene()` refuses any action the character cannot do, naming the action, the motion path and
 the reason; nothing is substituted. The matrix for the four foundations: `examples/foundations/CAPABILITIES.md`.
+
+### Drawn 2D characters (`look.render: 'card'`) and Sticktoon Classic
+
+`look: { render: 'card' }` draws any character as flat 2D art on a card that faces the camera that renders it; the rig,
+the motion, object handling and handovers are unchanged. Points are carried along the camera ray onto the card, so a
+painted hand sits exactly where the 3D grip (and the prop in it) is on screen; the card stands at the body part nearest
+the camera. `look.card.style`: `'ink'` (default, the `flat2d` foundation) or `'classic'`.
+
+**Sticktoon Classic** (`sticktoon` foundation, `look.card.style: 'classic'`): round head with an even ink line, dot eyes
+and a line mouth that turn with the head (the far eye hides in profile, the face hides from behind), a bean costume,
+curved line arms with dot hands, line legs with black oval feet. The costume is data (`look.card.costume`: `coat`
+(kind `suit` · `labcoat` · `chef` · `overalls` · `vest` · `hoodie` · `jacket`, colours, tie, buttons, pockets, notch, cuffs,
+stripes, neckerchief, backpack), `bottom` (`skirt` · `shorts`), `hat` (`fedora` · `straw` · `hardhat` · `pilot` · `chef` ·
+`beanie`), `hair` (`bun` · `short` · `curly` · `tufts` · `fringe`), `glasses`, `moustache`, `hijab`).
+
+```ts
+import { sticktoonCharacter, STICKTOON_PRESETS, STICKTOON_EXPRESSION_NAMES } from '@usemosio/rigo'
+sticktoonCharacter('ani', 'scientist')                                        // a preset
+sticktoonCharacter('det2', 'detective', { costume: { coat: { color: '#264653' } } }) // merged one level deep
+sticktoonCharacter('rina', { skin: '#c68863', costume: { coat: { kind: 'overalls', color: '#f4f1ea' }, hat: { kind: 'beanie', color: '#e74c3c' } } })
+```
+
+Presets: detective, scientist, farmer, builder, pilot, teacher, chef, student (one rig for all). The 16 expressions:
+neutral, smile, laugh, proud, curious, suspicious, thinking, confused, angry, scared, shocked, worried, sad, tired, wink,
+relieved. Sticktoon characters carry their own recipes for the names the FACS catalogue also uses (`expressions` on a
+character: face channels by name; they win for that character only).
 
 ## Changing the contract
 

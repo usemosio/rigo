@@ -68,3 +68,20 @@ test('sticktoon: four actors with different timings; changing one leaves the oth
   const shuffled = Object.fromEntries(order.map(n => [n, JSON.stringify(C.sample(n))]))
   for (const n of seq) assert.equal(JSON.stringify(A.sample(n)), shuffled[n], `frame ${n}`)
 })
+
+test('stick styles: every style is valid configuration, draws in Node without a canvas, and keeps full handling', async () => {
+  const { STICK_STYLES } = await import('../src/index.ts')
+  const { createFigure } = await import('../src/figure/three.ts')
+  for (const name of Object.keys(STICK_STYLES)) {
+    const spec = sticktoonCharacter(`s-${name}`, name as never)
+    const v = validateCharacter(spec)
+    assert.equal(v.ok, true, `${name}: ${v.diagnostics.map(d => d.message).join('; ')}`)
+    assert.equal(capabilities(spec).motionPath, 'handling', name)
+    const ev = evaluateScene(scene({ duration: 1, fps: 24, character: spec, start: { at: [0, 0] } }))
+    const fig = createFigure(ev.recipe, ev.rig); const s = ev.sample(10)
+    fig.apply(s.pose, { camera: undefined as never, t: s.t, frame: s.frame, world: s.world, sockets: s.sockets }); fig.dispose()
+  }
+  // Stop-motion and pixel styles hold poses (steps), the others move every frame.
+  assert.equal(sticktoonCharacter('p', 'paperCut').motion?.steps, 2)
+  assert.equal(sticktoonCharacter('c', 'cozy').motion, undefined)
+})

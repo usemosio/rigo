@@ -83,15 +83,18 @@ export function createCard(recipe: Recipe, rig: Rig): ActorAdapter {
   let drawnKey = ''
   const landmarks: Record<string, THREE.Vector3> = {}
 
+  // Pixel art: a fixed low-resolution canvas (one canvas pixel per `pixel` metres), magnified without smoothing.
+  const pixel = classic ? Number((costume as { figure?: { pixel?: number } }).figure?.pixel ?? 0) : 0
   function ensureCanvas(px: number) {
-    const want = BUCKETS.find(b => b >= px) ?? BUCKETS[BUCKETS.length - 1]
+    const want = pixel > 0 ? Math.round(cardH / pixel) : BUCKETS.find(b => b >= px) ?? BUCKETS[BUCKETS.length - 1]
     if (canvas && want === bucket) return
     const h = want, w = Math.round(want * cardW / cardH)
     const c = makeCanvas(w, h); if (!c) return
     canvas = c; bucket = want
     tex?.dispose()
     tex = new THREE.CanvasTexture(c.el as HTMLCanvasElement); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4
-    tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter
+    if (pixel > 0) { tex.generateMipmaps = false; tex.minFilter = THREE.NearestFilter; tex.magFilter = THREE.NearestFilter }
+    else { tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter }
     mat.map = tex; mat.needsUpdate = true; drawnKey = ''
   }
 
@@ -131,6 +134,12 @@ export function createCard(recipe: Recipe, rig: Rig): ActorAdapter {
     drawnKey = key
     if (classic) drawClassic(canvas.g, canvas.el.width, canvas.el.height, origin, base, right, camDir, (camera as THREE.OrthographicCamera).isOrthographicCamera ? null : camPos.clone())
     else draw(canvas.g, canvas.el.width, canvas.el.height, origin, base, right, camDir)
+    if (pixel > 0) {
+      // Hard pixel edges: every pixel is either fully drawn or empty.
+      const id = canvas.g.getImageData(0, 0, canvas.el.width, canvas.el.height), a = id.data
+      for (let i = 3; i < a.length; i += 4) a[i] = a[i] > 110 ? 255 : 0
+      canvas.g.putImageData(id, 0, 0)
+    }
     tex.needsUpdate = true
   }
 
@@ -143,7 +152,8 @@ export function createCard(recipe: Recipe, rig: Rig): ActorAdapter {
     const k = (p: V) => { if (!cam) return 1; const den = p.clone().sub(cam).dot(view); return den > 1e-3 ? pel.clone().sub(cam).dot(view) / den : 1 }
     const onPlane = (p: V) => (cam ? cam.clone().addScaledVector(p.clone().sub(cam), k(p)) : p.clone().addScaledVector(view, -p.clone().sub(pel).dot(view)))
     const P = (p: V): Pt => { const q = onPlane(p); return { x: (q.clone().sub(pel).dot(right) + cardW / 2) * s, y: (cardH - (q.y - base)) * s } }
-    drawSticktoon({ g, fig, costume, world: world!, face: pose!.face, dims: { pelvisHeight: d.pelvisHeight, gripDistance: d.gripDistance, footLength: d.footLength, headCenter: d.headCenter, height: H }, P, scale: p => s * k(p), depth: p => p.clone().sub(pel).dot(view), right, view })
+    if (pixel > 0) (g as CanvasRenderingContext2D).imageSmoothingEnabled = false
+    drawSticktoon({ g, fig, costume, t, world: world!, face: pose!.face, dims: { pelvisHeight: d.pelvisHeight, gripDistance: d.gripDistance, footLength: d.footLength, headCenter: d.headCenter, height: H }, P, scale: p => s * k(p), depth: p => p.clone().sub(pel).dot(view), right, view })
   }
   function draw(g: Ctx2, cw: number, ch: number, pel: V, base: number, right: V, view: V) {
     const w = world!, f = pose!.face

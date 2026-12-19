@@ -441,7 +441,15 @@ sticktoonCharacter('det2', 'detective', { costume: { coat: { color: '#264653' } 
 sticktoonCharacter('rina', { skin: '#c68863', costume: { coat: { kind: 'overalls', color: '#f4f1ea' }, hat: { kind: 'beanie', color: '#e74c3c' } } })
 ```
 
-Presets: detective, scientist, farmer, builder, pilot, teacher, chef, student (one rig for all). The 16 expressions:
+Presets: detective, scientist, farmer, builder, pilot, teacher, chef, student (one rig for all).
+
+**Stick-figure styles** (`STICK_STYLES`, usable by name in `sticktoonCharacter`): lineDark, lineLight, dotHead, beanieTee,
+caveman, cozy, noirHood, rubberHose, voxel, paperCut, sketch, raincoat, meme, pixel, silhouette, bold, tunic. Each is a
+`costume.figure` recipe: `body` ('garment' · 'stick' · 'solid' · 'block'), `head` ('circle' · 'dot' · 'cube'), `face`
+('dot' · 'pie' · 'big-eyes' · 'blank' · 'none'), `limbs` ('line' · 'hose'), `hands` ('dot' · 'glove' · 'mitt' · 'none'),
+`feet` ('oval' · 'shoe' · 'none'), colours and line widths, `boil` (hand-drawn line boil every N frames), `shadow`
+(paper cut-out) and `pixel` (metres per pixel). Styles with `steps` hold each pose N frames. `backdrop` is a suggested
+stage colour. The 16 expressions:
 neutral, smile, laugh, proud, curious, suspicious, thinking, confused, angry, scared, shocked, worried, sad, tired, wink,
 relieved. Sticktoon characters carry their own recipes for the names the FACS catalogue also uses (`expressions` on a
 character: face channels by name; they win for that character only).

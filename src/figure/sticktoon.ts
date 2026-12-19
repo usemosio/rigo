@@ -14,7 +14,13 @@ type Ctx2 = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 /** Costume of a Sticktoon Classic character (all colours are CSS colours). */
 export type SticktoonCostume = {
   readonly coat?: {
-    readonly kind?: 'suit' | 'labcoat' | 'chef' | 'overalls' | 'vest' | 'hoodie' | 'jacket' | 'tunic'
+    readonly kind?: 'suit' | 'labcoat' | 'chef' | 'overalls' | 'vest' | 'hoodie' | 'jacket' | 'tunic' | 'tee' | 'raincoat'
+    /** Hem height as a fraction of the full height with a hat (default 0.31; a raincoat 0.2, a tee 0.4). */
+    readonly length?: number
+    /** Spots on the fabric (fur tunic). */
+    readonly spots?: string
+    /** Belt colour (tunic). */
+    readonly belt?: string
     readonly color?: string
     /** Shirt colour seen at the collar (suit, labcoat, jacket) or the sleeves (overalls, vest). */
     readonly shirt?: string
@@ -34,11 +40,47 @@ export type SticktoonCostume = {
   }
   /** Garment below the hem. */
   readonly bottom?: { readonly kind: 'skirt' | 'shorts'; readonly color?: string } | null
-  readonly hat?: { readonly kind: 'fedora' | 'straw' | 'hardhat' | 'pilot' | 'chef' | 'beanie'; readonly color?: string; readonly band?: string } | null
-  readonly hair?: { readonly style: 'bun' | 'short' | 'curly' | 'tufts' | 'fringe' | 'none'; readonly color?: string } | null
+  readonly hat?: { readonly kind: 'fedora' | 'straw' | 'hardhat' | 'pilot' | 'chef' | 'beanie' | 'beret' | 'hood'; readonly color?: string; readonly band?: string } | null
+  readonly hair?: { readonly style: 'bun' | 'short' | 'curly' | 'tufts' | 'fringe' | 'messy' | 'sprout' | 'none'; readonly color?: string } | null
   readonly glasses?: string | null
   readonly moustache?: string | null
   readonly hijab?: string | null
+  readonly blush?: string | null
+  /** Stubble dots on the jaw (colour). */
+  readonly stubble?: string | null
+  /** 'auto' (default): brows only when an expression moves them; 'thick': always drawn, heavy. */
+  readonly brows?: 'auto' | 'thick'
+  /**
+   * How the figure itself is drawn: the construction of a stick-figure style as data.
+   * body: 'garment' (bean costume, default) · 'stick' (a spine line) · 'solid' (a filled silhouette with thick limbs) ·
+   * 'block' (a rectangular torso); head: 'circle' · 'dot' (filled ink, no face) · 'cube'; face: 'dot' · 'pie'
+   * (rubber-hose pie eyes) · 'big-eyes' (large white eyes, for dark heads) · 'blank' (a mask) · 'none'; limbs: 'line' ·
+   * 'hose' (no elbows or knees); hands: 'dot' · 'glove' · 'mitt' · 'none'; feet: 'oval' · 'shoe' · 'none'.
+   * Line quality: `boil` redraws a hand-drawn wobble every N frames (line boil), `shadow` gives a paper cut-out drop
+   * shadow, `pixel` (metres per pixel) draws pixel art.
+   */
+  readonly figure?: {
+    readonly body?: 'garment' | 'stick' | 'solid' | 'block'
+    readonly head?: 'circle' | 'dot' | 'cube'
+    readonly headFill?: string
+    readonly face?: 'dot' | 'pie' | 'big-eyes' | 'blank' | 'none'
+    readonly faceInk?: string
+    readonly ink?: string
+    readonly inkWidth?: number
+    readonly limbWidth?: number
+    readonly limbs?: 'line' | 'hose'
+    readonly limbColor?: string
+    readonly legColor?: string
+    readonly bodyColor?: string
+    readonly hands?: 'dot' | 'glove' | 'mitt' | 'none'
+    readonly handColor?: string
+    readonly feet?: 'oval' | 'shoe' | 'none'
+    readonly footColor?: string
+    readonly boil?: number
+    readonly wobble?: number
+    readonly shadow?: string
+    readonly pixel?: number
+  }
 }
 
 export type SticktoonFrame = {
@@ -56,6 +98,8 @@ export type SticktoonFrame = {
   readonly depth: (p: V) => number
   readonly right: V
   readonly view: V
+  /** Seconds (drives the line boil). */
+  readonly t?: number
 }
 
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
@@ -79,11 +123,14 @@ export function sticktoonCostume(parts: readonly PartSpec[], fig: FigureSpec): S
 
 export function drawSticktoon(fr: SticktoonFrame): void {
   const { g, fig, costume: C, world: w, face: f, dims: d, P, scale, depth, right, view } = fr
-  const ink = fig.outline?.color ?? '#151515'
+  const FS = C.figure ?? {}
+  const ink = FS.ink ?? fig.outline?.color ?? '#151515'
   const J = (k: string) => W(w[k].p)
   const r = fig.head.radius
-  const lineM = fig.outline?.width ?? 0.018 // ink line, metres
-  const limbM = fig.stroke?.width ?? 0.022 // limb line, metres
+  const lineM = FS.inkWidth ?? fig.outline?.width ?? 0.018 // ink line, metres
+  const limbM = FS.limbWidth ?? fig.stroke?.width ?? 0.022 // limb line, metres
+  const bodyK = FS.body ?? 'garment'
+  const minPx = FS.pixel ? 1 : 0
   const skin = fig.skin.color
   const coatK = C.coat?.kind ?? 'suit'
   const coatC = C.coat?.color ?? fig.materials.top?.color ?? '#a8703a'
@@ -99,14 +146,16 @@ export function drawSticktoon(fr: SticktoonFrame): void {
   const headQ = Q(w.head.q)
   const hc = J('head').add(v3(0, d.headCenter, 0).applyQuaternion(headQ))
   const ks = scale(chest)
-  const LW = lineM * ks, LIMB = limbM * ks
+  const LW = Math.max(minPx, lineM * ks), LIMB = Math.max(minPx, limbM * ks)
+  // Paper cut-out: every shape casts a soft shadow on the backdrop.
+  if (FS.shadow) { g.shadowColor = FS.shadow; g.shadowOffsetX = 0.04 * r * ks; g.shadowOffsetY = 0.05 * r * ks; g.shadowBlur = 0.06 * r * ks }
 
   // ---------------------------------------------------------------- garment geometry
   // Top of the garment just under the chin; hem below the hips along the spine (it leans with the body).
   const top3 = neckJ.clone().lerp(chest, 0.25)
   const spineDir = neckJ.clone().sub(pelvis).normalize()
   const T = d.height / 0.85 // full height with a hat: the head is 30 units of 100
-  const hemAbovePelvis = 0.31 * T - d.pelvisHeight
+  const hemAbovePelvis = (C.coat?.length ?? (coatK === 'raincoat' ? 0.2 : coatK === 'tee' ? 0.4 : coatK === 'tunic' ? 0.24 : 0.31)) * T - d.pelvisHeight
   const hem3 = pelvis.clone().addScaledVector(spineDir, hemAbovePelvis)
   const A = P(hem3), B = P(top3)
   const ax = { x: B.x - A.x, y: B.y - A.y }, alen = Math.hypot(ax.x, ax.y) || 1
@@ -152,6 +201,11 @@ export function drawSticktoon(fr: SticktoonFrame): void {
 
   const fillStroke = (p: Path2D, fill: string | null, width = LW) => { if (fill) { g.fillStyle = fill; g.fill(p) } if (width > 0) { g.lineWidth = width; g.strokeStyle = ink; g.stroke(p) } }
   const line = (pts: Pt[], width: number, color = ink) => { g.beginPath(); g.moveTo(pts[0].x, pts[0].y); for (const q of pts.slice(1)) g.lineTo(q.x, q.y); g.lineWidth = width; g.strokeStyle = color; g.stroke() }
+  // A limb stroke: ink only, or a coloured tube inside an ink outline (solid and block bodies, sleeves).
+  const limbStroke = (path: () => void, color: string | undefined) => {
+    if (color) { if (LW > 0) { g.beginPath(); path(); g.lineWidth = LIMB + 2 * LW; g.strokeStyle = ink; g.stroke() } g.beginPath(); path(); g.lineWidth = LIMB; g.strokeStyle = color; g.stroke() }
+    else { g.beginPath(); path(); g.lineWidth = LIMB; g.strokeStyle = ink; g.stroke() }
+  }
   const dot = (p: Pt, rad: number, color = ink) => { g.beginPath(); g.arc(p.x, p.y, Math.max(0.5, rad), 0, Math.PI * 2); g.fillStyle = color; g.fill() }
 
   type Item = { z: number; draw: () => void }
@@ -160,9 +214,13 @@ export function drawSticktoon(fr: SticktoonFrame): void {
   // ---------------------------------------------------------------- legs and feet
   const bottom = C.bottom
   for (const sd of ['L', 'R'] as const) {
-    const H = J(`hip.${sd}`), K = J(`knee.${sd}`), An = J(`ankle.${sd}`)
+    // A stick body has one hip point where the spine ends; other bodies hide the hips under the torso or garment.
+    const H = bodyK === 'stick' ? pelvis : J(`hip.${sd}`), K = J(`knee.${sd}`), An = J(`ankle.${sd}`)
     items.push({ z: 1000 + (depth(H) + depth(An)) / 2, draw: () => {
-      line([P(H), P(K), P(An)], LIMB)
+      const h2 = P(H), k2 = P(K), a2 = P(An)
+      if (FS.limbs === 'hose') { const c = { x: 2 * k2.x - (h2.x + a2.x) / 2, y: 2 * k2.y - (h2.y + a2.y) / 2 }; limbStroke(() => { g.moveTo(h2.x, h2.y); g.quadraticCurveTo(c.x, c.y, a2.x, a2.y) }, FS.legColor) }
+      else limbStroke(() => { g.moveTo(h2.x, h2.y); g.lineTo(k2.x, k2.y); g.lineTo(a2.x, a2.y) }, FS.legColor)
+      if (FS.feet === 'none') return
       // Foot: a flat black oval, longer in profile, pointing where the foot points.
       const toe = v3(0, 0, 1).applyQuaternion(Q(w[`ankle.${sd}`].q)); toe.y = 0; if (toe.lengthSq() < 1e-6) toe.copy(chestFwd); toe.normalize()
       const ground = An.clone(); ground.y = Math.max(0, An.y - 0.03 * d.height * 0.5)
@@ -170,8 +228,11 @@ export function drawSticktoon(fr: SticktoonFrame): void {
       const len = fl * (0.42 + 0.22 * Math.abs(fwdS)) * scale(ground), hgt = 0.032 * d.height * scale(ground)
       const c0 = P(ground), tipP = P(ground.clone().addScaledVector(toe, fl * 0.3))
       const off = { x: tipP.x - c0.x, y: tipP.y - c0.y }
-      g.beginPath(); g.ellipse(c0.x + off.x * 0.8, c0.y + off.y * 0.4 - hgt * 0.3, len, hgt, Math.atan2(off.y, Math.abs(off.x) + 1e-3) * 0.25 * Math.sign(off.x || 1), 0, Math.PI * 2)
-      g.fillStyle = ink; g.fill()
+      g.beginPath()
+      if (FS.feet === 'shoe') g.ellipse(c0.x + off.x * 1.0, c0.y + off.y * 0.4 - hgt * 0.7, len * 1.15, hgt * 1.6, Math.atan2(off.y, Math.abs(off.x) + 1e-3) * 0.25 * Math.sign(off.x || 1), 0, Math.PI * 2)
+      else g.ellipse(c0.x + off.x * 0.8, c0.y + off.y * 0.4 - hgt * 0.3, len, hgt, Math.atan2(off.y, Math.abs(off.x) + 1e-3) * 0.25 * Math.sign(off.x || 1), 0, Math.PI * 2)
+      g.fillStyle = FS.feet === 'shoe' ? FS.footColor ?? ink : ink; g.fill()
+      if (FS.feet === 'shoe' && LW > 0) { g.lineWidth = LW; g.strokeStyle = ink; g.stroke() }
     } })
   }
   if (bottom) items.push({ z: 999, draw: () => {
@@ -195,8 +256,8 @@ export function drawSticktoon(fr: SticktoonFrame): void {
     items.push({ z: behind ? chestDepth + 0.1 : Math.min(armDepth, chestDepth) - 0.06, draw: () => {
       // The arm leaves the garment just inside its edge, below the shoulder line.
       const s2 = P(S), lat = (s2.x - A.x) * nx + (s2.y - A.y) * ny
-      const edge = hw(0.84) * 1.0, along = alen * 0.84
-      const p0 = { x: A.x + ux * along + nx * clamp(lat, -edge, edge), y: A.y + uy * along + ny * clamp(lat, -edge, edge) }
+      const edge = bodyK === 'stick' ? 0 : bodyK === 'solid' ? hw(0.84) * 0.5 : bodyK === 'block' ? hw(0.84) * 0.85 : hw(0.84) * 1.0, along = alen * (bodyK === 'stick' ? 0.92 : 0.84)
+      const p0 = bodyK === 'stick' ? P(neckJ.clone().lerp(chest, 0.45)) : { x: A.x + ux * along + nx * clamp(lat, -edge, edge), y: A.y + uy * along + ny * clamp(lat, -edge, edge) }
       let e2 = P(E), w2 = P(Wr), h2 = P(hand)
       // Hanging arms splay out from the body with clear space between (the classic stick-cartoon rest); an arm
       // that holds, reaches or gestures keeps its true hand position, so props stay in the hand.
@@ -210,21 +271,50 @@ export function drawSticktoon(fr: SticktoonFrame): void {
       // A soft curve through the elbow (quadratic whose midpoint is the elbow).
       const c0 = { x: 2 * e2.x - (p0.x + w2.x) / 2, y: 2 * e2.y - (p0.y + w2.y) / 2 }
       const outS = Math.sign(lat || (sd === 'L' ? -1 : 1))
-      const c = { x: c0.x + nx * outS * 0.12 * R, y: c0.y + ny * outS * 0.12 * R }
-      g.beginPath(); g.moveTo(p0.x, p0.y); g.quadraticCurveTo(c.x, c.y, w2.x, w2.y); g.lineTo(h2.x, h2.y)
-      g.lineWidth = LIMB; g.strokeStyle = ink; g.stroke()
+      const bow = FS.limbs === 'hose' ? 0.3 : bodyK === 'stick' ? 0.04 : 0.12
+      const c = { x: c0.x + nx * outS * bow * R, y: c0.y + ny * outS * bow * R }
+      limbStroke(() => { g.moveTo(p0.x, p0.y); g.quadraticCurveTo(c.x, c.y, w2.x, w2.y); g.lineTo(h2.x, h2.y) }, FS.limbColor)
       if (C.coat?.cuffs) { const k = 0.82, q = { x: lerp(lerp(p0.x, c.x, k), lerp(c.x, w2.x, k), k), y: lerp(lerp(p0.y, c.y, k), lerp(c.y, w2.y, k), k) }; const tx = w2.x - q.x, ty = w2.y - q.y, tl = Math.hypot(tx, ty) || 1; for (const o of [0, 0.35]) { const m = { x: lerp(q.x, w2.x, o), y: lerp(q.y, w2.y, o) }; line([{ x: m.x - ty / tl * 0.07 * R, y: m.y + tx / tl * 0.07 * R }, { x: m.x + ty / tl * 0.07 * R, y: m.y - tx / tl * 0.07 * R }], LIMB * 1.4, C.coat.cuffs) } }
       // Short sleeve cap at the shoulder (t-shirt under overalls or a vest).
-      if ((coatK === 'overalls' || coatK === 'vest') && !back) {
-        const sc = C.coat?.shirt ?? '#c0392b', q = { x: lerp(p0.x, c.x, 0.32), y: lerp(p0.y, c.y, 0.32) }
+      if ((coatK === 'overalls' || coatK === 'vest' || coatK === 'tee') && !back) {
+        const sc = coatK === 'tee' ? coatC : C.coat?.shirt ?? '#c0392b', q = { x: lerp(p0.x, c.x, 0.32), y: lerp(p0.y, c.y, 0.32) }
         const sp = new Path2D(); sp.ellipse(lerp(p0.x, q.x, 0.5), lerp(p0.y, q.y, 0.5), 0.17 * R, 0.13 * R, Math.atan2(q.y - p0.y, q.x - p0.x), 0, Math.PI * 2); fillStroke(sp, sc)
       }
-      dot(h2, 0.0225 * d.height / 0.85 * scale(hand))
+      const hr = 0.0225 * d.height / 0.85 * scale(hand)
+      if (FS.hands === 'none') return
+      if (FS.hands === 'glove' || FS.hands === 'mitt') {
+        // A white cartoon glove: palm, thumb and cuff (a mitt is the palm alone), turned along the forearm.
+        const a = Math.atan2(h2.y - w2.y, h2.x - w2.x), hc2 = FS.handColor ?? '#ffffff', k = FS.hands === 'glove' ? 1.9 : 1.5
+        g.save(); g.translate(h2.x, h2.y); g.rotate(a)
+        const palm = new Path2D(); palm.ellipse(hr * 0.4, 0, hr * k * 0.95, hr * k * 0.8, 0, 0, Math.PI * 2)
+        if (FS.hands === 'glove') { palm.ellipse(hr * 0.3, -hr * k * 0.75 * outS, hr * 0.6, hr * 0.42, -0.6 * outS, 0, Math.PI * 2); const cuff = new Path2D(); cuff.ellipse(-hr * 1.15, 0, hr * 0.55, hr * 1.05, 0, 0, Math.PI * 2); for (const pth of [cuff, palm]) fillStroke(pth, null, LW * 1.6); for (const pth of [cuff, palm]) fillStroke(pth, hc2, 0) }
+        else fillStroke(palm, hc2)
+        g.restore()
+      } else dot(h2, hr, FS.handColor ?? ink)
     } })
   }
 
+  // ---------------------------------------------------------------- body without a garment
+  if (bodyK === 'stick') items.push({ z: chestDepth, draw: () => {
+    // A single spine line from under the chin to the hips (the legs start at the hips).
+    const top = P(neckJ.clone().lerp(chest, 0.1)), mid = P(chest), bot = P(pelvis)
+    limbStroke(() => { g.moveTo(top.x, top.y); g.quadraticCurveTo(mid.x, mid.y, bot.x, bot.y) }, FS.limbColor)
+  } })
+  else if (bodyK === 'solid' || bodyK === 'block') items.push({ z: chestDepth, draw: () => {
+    // A filled torso: tapered (solid silhouette) or rectangular (block figures).
+    const top = P(neckJ.clone().lerp(chest, 0.15)), bot = P(pelvis.clone().addScaledVector(spineDir, bodyK === 'solid' ? -0.07 : -0.03))
+    const vx = top.x - bot.x, vy = top.y - bot.y, vl = Math.hypot(vx, vy) || 1, px = -vy / vl, py = vx / vl
+    // The bottom covers the hip joints, so the legs grow out of the torso without a gap.
+    const hipHalf = Math.abs((P(J('hip.L')).x - P(J('hip.R')).x)) / 2 + LIMB * 0.5
+    const wTop = (bodyK === 'block' ? 0.42 : 0.36) * R * widthK, wBot = Math.max((bodyK === 'block' ? 0.42 : 0.3) * R * widthK, hipHalf)
+    const p = new Path2D()
+    if (bodyK === 'block') { p.moveTo(top.x - px * wTop, top.y - py * wTop); p.lineTo(top.x + px * wTop, top.y + py * wTop); p.lineTo(bot.x + px * wBot, bot.y + py * wBot); p.lineTo(bot.x - px * wBot, bot.y - py * wBot); p.closePath() }
+    else { p.moveTo(top.x - px * wTop, top.y - py * wTop); p.quadraticCurveTo(top.x - px * wTop * 1.15 - vx * 0.1, top.y - py * wTop * 1.15 - vy * 0.1, top.x, top.y + vy / vl * wTop * 0.2); p.quadraticCurveTo(top.x + px * wTop * 1.15 - vx * 0.1, top.y + py * wTop * 1.15 - vy * 0.1, top.x + px * wTop, top.y + py * wTop); p.lineTo(bot.x + px * wBot, bot.y + py * wBot); p.quadraticCurveTo(bot.x - vx / vl * wBot, bot.y - vy / vl * wBot, bot.x - px * wBot, bot.y - py * wBot); p.closePath() }
+    fillStroke(p, FS.bodyColor ?? '#ffffff', LW)
+  } })
+
   // ---------------------------------------------------------------- garment
-  items.push({ z: chestDepth, draw: () => {
+  if (bodyK === 'garment') items.push({ z: chestDepth, draw: () => {
     const path = coatPath()
     // Backpack behind the body (seen at the side away from the face), straps on the front.
     if (C.coat?.backpack && Math.abs(sinP) > 0.15) {
@@ -235,6 +325,9 @@ export function drawSticktoon(fr: SticktoonFrame): void {
     fillStroke(path, baseC, 0)
     g.save(); g.clip(path)
     const cl = (u: number) => center(u, frontOff(u))
+    if (C.coat?.spots) for (let i = 0; i < 14; i++) { const n1 = Math.sin(i * 12.9898) * 43758.5453, n2 = Math.sin(i * 78.233) * 43758.5453; const pt = center((n1 - Math.floor(n1)) * 0.95, ((n2 - Math.floor(n2)) * 2 - 1) * hw(0.5)); const sp = new Path2D(); sp.ellipse(pt.x, pt.y, 0.07 * R, 0.05 * R, i, 0, Math.PI * 2); g.fillStyle = C.coat.spots; g.fill(sp) }
+    if (C.coat?.belt || coatK === 'tunic' || coatK === 'raincoat') { const b0 = at(0.45, -1.3), b1 = at(0.45, 1.3); line([b0, b1], 0.1 * R, C.coat?.belt ?? shadeC(coatC)); line([at(0.41, -1.3), at(0.41, 1.3)], LW * 0.5); line([at(0.49, -1.3), at(0.49, 1.3)], LW * 0.5) }
+    if (coatK === 'raincoat' && !back) { line([cl(uH), cl(-0.1)], LW * 0.8); for (let i = 0; i < 4; i++) dot(center(uH * 0.85 - i * 0.22, frontOff(0.5) + 0.12 * R), 0.045 * R, shadeC(coatC)) }
     if (!back) {
       const comp = clamp(cosP, 0.2, 1) // panels narrow as the body turns
       if (coatK === 'suit' || coatK === 'labcoat' || coatK === 'jacket') {
@@ -302,7 +395,15 @@ export function drawSticktoon(fr: SticktoonFrame): void {
   items.push({ z: depth(hc) - 0.3, draw: () => drawHead(fr, hc, headQ, LW, ink) })
 
   items.sort((a, b) => b.z - a.z)
-  for (const it of items) it.draw()
+  // Line boil: a hand-drawn figure is redrawn a little differently every few frames (each part shifts and turns by
+  // a seeded amount that changes only when the boil frame changes, so a held pose keeps its wobble steady).
+  const boil = FS.boil ? Math.floor((fr.t ?? 0) * 24 / FS.boil) : -1
+  const amp = (FS.wobble ?? 0.5) * 0.035 * r * ks
+  items.forEach((it, i) => {
+    if (boil < 0) { it.draw(); return }
+    const n = (k: number) => { const x = Math.sin(boil * 127.1 + i * 311.7 + k * 74.7) * 43758.5453; return (x - Math.floor(x)) * 2 - 1 }
+    g.save(); g.translate(n(1) * amp, n(2) * amp); it.draw(); g.restore()
+  })
 }
 
 function shadeC(c: string): string {
@@ -330,42 +431,55 @@ function drawHead(fr: SticktoonFrame, hc: V, q: THREE.Quaternion, LW: number, in
     const th = Math.asin(clamp(u, -0.95, 0.95)), a = th + 0.75 * yaw
     return { x: R * 0.92 * Math.sin(clamp(a, -1.3, 1.3)), y: -v * R * Math.cos(pitch) - Math.sin(pitch) * R * 0.5, vis: Math.cos(th + yaw), fore: clamp(Math.cos(a) + 0.35, 0.35, 1) }
   }
-  const hair = C.hair, hat = C.hat
+  const FS = C.figure ?? {}
+  const hijabC = C.hijab ?? (C.hat?.kind === 'hood' ? C.hat.color ?? '#e8b23a' : null)
+  const headFill = FS.headFill ?? fig.skin.color
+  const hair = C.hair, hat = C.hat?.kind === 'hood' ? null : C.hat
   const hairC = hair?.color ?? '#1b1b1b'
   const turnS = Math.sin(yaw) // + faces screen right
 
   // Behind the head: hijab drape, bun (when the hair sits behind), curly volume.
-  if (C.hijab) {
+  if (hijabC) {
     // One silhouette (head cover + drape over the shoulders): ink all pieces first, then fill them, so no inner lines.
     const cap = circle(0, -0.05 * R, R * 1.14), drape = new Path2D()
     drape.moveTo(-R * 1.08, R * 0.1); drape.quadraticCurveTo(-R * 1.3, R * 1.2, -R * 0.55, R * 1.5); drape.lineTo(R * 0.55, R * 1.5); drape.quadraticCurveTo(R * 1.3, R * 1.2, R * 1.08, R * 0.1); drape.closePath()
     for (const p of [cap, drape]) fill(p, null, LW * 2)
-    for (const p of [cap, drape]) fill(p, C.hijab, 0)
+    for (const p of [cap, drape]) fill(p, hijabC, 0)
   }
-  if (hair?.style === 'curly' && !C.hijab) { const cs = Array.from({ length: 11 }, (_, i) => { const a = Math.PI * (1.02 + (i / 10) * 0.96); return circle(Math.cos(a) * R * 0.98, Math.sin(a) * R * 0.98, R * 0.24) }); for (const p of cs) fill(p, null, LW * 2); for (const p of cs) fill(p, hairC, 0) }
-  if (hair?.style === 'tufts' && !C.hijab) { const ts = [-1, 1].flatMap(s => [[0, 0], [0.1, 0.18], [-0.05, 0.3]].map(([dx, dy]) => circle(s * R * (0.98 + dx), -R * 0.18 + dy * R, R * 0.15))); for (const p of ts) fill(p, null, LW * 2); for (const p of ts) fill(p, hairC, 0) }
+  if (hair?.style === 'curly' && !hijabC) { const cs = Array.from({ length: 11 }, (_, i) => { const a = Math.PI * (1.02 + (i / 10) * 0.96); return circle(Math.cos(a) * R * 0.98, Math.sin(a) * R * 0.98, R * 0.24) }); for (const p of cs) fill(p, null, LW * 2); for (const p of cs) fill(p, hairC, 0) }
+  if (hair?.style === 'tufts' && !hijabC) { const ts = [-1, 1].flatMap(s => [[0, 0], [0.1, 0.18], [-0.05, 0.3]].map(([dx, dy]) => circle(s * R * (0.98 + dx), -R * 0.18 + dy * R, R * 0.15))); for (const p of ts) fill(p, null, LW * 2); for (const p of ts) fill(p, hairC, 0) }
 
-  // Head.
-  const head = circle(0, 0, R)
-  fill(head, C.hijab ? null : fig.skin.color, 0)
-  if (C.hijab) { const fo = new Path2D(); fo.ellipse(turnS * R * 0.22, R * 0.08, R * (0.8 - 0.15 * Math.abs(turnS)), R * 0.86, 0, 0, Math.PI * 2); if (!back) fill(fo, fig.skin.color, LW * 0.9); else { g.fillStyle = C.hijab; g.fill(head) } }
+  // Head: a circle, a filled ink dot (no face), or a cube.
+  if (FS.head === 'dot') { dot(0, 0, R * 0.9, FS.headFill ?? ink); g.restore(); return }
+  let head = circle(0, 0, R)
+  if (FS.head === 'cube') { head = new Path2D(); head.roundRect(-R * 0.92, -R * 0.92, R * 1.84, R * 1.84, R * 0.1) }
+  fill(head, hijabC ? null : headFill, 0)
+  if (hijabC) { const fo = new Path2D(); fo.ellipse(turnS * R * 0.22, R * 0.08, R * (0.8 - 0.15 * Math.abs(turnS)), R * 0.86, 0, 0, Math.PI * 2); if (!back) fill(fo, headFill, LW * 0.9); else { g.fillStyle = hijabC; g.fill(head) } }
   // Hair inside the head outline (cap of hair, fringe), clipped to the head.
-  if (hair && hair.style !== 'none' && !C.hijab) {
+  if (hair && hair.style !== 'none' && hair.style !== 'sprout' && !hijabC) {
     g.save(); g.clip(head)
     const hp = new Path2D(), line0 = back ? 0.62 : hair.style === 'fringe' ? -0.28 : -0.42
     hp.moveTo(-R * 1.2, line0 * R + turnS * 0.2 * R); hp.quadraticCurveTo(turnS * R * 0.6, (line0 - 0.28) * R, R * 1.2, line0 * R - turnS * 0.2 * R)
     hp.lineTo(R * 1.2, -R * 1.3); hp.lineTo(-R * 1.2, -R * 1.3); hp.closePath()
     g.fillStyle = hairC; g.fill(hp); g.restore()
   }
-  fill(head, null, C.hijab && !back ? 0 : LW)
-  if (hair?.style === 'bun' && !C.hijab) { const bx = back ? 0 : -turnS * R * 0.4; const bp = circle(bx - R * 0.15, -R * 1.02, R * 0.36); fill(bp, hairC) }
+  fill(head, null, hijabC && !back ? 0 : LW)
+  if (hair?.style === 'messy' && !hijabC) {
+    // Scribbled hair: seeded strokes fanning out of the crown.
+    for (let i = 0; i < 18; i++) { const n = Math.sin(i * 91.7) * 4375.5, u = n - Math.floor(n), a = Math.PI * (1.08 + 0.84 * (i / 17)) + (u - 0.5) * 0.12, l = R * (0.22 + 0.28 * u); line([{ x: Math.cos(a) * R * 0.86, y: Math.sin(a) * R * 0.86 }, { x: Math.cos(a + 0.18 * (u - 0.5)) * (R + l), y: Math.sin(a + 0.18 * (u - 0.5)) * (R + l) }], LW * 0.75, hairC) }
+  }
+  if (hair?.style === 'sprout' && !hijabC) for (const sd of [-1, 1]) { g.beginPath(); g.moveTo(sd * R * 0.08 + turnS * R * 0.2, -R * 0.98); g.quadraticCurveTo(sd * R * 0.05 + turnS * R * 0.2, -R * 1.38, sd * R * 0.32 + turnS * R * 0.2, -R * 1.42); g.lineWidth = LW * 0.9; g.strokeStyle = hairC; g.stroke() }
+  if (hair?.style === 'bun' && !hijabC) { const bx = back ? 0 : -turnS * R * 0.4; const bp = circle(bx - R * 0.15, -R * 1.02, R * 0.36); fill(bp, hairC) }
 
-  // Face.
-  if (!back) {
+  // Face (its own ink colour on dark heads).
+  const outlineInk = ink
+  ink = FS.faceInk ?? ink
+  const faceStyle = FS.face ?? 'dot'
+  if (!back && faceStyle !== 'none' && faceStyle !== 'blank') {
     const ey = 0.16, sp = 0.304, er = 0.078 * R
     const lidL = f['lid.L'] ?? 0, lidR = f['lid.R'] ?? 0, sq = f.squint ?? 0, sm = f.smile ?? 0
     const gx = clamp(f['eye.x'] ?? 0, -1, 1) * R * 0.05, gy = -clamp(f['eye.y'] ?? 0, -1, 1) * R * 0.04
-    const browOn = Math.abs(f['brow.L'] ?? 0) > 0.2 || Math.abs(f['brow.R'] ?? 0) > 0.2 || Math.abs(f.browAngle ?? 0) > 0.2
+    const browOn = C.brows === 'thick' || Math.abs(f['brow.L'] ?? 0) > 0.2 || Math.abs(f['brow.R'] ?? 0) > 0.2 || Math.abs(f.browAngle ?? 0) > 0.2
     const eyes: { e: ReturnType<typeof feat>; sd: number }[] = []
     for (const sd of [1, -1] as const) { const e = feat(sd * sp, ey); if (e.vis > 0.05) eyes.push({ e, sd }) }
     for (const { e, sd } of eyes) {
@@ -378,6 +492,16 @@ function drawHead(fr: SticktoonFrame, hc: V, q: THREE.Quaternion, LW: number, in
         line([{ x: x - dir * wR, y: y - er * 1.1 }, { x: x + dir * wR * 0.6, y }, { x: x - dir * wR, y: y + er * 1.1 }], LW * 0.9)
       } else if (lid > 0.75) { // closed, relaxed: ◡
         g.beginPath(); g.moveTo(x - wR, y - er * 0.2); g.quadraticCurveTo(x, y + er * 1.3, x + wR, y - er * 0.2); g.lineWidth = LW * 0.9; g.strokeStyle = ink; g.stroke()
+      } else if (faceStyle === 'pie' || faceStyle === 'big-eyes') {
+        // Pie eyes (tall white ovals, black pupils with a wedge cut) or big round white eyes on a dark face.
+        const pie = faceStyle === 'pie', open = clamp(1 - lid, 0.15, 1.2)
+        const ex2 = pie ? er * 2.1 * e.fore : er * 2.6 * e.fore, ey2 = (pie ? er * 3.1 : er * 2.6) * open
+        g.beginPath(); g.ellipse(x, y, ex2, ey2, 0, 0, Math.PI * 2); g.fillStyle = '#ffffff'; g.fill(); if (pie) { g.lineWidth = LW * 0.8; g.strokeStyle = outlineInk; g.stroke() }
+        const px2 = x + gx * 2 + turnS * ex2 * 0.25, py2 = y + gy * 2 + ey2 * (pie ? 0.2 : 0)
+        g.beginPath()
+        if (pie) { g.moveTo(px2, py2); g.ellipse(px2, py2, ex2 * 0.62, ey2 * 0.6, 0, -Math.PI * 0.32, Math.PI * 1.32); g.closePath() }
+        else g.ellipse(px2, py2, ex2 * 0.45, Math.min(ey2, ex2) * 0.45, 0, 0, Math.PI * 2)
+        g.fillStyle = '#111111'; g.fill()
       } else {
         const open = clamp(1 - lid, 0.25, 1.3)
         g.beginPath(); g.ellipse(x, y, er * e.fore, er * (0.55 + 0.45 * open) * (1 + 0.25 * clamp(-(f.pupil ?? 1) + 1, 0, 1)), 0, 0, Math.PI * 2); g.fillStyle = ink; g.fill()
@@ -390,12 +514,14 @@ function drawHead(fr: SticktoonFrame, hc: V, q: THREE.Quaternion, LW: number, in
           // ang > 0 angry (inner end down), ang < 0 worried (inner end up); a raised brow arches.
           const yIn = b.y + ang * er * 1.2, yOut = b.y - ang * er * 0.4
           g.beginPath(); g.moveTo(b.x + inner * bw * 0.5 * -1, yOut); g.quadraticCurveTo(b.x, b.y - (raise > 0.5 ? er * 1.2 : er * 0.3), b.x + inner * bw * 0.5, yIn)
-          g.lineWidth = LW * 0.85; g.strokeStyle = ink; g.stroke()
+          g.lineWidth = LW * (C.brows === 'thick' ? 2.2 : 0.85); g.strokeStyle = ink; g.stroke()
         }
       }
       if (C.glasses) { const gp = new Path2D(), gw = er * 3.4 * e.fore, gh = er * 2.6; gp.roundRect(x - gw, y - gh, gw * 2, gh * 2, er * 1.1); fill(gp, null, LW * 0.8) }
     }
     if (C.glasses && eyes.length === 2) { const [a, b] = eyes.map(o => o.e).sort((p, q) => p.x - q.x); line([{ x: a.x + er * 3.4 * a.fore, y: a.y }, { x: b.x - er * 3.4 * b.fore, y: b.y }], LW * 0.8) }
+    if (C.blush) for (const sd of [1, -1]) { const b = feat(sd * 0.5, -0.12); if (b.vis > 0.1) { g.save(); g.globalAlpha = 0.55; g.beginPath(); g.ellipse(b.x, b.y, R * 0.14 * b.fore, R * 0.08, 0, 0, Math.PI * 2); g.fillStyle = C.blush; g.fill(); g.restore() } }
+    if (C.stubble) for (let i = 0; i < 26; i++) { const n1 = Math.sin(i * 12.9898) * 43758.5453, n2 = Math.sin(i * 78.233) * 43758.5453, u = (n1 - Math.floor(n1)) * 1.2 - 0.6, v = -0.42 - (n2 - Math.floor(n2)) * 0.38; if (u * u + v * v > 0.8) continue; const sp2 = feat(u, v); if (sp2.vis > 0.05) dot(sp2.x, sp2.y, R * 0.018, C.stubble) }
     // Mouth.
     const m = feat(0, -0.21)
     if (m.vis > -0.4) {
@@ -432,6 +558,7 @@ function drawHead(fr: SticktoonFrame, hc: V, q: THREE.Quaternion, LW: number, in
     }
   }
 
+  ink = outlineInk
   // Hat on top (the brim covers the top of the head).
   if (hat) {
     const hc2 = hat.color ?? '#a8703a', band = hat.band ?? shadeC(hc2)
@@ -471,6 +598,9 @@ function drawHead(fr: SticktoonFrame, hc: V, q: THREE.Quaternion, LW: number, in
       for (const p of puffs) fill(p, hc2, 0)
       const bnd = new Path2D(); bnd.rect(-R * 0.78, by - R * 0.5, R * 1.56, R * 0.55); fill(bnd, hc2)
       for (const x of [-0.35, 0, 0.35]) line([{ x: x * R, y: by - R * 0.85 }, { x: x * R, y: by - R * 0.6 }], LW * 0.7)
+    } else if (hat.kind === 'beret') {
+      const bp = new Path2D(); bp.ellipse(turnS * R * 0.15 - R * 0.1, -R * 0.82, R * 1.02, R * 0.36, -0.15, 0, Math.PI * 2); fill(bp, hc2)
+      const nub = circle(turnS * R * 0.1 - R * 0.05, -R * 1.18, R * 0.07); fill(nub, hc2)
     } else if (hat.kind === 'beanie') {
       const bp = new Path2D(); bp.moveTo(-R * 1.0, -R * 0.45); bp.bezierCurveTo(-R * 1.0, -R * 1.45, R * 1.0, -R * 1.45, R * 1.0, -R * 0.45); bp.closePath(); fill(bp, hc2)
       const cuff = new Path2D(); cuff.rect(-R * 1.02, -R * 0.62, R * 2.04, R * 0.22); fill(cuff, band)

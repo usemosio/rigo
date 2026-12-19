@@ -12,6 +12,11 @@ First public alpha candidate. MIT license.
 - Sticktoon Classic (`sticktoonCharacter`, `look.card.style: 'classic'`): a clean vector stick-cartoon drawn from the
   rig, eight costume presets on one rig, the 16-expression set, magnifier prop look. Card points follow the camera ray
   (painted hands land on 3D grips) and the card stands at the body part nearest the camera.
+- Stick-figure styles (`STICK_STYLES`, 17 recipes on one rig: hollow-head line figures dark and light, dot head,
+  beanie and tee, caveman, cozy storybook, noir hood, rubber hose, voxel, paper cut-out, pen sketch, raincoat, meme,
+  pixel art, white silhouette, bold explainer, period tunic). Card figures gain body kinds (stick, solid, block), head
+  kinds (dot, cube), faces (pie eyes, big eyes, blank mask, none), hose limbs, gloves, mitts, shoes, line boil, paper
+  drop shadow and pixel-art rendering.
 - `postures`: crouch and sit as timed cues with planted feet.
 - Characters may carry their own expression recipes (`expressions`); built-in names gain smile, suspicious, thinking,
   scared, shocked, worried and tired. A built-in expression without an end now lasts 1.2 s (it was silently ignored).

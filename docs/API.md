@@ -326,7 +326,7 @@ renders and seeks stay deterministic.
 - `head` gestures, `acting: 'cartoon'`, and `listen`.
 
 **2. Creative parameters.** Adjust how it moves.
-- Acting: `energy`, `timing: 'snappy' | 'smooth'`, `overlap`, custom `poses`, `keywords`, `talk` cycles, `accents`
+- Acting: `energy`, `timing: 'snappy' | 'smooth' | 'elastic'` (elastic: rubber-hose anticipation, whip, squash on impact, springy recovery), `overlap`, custom `poses`, `keywords`, `talk` cycles, `accents`
   and `faceLife`.
 - Expressions: `amount`; custom `aus` (Action Unit weights, `_L` / `_R` for one side); catalog beats with their own
   envelopes.

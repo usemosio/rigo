@@ -19,6 +19,8 @@ import { actingProblems, cartoonActing, type ActingOptions } from '../acting/car
 import { WALK_STYLES, walkStyleLayer, type WalkStyle, type WalkStyleName } from '../acting/walk.ts'
 import { CARTOON_WALK, cartoonWalk } from '../acting/cartoon-walk.ts'
 import { applyPosture, postureProblems, type PostureCue } from '../acting/posture.ts'
+import { applyTwoHands, twoHandProblems, type CarryCue, type PullCue, type TwoHandObject } from '../acting/two-hands.ts'
+export type { CarryCue, PullCue } from '../acting/two-hands.ts'
 export { POSTURE_KINDS, type PostureCue } from '../acting/posture.ts'
 import { applyFacs, headAt, isFacialExpression, unknownAus, FACIAL_EXPRESSIONS, HEAD_GESTURES, HEAD_GESTURE_NAMES, headGestureDuration, type FacsCue, type HeadCue } from '../acting/facs.ts'
 export { AU_CHANNELS, FACIAL_EXPRESSIONS, FACIAL_EXPRESSION_NAMES, HEAD_GESTURES, HEAD_GESTURE_NAMES, facsToChannels } from '../acting/facs.ts'
@@ -111,6 +113,8 @@ export type Walk = {
   readonly at: number
   /** Which way to face after arriving (world yaw, radians; 0 = towards the default camera). */
   readonly face?: number
+  /** 'walk' (default) or 'run' (a jog: faster steps, bigger arm swing, more lean). */
+  readonly pace?: 'walk' | 'run'
 }
 
 /** Look at a point, an object id, 'camera', or another actor (multi-actor scenes; the gaze follows them as they move). */
@@ -187,6 +191,10 @@ export type SceneSpec = {
   readonly poseKeys?: readonly PoseKeys[]
   /** Crouch or sit for a while: the pelvis drops, the trunk leans, the feet stay planted (see PostureCue). */
   readonly postures?: readonly PostureCue[]
+  /** Carry an object with both hands: pick it up, carry it (walks may happen meanwhile), put it down (see CarryCue). */
+  readonly carries?: readonly CarryCue[]
+  /** Pull a vertical rope hand over hand (see PullCue). */
+  readonly pulls?: readonly PullCue[]
   /** 'auto' (default): natural blinking; or the blink times in seconds; or false. */
   readonly blinks?: 'auto' | readonly number[] | false
   readonly speech?: readonly SpeechLine[]
@@ -372,6 +380,7 @@ function checkActor(spec: SceneSpec, a: ActorSpec, where: string, fail: (m: stri
   for (let k = 1; k < heads.length; k++) { const p = heads[k - 1], q = heads[k]; if (p.h.at + headGestureDuration(p.h) > q.h.at + 1e-9) fail(`${at(`head[${p.i}]`)} (${p.h.gesture}, until ${(p.h.at + headGestureDuration(p.h)).toFixed(2)} s) and ${at(`head[${q.i}]`)} overlap; one head gesture at a time: start the second later or speed the first up`) }
   for (const [i, k] of (a.faceKeys ?? []).entries()) { if (typeof k.channel !== 'string' || !k.keys?.length) fail(`${at(`faceKeys[${i}]`)} needs a channel and at least one key`); for (let j = 1; j < k.keys.length; j++) if (!(k.keys[j][0] > k.keys[j - 1][0])) fail(`${at(`faceKeys[${i}]`)}.keys must be in increasing time order`) }
   { const bad = postureProblems((a as { postures?: readonly PostureCue[] }).postures ?? [], spec.duration); if (bad.length) fail(bad.map(b => at(b)).join('; ')) }
+  { const x = a as { carries?: readonly CarryCue[]; pulls?: readonly PullCue[] }; const bad = twoHandProblems(x.carries ?? [], x.pulls ?? [], (spec.objects ?? []) as unknown as TwoHandObject[], spec.duration); if (bad.length) fail(bad.map(b => at(b)).join('; ')) }
   for (const [i, k] of (a.poseKeys ?? []).entries()) { if (typeof k.joint !== 'string' || !k.keys?.length) fail(`${at(`poseKeys[${i}]`)} needs a joint and at least one key`); for (let j = 1; j < k.keys.length; j++) if (!(k.keys[j][0] > k.keys[j - 1][0])) fail(`${at(`poseKeys[${i}]`)}.keys must be in increasing time order`) }
   if ((a as ActorSpec).listen !== undefined && !actors) fail(`${at('listen')}: listening reacts to other actors; this is a single-actor scene`)
   for (const [i, l] of (a.looks ?? []).entries()) { inTime(at(`looks[${i}]`), l.start, l.end); ref(at(`looks[${i}].at`), l.at) }
@@ -398,6 +407,8 @@ export type ActorSpec = {
   readonly faceKeys?: readonly FaceKeys[]
   readonly poseKeys?: readonly PoseKeys[]
   readonly postures?: readonly PostureCue[]
+  readonly carries?: readonly CarryCue[]
+  readonly pulls?: readonly PullCue[]
   /**
    * Multi-actor scenes: listen while others speak. The listener looks at whoever is speaking (unless a look of yours
    * covers that time), gives small nods at the ends of their phrases and a brow flash at their questions. Your own
@@ -564,7 +575,7 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   const walks = sc.walks ?? []
   const first = walks[0]
   if (walks.some(w => isActorRef(w.to))) throw new Error('scene: walks towards actors are resolved by evaluateWorld()')
-  const extra: WalkSegment[] = walks.slice(1).map(w => ({ to: w.to === 'table' ? undefined : w.to as FloorPoint, at: w.at * fps, face: w.face }))
+  const extra: WalkSegment[] = walks.slice(1).map(w => ({ to: w.to === 'table' ? undefined : w.to as FloorPoint, at: w.at * fps, face: w.face, ...(w.pace === 'run' ? { run: true } : {}) }))
   const basic = caps.motionPath === 'basic'
   // Motion plans are cached by what moves the body (the rig's measurements and joints, and the scene's motion
   // fields), so an appearance-only change (colours, hair, clothing look) reuses the plan instead of planning again.
@@ -576,7 +587,7 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   const perf = cached ?? (basic ? basicMotion(sc, rig, recipe, viewer, pointOf) : handlingPerformance(rig, {
     fps, frames, seed: sc.seed ?? 1, start, startHeading: sc.start?.facing,
     stand: first ? (first.to === 'table' ? 'auto' : first.to as FloorPoint) : start,
-    walkAt: first ? first.at * fps : 0, face: first?.face, walks: extra,
+    walkAt: first ? first.at * fps : 0, face: first?.face, walks: extra, ...(first?.pace === 'run' ? { run: true } : {}),
     objects, actions, supports: table ? [table] : [],
     looks: (sc.looks ?? []).map(l => ({ at: pointOf(l.at, (l.start + l.end) / 2), start: l.start * fps, end: l.end * fps, ...(isActorRef(l.at) ? { track: (t: number) => pointOf(l.at, t) } : {}) })),
     corrective: true,
@@ -710,7 +721,16 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
     if (m.object && m.hand && fr.props[m.object]) { const w = `wrist.${m.hand}`; props = { ...fr.props, [m.object]: compose(r.world[w], compose(invert(fr.world[w]), fr.props[m.object])) } }
     return { ...fr, pose: r.pose, world: r.world, sockets, props }
   }
-  const sample = (n: number): SceneFrame => finish(posture(sample0(n)))
+  const carries = sc.carries ?? [], pulls = sc.pulls ?? []
+  const twoHands = (fr: SceneFrame): SceneFrame => {
+    if (!carries.length && !pulls.length) return fr
+    const r = applyTwoHands(rig, fr.t, fr.pose, fr.world, fr.props, carries, pulls, (sc.objects ?? []) as unknown as TwoHandObject[], tt => posture(sample0(Math.round(tt * fps))).world)
+    if (!r) return fr
+    const sockets: Record<string, V3> = {}
+    for (const id of Object.keys(rig.sockets)) { const p = socketPoint(rig, r.world, id); if (p) sockets[id] = p }
+    return { ...fr, pose: { ...r.pose, props: r.props }, world: r.world, sockets, props: r.props }
+  }
+  const sample = (n: number): SceneFrame => finish(twoHands(posture(sample0(n))))
   const keys: readonly CameraKey[] = Array.isArray(sc.camera) ? [...sc.camera].sort((a, b) => a.at - b.at) : [{ at: 0, aim: 'body', size: rig.height * 1.3, angle: 0 }]
   const view = (n: number, aspect: number, adjust: ViewAdjust = {}): View => {
     const s = perf.sample(clampFrame(n)), t = clampFrame(n) / fps, w = s.world, m = s.metrics
@@ -783,10 +803,10 @@ function basicMotion(sc: Scene, rig: Rig, recipe: Recipe, viewer: () => Point, p
       via = [corner[0] * 0.8 + mid[0] * 0.2, corner[1] * 0.8 + mid[1] * 0.2]
       d += Math.hypot(end[0] - corner[0], end[1] - corner[1]); to = end; i++
     }
-    const last = walks[i], b = Math.min(planFrames, a + Math.max(F(0.8), F(d / speed + 0.3)))
+    const last = walks[i], run = walks[i].pace === 'run', b = Math.min(planFrames, a + Math.max(F(0.8), F(d / (run ? speed * 2.1 : speed) + 0.3)))
     world[`walk${i}`] = [to[0], 0, to[1]]
     if (via) world[`via${i}`] = [via[0], 0, via[1]]
-    tracks.push(['walkTo', a, b, { target: `walk${i}`, ...(via ? { via: `via${i}` } : {}) }])
+    tracks.push([run ? 'runTo' : 'walkTo', a, b, { target: `walk${i}`, ...(via ? { via: `via${i}` } : {}) }])
     const face = last.face ?? (last.to === 'table' ? 0 : undefined)
     if (face !== undefined && b + F(0.7) <= planFrames) tracks.push(['turn', b, b + F(0.7), { face }])
     here = to

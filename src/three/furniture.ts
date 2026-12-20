@@ -60,7 +60,9 @@ export function furnish(root: THREE.Object3D, table: SceneTable | undefined, obj
     for (const m of models) {
       const a = props[m.o.id] ?? { p: m.o.at, q: [0, 0, 0, 1] }
       m.g.position.set(a.p[0], a.p[1], a.p[2]); m.g.quaternion.set(a.q[0], a.q[1], a.q[2], a.q[3])
+      // The contact shadow follows the object across the floor (it may be put down elsewhere) and fades as it is lifted.
       const raised = Math.min(1, Math.max(0, (a.p[1] - m.o.at[1]) / 0.01))
+      m.shadow.position.x = a.p[0]; m.shadow.position.z = a.p[2]
       m.shadow.visible = raised < 0.999; (m.shadow.material as THREE.MeshBasicMaterial).opacity = 0.35 * (1 - raised)
     }
   }

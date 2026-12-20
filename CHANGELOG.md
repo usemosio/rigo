@@ -27,6 +27,8 @@ First public alpha candidate. MIT license.
   kinds (dot, cube), faces (pie eyes, big eyes, blank mask, none), hose limbs, gloves, mitts, shoes, line boil, paper
   drop shadow and pixel-art rendering.
 - `postures`: crouch and sit as timed cues with planted feet.
+- Running (`walks[].pace: 'run'`), two-handed carrying (`carries`) and pulling a rope hand over hand (`pulls`).
+- Object contact shadows follow an object put down somewhere else.
 - Characters may carry their own expression recipes (`expressions`); built-in names gain smile, suspicious, thinking,
   scared, shocked, worried and tired. A built-in expression without an end now lasts 1.2 s (it was silently ignored).
 - `flat2d` and `look.render: 'card'`: the character is drawn as flat 2D ink art on a card that faces the camera

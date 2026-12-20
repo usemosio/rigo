@@ -23,6 +23,8 @@ export type HandlingPerformanceOptions = {
   readonly startHeading?: number
   /** World yaw the actor faces at the stand point. Default: from the objects and the support, or the walk direction. */
   readonly face?: number
+  /** Jog to the stand point instead of walking. */
+  readonly run?: boolean
   /** Extra walks and turns of the scene (after the walk to the stand point). */
   readonly walks?: readonly WalkSegment[]
   readonly objects: readonly HandledObject[]
@@ -77,7 +79,7 @@ export function handlingPerformance(rig: Rig, o: HandlingPerformanceOptions): Ha
   const corrective: { action: number; to: [number, number]; at: number; from: readonly [number, number] }[] = []
   const SHUFFLE_MAX = 0.45 * (rig.dims.height / 1.5)
   const build = () => {
-    const walks: WalkSegment[] = [{ to: stand.position, at: o.walkAt ?? 0, face: heading }, ...(o.walks ?? [])]
+    const walks: WalkSegment[] = [{ to: stand.position, at: o.walkAt ?? 0, face: heading, ...(o.run ? { run: true } : {}) }, ...(o.walks ?? [])]
     const shuffles: Shuffle[] = []
     const ends: number[] = []
     for (const c of corrective) {

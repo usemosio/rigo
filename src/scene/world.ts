@@ -53,7 +53,7 @@ export function evaluateWorld(input: SceneSpec | Scene): WorldEvaluation {
   const ids = Object.keys(sc.actors), specs = withListening(sc.actors, sc.duration)
   const actorScene = (id: string, a: ActorSpec, over: Partial<ActorSpec>): Scene => freeze({
     duration: sc.duration, fps, size: sc.size, seed: a.seed ?? (sc.seed ?? 1) + ids.indexOf(id), name: `${sc.name ?? 'scene'}-${id}`,
-    character: a.character, start: a.start, walks: a.walks, actions: a.actions, looks: a.looks, expressions: a.expressions, head: a.head, faceKeys: a.faceKeys, poseKeys: a.poseKeys, postures: a.postures, blinks: a.blinks, speech: a.speech, acting: a.acting ?? sc.acting, walkStyle: a.walkStyle ?? sc.walkStyle,
+    character: a.character, start: a.start, walks: a.walks, actions: a.actions, looks: a.looks, expressions: a.expressions, head: a.head, faceKeys: a.faceKeys, poseKeys: a.poseKeys, postures: a.postures, carries: a.carries, pulls: a.pulls, blinks: a.blinks, speech: a.speech, acting: a.acting ?? sc.acting, walkStyle: a.walkStyle ?? sc.walkStyle,
     table: sc.table, objects: sc.objects, stage: sc.stage, camera: 'follow', ...over,
   }, sc)
 
@@ -198,7 +198,9 @@ export function evaluateWorld(input: SceneSpec | Scene): WorldEvaluation {
   }
 
   // Ownership: who holds each object when. A give holds until the giver's fingers have opened; its receive from then.
-  const holds = ids.flatMap(id => (specs[id].actions ?? []).flatMap((a, i) => isHand(a) ? [{ id, o: a.object, a: a.give ? a.start : released.get(`${id}|${i}`) ?? a.start, b: a.give ? released.get(`${id}|${i}`) ?? a.end : a.end }] : []))
+  const holds = [...ids.flatMap(id => (specs[id].actions ?? []).flatMap((a, i) => isHand(a) ? [{ id, o: a.object, a: a.give ? a.start : released.get(`${id}|${i}`) ?? a.start, b: a.give ? released.get(`${id}|${i}`) ?? a.end : a.end }] : [])),
+    // A two-handed carry owns its object from the grip to the release (and the carrier's frames keep it where it was put).
+    ...ids.flatMap(id => (specs[id].carries ?? []).map(c => ({ id, o: c.object, a: c.start + 0.7, b: c.end - 0.45 })))]
   const clamp = (n: number) => Math.min(frames - 1, Math.max(0, n))
   const owner = (o: string, n: number) => { const t = clamp(n) / fps; return holds.find(h => h.o === o && t >= h.a && t <= h.b)?.id }
   // Not held: where the last holder left it (its own evaluation keeps it there), else where the scene put it.

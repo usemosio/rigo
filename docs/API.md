@@ -98,6 +98,20 @@ legs are re-solved to where the feet already were: the feet stay planted (drift 
 comes back up when the cue ends. Arms keep their angles, so a held object goes down with the hand. `depth` is 0–0.8 of
 the leg length (default 0.42); `seat` is a height in metres (default 0.45 of the leg).
 
+### Running, carrying, pulling (Experimental)
+
+- `walks: [{ to, at, pace: 'run' }]` runs instead of walking (about twice the speed; the articulated foundations use
+  a jog, the stick and blocky ones a run cycle). With the cartoon `walkStyle` a run is still a fast walk: there is no
+  flight phase yet.
+- `carries: [{ object, start, end, place? }]` lifts a scene object with both hands: the actor reaches in, crouches as
+  deep as it needs for a low object (feet planted), grips the sides at `start + 0.7`, lifts it by `start + 1.3` and
+  carries it in front of the chest. Walks may happen meanwhile. The put-down starts at `end - 1.2` and the object is
+  let go at `end - 0.45`, on the floor in front of the feet or at `place` (its centre), and stays there. Put the object
+  within about 0.5 m in front of the actor's start. A carry needs at least 2.6 s.
+- `pulls: [{ rope, start, end, rate? }]` pulls a vertical cylinder object hand over hand (`rate` cycles per second,
+  default 0.8) with a slight backward lean. Face the rope and stand about 0.35 m from it.
+- A carry and a pull of the same actor must not overlap, and neither should overlap an object action of that actor.
+
 ### Acting style (Experimental, `acting`)
 
 `SceneSpec.acting` or `ActorSpec.acting`: `'cartoon'`, or

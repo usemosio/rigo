@@ -30,7 +30,7 @@ export type LocomotionOptions = {
   readonly armRest?: number
 }
 
-export type WalkSegment = { readonly to?: readonly [number, number]; readonly at: number; readonly face?: number }
+export type WalkSegment = { readonly to?: readonly [number, number]; readonly at: number; readonly face?: number; /** Jog instead of walking. */ readonly run?: boolean }
 
 export type LocomotionTrack = {
   readonly fps: number
@@ -131,7 +131,7 @@ export function bakeLocomotion(rig: Rig, opt: LocomotionOptions): LocomotionTrac
     segs.forEach((sg, i) => {
       if (tick !== startTick[i]) return
       active = i
-      if (sg.to) human.moveTo(new THREE.Vector3(sg.to[0], 0, sg.to[1]))
+      if (sg.to) human.moveTo(new THREE.Vector3(sg.to[0], 0, sg.to[1]), sg.run ? { run: true } : undefined)
       else { arrivedTicks[i] = tick; if (sg.face !== undefined) turnTo(sg.face) }
     })
     human.update(1 / hz)

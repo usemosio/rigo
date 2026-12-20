@@ -26,6 +26,8 @@ export type HandleAction = {
   readonly end: number
   /** 'show' (default): lift and present. 'drink': bring the rim to the lips, sip, put back. */
   readonly use?: 'show' | 'drink'
+  /** Keep the object upright while it is held (only its heading turns with the hand). */
+  readonly level?: boolean
   /** Presentation turn of the object while shown (radians, world Euler YXZ about the object). */
   readonly present?: Presentation
   /** Handover (multi-actor scenes): where the object is when the action starts (default: its rest), e.g. in another actor's hand. */
@@ -903,6 +905,8 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
     if (trunkW > 0) { const tc = torsoClear(d, world, side, A, E, B, wq, plan.hands[side].length, trunkW); if (tc) { E = tc.E; B = tc.B; wq = tc.wq; sol = { ...sol, miss: sol.miss } } }
     if (mine && objP && objQ) {
       if (carry > 0) { objP = add(B, qRotate(turn, sub(objP, B))); objQ = qNorm(qMul(turn, objQ)) }
+      // A level object keeps only its heading: the tilt the hand and the presentation would give it is removed.
+      if (act!.level) { const up = qRotate(objQ, [0, 1, 0]); objQ = qNorm(qMul(qFromTo(up, [0, 1, 0]), objQ)) }
       props[act!.obj.id] = { p: objP, q: objQ }
     }
     world[`shoulder.${side}`] = { p: A, q: swing(sh0.q, qRotate(sh0.q, [0, -1, 0]), sub(E, A)) }

@@ -475,7 +475,26 @@ function drawHead(fr: SticktoonFrame, hc: V, q: THREE.Quaternion, LW: number, in
   const outlineInk = ink
   ink = FS.faceInk ?? ink
   const faceStyle = FS.face ?? 'dot'
-  if (!back && faceStyle !== 'none' && faceStyle !== 'blank') {
+  if (!back && FS.pixel && faceStyle !== 'none' && faceStyle !== 'blank') {
+    // Pixel art: features are whole pixels on the grid (round dots would blur into grey at this size).
+    // Absolute canvas pixels (the head's own transform sits between pixels).
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0)
+    const px = (x: number, y: number, w: number, h: number) => { g.fillStyle = ink; g.fillRect(Math.round(c.x + x), Math.round(c.y + y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h))) }
+    const lidL = f['lid.L'] ?? 0, lidR = f['lid.R'] ?? 0, sm = f.smile ?? 0, mo = clamp(f['mouth.open'] ?? 0, 0, 1)
+    const es = Math.max(1, Math.round(R * 0.22))
+    for (const sd of [1, -1] as const) {
+      const e = feat(sd * 0.36, 0.16); if (e.vis < 0.05) continue
+      const lid = sd > 0 ? lidL : lidR, ex = e.x * Math.cos(roll) - e.y * Math.sin(roll), ey = e.x * Math.sin(roll) + e.y * Math.cos(roll)
+      if (lid > 0.6 || (f.squint ?? 0) > 0.5) px(ex - es / 2, ey, es, 1); else px(ex - es / 2, ey - es / 2, es, es)
+    }
+    const m = feat(0, -0.3)
+    if (m.vis > -0.3) {
+      const mx = m.x * Math.cos(roll) - m.y * Math.sin(roll), my = m.x * Math.sin(roll) + m.y * Math.cos(roll), mw = Math.max(2, Math.round(R * 0.5 * m.fore))
+      if (mo > 0.2) px(mx - mw / 2, my - 1, mw, 2)
+      else { px(mx - mw / 2, my, mw, 1); if (Math.abs(sm) > 0.2) { const d = sm > 0 ? -1 : 1; px(mx - mw / 2 - 1, my + d, 1, 1); px(mx + mw / 2, my + d, 1, 1) } }
+    }
+    g.restore()
+  } else if (!back && faceStyle !== 'none' && faceStyle !== 'blank') {
     const ey = 0.16, sp = 0.304, er = 0.078 * R
     const lidL = f['lid.L'] ?? 0, lidR = f['lid.R'] ?? 0, sq = f.squint ?? 0, sm = f.smile ?? 0
     const gx = clamp(f['eye.x'] ?? 0, -1, 1) * R * 0.05, gy = -clamp(f['eye.y'] ?? 0, -1, 1) * R * 0.04

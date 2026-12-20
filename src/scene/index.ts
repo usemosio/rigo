@@ -64,6 +64,8 @@ export type HandleObject = {
   /** 'show' (default) lifts and presents it; 'drink' brings a cup's rim to the lips. */
   readonly use?: 'show' | 'drink'
   readonly present?: Presentation
+  /** Keep the object upright the whole time (a full cup, a lantern): no tilt towards the viewer when presented. */
+  readonly level?: boolean
   /**
    * Where to put it down at the end, on the table (default: where it was taken from). For a received object the
    * default is the table under the handover point, a little towards the receiver.
@@ -548,7 +550,7 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   const table: Support | undefined = sc.table ? { id: 'table', center: sc.table.center, size: sc.table.size, yaw: sc.table.yaw } : undefined
   const actions: ArmAction[] = (sc.actions ?? []).map(a => isGestureAction(a)
     ? { gesture: a.gesture, hand: a.hand, start: a.start * fps, end: a.end * fps, target: pointOf(a.target, a.start + 0.4), cycles: a.cycles }
-    : { object: a.object, hand: a.hand, start: a.start! * fps, end: a.end * fps, use: a.use, present: a.present, ...handoverOf(a, objects) })
+    : { object: a.object, hand: a.hand, start: a.start! * fps, end: a.end * fps, use: a.use, present: (a as HandleObject).level ? { ...(a.present ?? {}), pitch: 0, roll: 0, yaw: 0 } : a.present, ...((a as HandleObject).level ? { level: true } : {}), ...handoverOf(a, objects) })
   // Single-actor scenes: an object put somewhere else (place) is taken from there next time.
   if (!(sc.actions ?? []).some(a => (a as { [HANDOVER]?: unknown })[HANDOVER])) {
     const loc = new Map<string, Anchor>()

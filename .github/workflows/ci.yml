@@ -15,8 +15,8 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         node: ['22.x', '24.x']   # running the TypeScript sources directly needs Node >= 22.18
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with: { node-version: '${{ matrix.node }}', cache: npm }
       - name: ffmpeg (Linux)
         if: runner.os == 'Linux'
@@ -33,8 +33,8 @@ jobs:
     # Independent of the unit matrix: on main the integration job was skipped twice because one macOS unit job was
     # never acquired by a runner (capacity), not because anything failed. It runs its own typecheck and tests.
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with: { node-version: '22.x', cache: npm }
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: npm ci
@@ -45,7 +45,7 @@ jobs:
           node src/cli/main.ts render examples/cup-scene.ts --chunks 2
           node src/cli/main.ts render examples/cup-scene.ts --size 1920x1080 --chunks 2
           npm run verify
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: rigo-evidence

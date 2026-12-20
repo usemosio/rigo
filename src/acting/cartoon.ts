@@ -73,8 +73,10 @@ export type ActingOptions = {
   /**
    * 'snappy' (default): cartoon pose-to-pose (anticipation, a 0.2 s move, overshoot, a settling wobble).
    * 'smooth': slow eased moves (about 0.6 s) with no anticipation or overshoot, for calm acting and held objects.
+   * 'elastic': rubber-hose acting: a deep anticipation, a whip into the pose with a big overshoot, a squash on impact
+   * and a springy recovery (decaying bounces), with strong squash and stretch.
    */
-  readonly timing?: 'snappy' | 'smooth'
+  readonly timing?: 'snappy' | 'smooth' | 'elastic'
   /** Face life between poses: eyes dart and the brows shift every 0.3–0.8 s (default true). */
   readonly faceLife?: boolean
   /**
@@ -157,7 +159,21 @@ function accentsFromSpeech(lines: readonly Line[]): number[] {
  * The pose-to-pose weight from the previous pose to a cue's pose, seconds after the cue (negative: before it).
  * Anticipation (a small move the other way), a fast move with overshoot, then settling.
  */
-function transition(dt: number, energy: number, smooth = false): number {
+/** Elastic (rubber hose) phases: anticipation, the whip into the pose, then the springy recovery. */
+const ELASTIC = { antic: 0.24, move: 0.16, dip: 0.34, back: 4.2, bounce: 0.16, freq: 3.1, decay: 5 } as const
+function transition(dt: number, energy: number, smooth: boolean | 'elastic' = false): number {
+  if (smooth === 'elastic') {
+    const e = Math.max(0.5, energy), antic = ELASTIC.antic / e, move = ELASTIC.move / e
+    if (dt < -antic) return 0
+    // Anticipation: wind up the other way first (a smooth dip that is deepest just before the move).
+    if (dt < 0) { const u = (dt + antic) / antic; return -ELASTIC.dip * Math.min(1.2, energy) * Math.sin(Math.PI * 0.5 * u) ** 2 * (1 - 0.15 * u) }
+    const u = dt / move
+    // The whip: from the wound-up dip through the pose to a big overshoot (ease-out-back with a strong back).
+    if (u < 1) { const k = ELASTIC.back, t = u - 1, from = -ELASTIC.dip * Math.min(1.2, energy) * 0.85; return from + (1 - from) * (t * t * ((k + 1) * t + k) + 1) }
+    // Recovery: decaying bounces around the pose.
+    const s = dt - move
+    return 1 + ELASTIC.bounce * Math.min(1.3, energy) * Math.exp(-ELASTIC.decay * s) * Math.sin(2 * Math.PI * ELASTIC.freq * s)
+  }
   if (smooth) { const d = 0.62 / Math.max(0.5, energy); return dt <= 0 ? 0 : smoother(clamp(dt / d)) }
   const antic = 0.1 / Math.max(0.5, energy), move = 0.2 / Math.max(0.5, energy)
   if (dt < -antic) return 0
@@ -237,8 +253,9 @@ export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[]
    *  fades out, so the hand reaches and releases exactly; once the object is up, the body acts in full. */
   const stateAt = (t: number) => {
     let i = -1; while (i + 1 < cues.length && cues[i + 1].at - 0.1 <= t) i++
-    const cur = poseOf(cues[i]), prev = poseOf(cues[i - 1]), w = i >= 0 ? transition(t - cues[i].at, energy, o.timing === 'smooth') : 1
-    const next = cues[i + 1], wn = next ? transition(t - next.at, energy, o.timing === 'smooth') : 0
+    const tm = o.timing === 'elastic' ? 'elastic' as const : o.timing === 'smooth'
+    const cur = poseOf(cues[i]), prev = poseOf(cues[i - 1]), w = i >= 0 ? transition(t - cues[i].at, energy, tm) : 1
+    const next = cues[i + 1], wn = next ? transition(t - next.at, energy, tm) : 0
     // Before the next cue starts we are already anticipating it (wn < 0): blend the anticipation into the hold.
     return { i, from: wn < 0 ? cur : prev, to: wn < 0 ? poseOf(next) : cur, ww: wn < 0 ? wn : w }
   }
@@ -301,7 +318,18 @@ export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[]
     if (darts.length) { const d = dartAt(t); face['eye.x'] = (face['eye.x'] ?? 0) + d.x; face['eye.y'] = (face['eye.y'] ?? 0) + d.y; face['brow.L'] += d.b; face['brow.R'] += d.b * 0.6 }
     // Squash and stretch: stretch while moving into a pose, squash on landing, plus the pose's own.
     const moving = i >= 0 ? Math.max(0, Math.min(1, (t - cues[i].at) / 0.2)) : 1
-    face['body.stretch'] = P('stretch') + (o.timing === 'smooth' ? 0 : 0.05 * energy * Math.sin(Math.PI * moving) * (moving < 1 ? 1 : 0)) - 0.03 * energy * acc + 0.006 * breath
+    let elasticSS = 0
+    if (o.timing === 'elastic' && i >= 0) {
+      // Rubber hose squash and stretch: squash while winding up, stretch on the whip, squash on impact, then wobble.
+      const e = Math.max(0.5, energy), dt = t - cues[i].at, antic = ELASTIC.antic / e, move = ELASTIC.move / e
+      if (dt > -antic && dt < 0) elasticSS = -0.1 * Math.sin(Math.PI * 0.5 * (dt + antic) / antic) ** 2
+      else if (dt >= 0 && dt < move) elasticSS = 0.16 * Math.sin(Math.PI * dt / move)
+      else if (dt >= move) { const s = dt - move; elasticSS = -0.12 * Math.exp(-6 * s) * Math.cos(2 * Math.PI * ELASTIC.freq * s) }
+      elasticSS *= Math.min(1.3, energy)
+    }
+    const nextCue = cues[i + 1]
+    const nextAntic = o.timing === 'elastic' && nextCue ? (() => { const e = Math.max(0.5, energy), dt = t - nextCue.at, antic = ELASTIC.antic / e; return dt > -antic && dt < 0 ? -0.1 * Math.sin(Math.PI * 0.5 * (dt + antic) / antic) ** 2 * Math.min(1.3, energy) : 0 })() : 0
+    face['body.stretch'] = P('stretch') + (o.timing === 'smooth' || o.timing === 'elastic' ? 0 : 0.05 * energy * Math.sin(Math.PI * moving) * (moving < 1 ? 1 : 0)) + elasticSS + nextAntic - 0.03 * energy * acc + 0.006 * breath
     const out: Pose = { ...pose, local }
     const world = worldJoints(rig, out)
     const sockets: Record<string, V3> = {}
@@ -321,6 +349,7 @@ export function actingProblems(o: ActingOptions, duration: number): string[] {
   const out: string[] = []
   if (o.style !== 'cartoon') out.push(`style "${String(o.style)}" is not supported (cartoon)`)
   if (o.energy !== undefined && !(o.energy >= 0 && o.energy <= 1.5)) out.push('energy must be in 0…1.5')
+  if (o.timing !== undefined && !['snappy', 'smooth', 'elastic'].includes(o.timing)) out.push(`timing must be 'snappy', 'smooth' or 'elastic' (got ${JSON.stringify(o.timing)})`)
   const names = new Set([...NAMES, ...Object.keys(o.poses ?? {})])
   const checkPose = (p: ActingPose, where: string) => {
     for (const side of ['L', 'R'] as const) {

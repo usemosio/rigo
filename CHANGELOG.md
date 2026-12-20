@@ -12,6 +12,11 @@ First public alpha candidate. MIT license.
 - Sticktoon Classic (`sticktoonCharacter`, `look.card.style: 'classic'`): a clean vector stick-cartoon drawn from the
   rig, eight costume presets on one rig, the 16-expression set, magnifier prop look. Card points follow the camera ray
   (painted hands land on 3D grips) and the card stands at the body part nearest the camera.
+- Acting `timing: 'elastic'`: rubber-hose acting (a deep wind-up, a whip into the pose with about twice the overshoot,
+  a squash on impact, springy decaying bounces) with strong squash and stretch.
+- `level: true` on an object action keeps the held object upright (a full cup, a lantern).
+- Fixed: the wrist could jump for a frame after putting an object back on a support beside the resting hand.
+- Pixel-art faces are drawn on the pixel grid (no grey blur).
 - Built-in characters (`builtinCharacter(id)`, `BUILTIN_FAMILIES`, `BUILTIN_CHARACTER_IDS`): 36 ready-made characters,
   twelve families with three variations each. 3D: Kubo and Bata (voxel), Robo (robot), Bu Tanah (clay), Rimba
   (low-poly), Nila (toon). Drawn cards: Kertas (paper cut), Selang (rubber hose), Malam (noir hood), Bayang

@@ -315,6 +315,37 @@ export function trunkDistance(d: Rig['dims'], world: Readonly<Record<string, Anc
   return (e - 1) * Math.min(rx, rz) - r
 }
 
+/**
+ * Where the hand is between the ready pose (u = 1) and the resting hand (u = 0). Straight, unless that line would pass
+ * through a support beside the body (a crate at the hip): then the hand goes over its edge to a point above the
+ * resting hand and comes down outside it. The detour fades in with how close the straight line comes to the support,
+ * and only when the resting hand is outside the support's footprint, so the path never switches abruptly.
+ */
+function homePath(supports: readonly Support[], rest: V3, ready: V3, u: number, hand: number): V3 {
+  const direct = lerp3(rest, ready, u)
+  let k = 0, top = -Infinity
+  for (const sp of supports) {
+    const f = supportFn(sp)
+    let minD = Infinity
+    for (let i = 0; i <= 12; i++) minD = Math.min(minD, f(lerp3(rest, ready, i / 12)))
+    // Horizontal distance from the resting wrist to the support's footprint (positive outside).
+    const yaw = sp.yaw ?? 0, dx = rest[0] - sp.center[0], dz = rest[2] - sp.center[2]
+    const lx = Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) - sp.size[0] / 2, lz = Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw)) - sp.size[2] / 2
+    const out = Math.max(lx, lz) > 0 ? Math.hypot(Math.max(0, lx), Math.max(0, lz)) : Math.max(lx, lz)
+    const kk = (1 - smoother((minD - 1.1 * hand) / (0.7 * hand))) * smoother((out + 0.005) / 0.03)
+    if (kk > k) { k = kk; top = sp.center[1] + sp.size[1] / 2 }
+  }
+  if (k <= 0) return direct
+  const W: V3 = [rest[0], Math.max(rest[1], top + 1.15 * hand), rest[2]]
+  const via = u > 0.45 ? lerp3(W, ready, (u - 0.45) / 0.55) : lerp3(rest, W, u / 0.45)
+  return lerp3(direct, via, k)
+}
+/** Is a resting wrist close to a support or an object (so the surface reflex may have to hold the hand clear)? */
+function restNearSurface(plan: { supports: readonly Support[]; objects: readonly { id: string; rest: Anchor }[] }, wrist: V3, props: Readonly<Record<string, Anchor>>): boolean {
+  for (const sp of plan.supports) if (supportFn(sp)(wrist) < 0.2) return true
+  for (const o of plan.objects) if (dist((props[o.id] ?? o.rest).p, wrist) < 0.2) return true
+  return false
+}
 function torsoClear(d: Rig['dims'], world: Record<string, Anchor>, side: Side, A: V3, E: V3, B: V3, wq: Q, handLen: number, weight = 1): { E: V3; B: V3; wq: Q } | undefined {
   const pel = world.pelvis?.p, top = world.neck?.p
   if (!pel || !top) return undefined
@@ -694,7 +725,9 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
     const ph = S.ph, c = mine ? ph.contact : 0, lf = mine ? ph.lift : 0
     const ready = S.ready, gw = S.gw, g = S.gest
     const weight = Math.max(ready, gw, c)
-    if (weight <= 1e-6) continue
+    // A resting arm is left to the motion system, unless its hand rests near a support or an object: the surface
+    // reflex must keep holding it clear (stopping it when the action's weight runs out drops the hand into the table).
+    if (weight <= 1e-6 && !restNearSurface(plan, world[`wrist.${side}`].p, props)) continue
     const sh0 = world[`shoulder.${side}`], E0 = world[`elbow.${side}`], B0 = world[`wrist.${side}`]
     // ---- handling target
     let target = B0.p, wq = B0.q, objP: V3 | undefined, objQ: Q | undefined, frameQ: Q | undefined, near: { shape: Shape; pose: Anchor } | undefined
@@ -746,7 +779,7 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
         const limit = -half - 0.7 * plan.hands[side].length
         if (depth > limit) homeT = add(homeT, scale(fwd, limit - depth))
       }
-      const home = lerp3(B0.p, homeT, ready)
+      const home = homePath(plan.supports, B0.p, homeT, ready, plan.hands[side].length)
       // Reach path: lift out of the ready pose, come in along the palm normal for the last few centimetres.
       const palmOut = qRotate(frameQ, [sd, 0, 0])
       const reachGoal = act.reachable ? grab : !Number.isFinite(act.shortfall) ? home : (() => { const v = sub(grab, sh0.p), L = len(v); return add(sh0.p, scale(v, Math.max(0.3 * armLen, Math.min(L, 0.9 * armLen) - act.shortfall) / L)) })()
@@ -886,17 +919,22 @@ function poseHandlingWith(plan: HandlingPlan, base: World, frame: number, opt: P
       // zero (switching it on at once would kick the hand away by the full margin in one frame).
       const targetMargin = !(mine && act) ? 0.003 : S.u > 2 ? (ph.grip > 0 ? 0 : 0.003 * smoother((0.985 - c) / 0.2)) : 0.003 * (1 - smoother((c - 0.3) / 0.2))
       const reflexObjs = plan.objects.filter(o => !(mine && o.id === act!.obj.id && targetMargin <= 0) && dist((props[o.id] ?? o.rest).p, arm.B) < 0.4).map(o => [sdfFn(o.shape, props[o.id] ?? o.rest), mine && o.id === act!.obj.id ? targetMargin : 0.003] as const)
-      let need = 0, worstP: V3 | undefined, worstF: ((p: V3) => number) | undefined
+      // Every hand point inside a margin pushes along its surface's distance gradient, weighted by how deep it is.
+      // (Following only the single worst point flips the push between faces near an edge or a corner, which makes
+      // the wrist jump from one frame to the next; the weighted sum turns smoothly from one face to the other.)
+      let need = 0
+      const push: [number, number, number] = [0, 0, 0], e = 0.0005
+      const along = (f: (p: V3) => number, q: V3, v: number) => {
+        const gr = norm([f(add(q, [e, 0, 0])) - f(add(q, [-e, 0, 0])), f(add(q, [0, e, 0])) - f(add(q, [0, -e, 0])), f(add(q, [0, 0, e])) - f(add(q, [0, 0, -e]))], [0, 1, 0])
+        push[0] += gr[0] * v; push[1] += gr[1] * v; push[2] += gr[2] * v
+      }
       for (const q of handPoints(plan.hands[side], { p: arm.B, q: arm.wq }, shape ? mixHand(hpNow, shape, gw) : hpNow)) {
-        for (const sp of plan.supports) { const f = supportFn(sp), v = 0.003 - f(q); if (v > need) { need = v; worstP = q; worstF = f } }
-        for (const [f, mg] of reflexObjs) { const v = mg - f(q); if (v > need) { need = v; worstP = q; worstF = f } }
+        for (const sp of plan.supports) { const f = supportFn(sp), v = 0.003 - f(q); if (v > 0) { need = Math.max(need, v); along(f, q, v) } }
+        for (const [f, mg] of reflexObjs) { const v = mg - f(q); if (v > 0) { need = Math.max(need, v); along(f, q, v) } }
       }
       if (it === 0) reflexRaw = need
-      if (need <= 0 || !worstP || !worstF) break
-      // Move the wrist straight away from the surface that is too close (its distance gradient).
-      const e = 0.0005, gp = worstP, gf = worstF
-      const grad = norm([gf(add(gp, [e, 0, 0])) - gf(add(gp, [-e, 0, 0])), gf(add(gp, [0, e, 0])) - gf(add(gp, [0, -e, 0])), gf(add(gp, [0, 0, e])) - gf(add(gp, [0, 0, -e]))], [0, 1, 0])
-      target = add(target, scale(grad, 1.3 * need + 0.0005)); arm = solveArm(target)
+      if (need <= 0) break
+      target = add(target, scale(norm(push, [0, 1, 0]), 1.3 * need + 0.0005)); arm = solveArm(target)
     }
     let sol = arm.sol, E = arm.E, B = arm.B
     const turn = arm.turn, fore = arm.fore

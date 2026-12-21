@@ -15,6 +15,8 @@ export type Capabilities = {
   readonly foundation?: string
   /** Which motion system drives it: 'handling' (articulated hands, V5.1 upper body) or 'basic' (semantic verbs). */
   readonly motionPath: 'handling' | 'basic'
+  /** Supported values of walks[].pace in scene authoring. */
+  readonly walkPaces: readonly ('walk' | 'run' | 'cartoon-sprint')[]
   readonly hands: { readonly kind: string; readonly articulated: boolean; readonly grip: boolean }
   readonly actions: Readonly<Record<SceneActionName, { readonly support: SupportLevel; readonly note?: string }>>
   readonly objectInteraction: SupportLevel
@@ -63,6 +65,7 @@ export function capabilities(input: CharacterSpec): Capabilities {
   for (const p of CHARACTER_PARAMS) (customization[p.group] ??= []).push(p.path)
   return {
     foundation: spec.foundation, motionPath: handling ? 'handling' : 'basic',
+    walkPaces: !walks ? [] : handling ? ['walk', 'run', 'cartoon-sprint'] : ['walk', 'run'],
     hands: { kind: handKind, articulated, grip: handling },
     actions, objectInteraction: handling ? 'full' : arms ? 'simplified' : 'unsupported',
     expressions: Object.keys(EXPRESSIONS), lipSync: mouth,

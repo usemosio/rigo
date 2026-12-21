@@ -69,7 +69,7 @@ export function evaluateWorld(input: SceneSpec | Scene): WorldEvaluation {
       const dx = here[0] - other[0], dz = here[1] - other[2], d = Math.hypot(dx, dz) || 1, dist = ref.distance ?? 0.9
       const to: FloorPoint = [other[0] + (dx / d) * dist, other[2] + (dz / d) * dist]
       here = to
-      return { to, at: w.at, face: w.face ?? Math.atan2(other[0] - to[0], other[2] - to[1]) }
+      return { ...w, to, at: w.at, face: w.face ?? Math.atan2(other[0] - to[0], other[2] - to[1]) }
     })
     walksOf.set(id, out); return out
   }

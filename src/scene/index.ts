@@ -8,7 +8,7 @@
 import { character, type CharacterSpec } from '../author/character.ts'
 import { rigFromRecipe } from '../core/recipe.ts'
 import { EXPRESSIONS, NEUTRAL } from '../core/face.ts'
-import { type Anchor, type Q, type V3, compose, invert, qMul, qNorm, qSlerp, qX, qY, qZ } from '../core/math.ts'
+import { type Anchor, type Q, type V3, smooth, compose, invert, qMul, qNorm, qSlerp, qX, qY, qZ } from '../core/math.ts'
 import { socketPoint, worldJoints } from '../core/rig.ts'
 import type { Diagnostic, Pose, PropDef, Recipe, Rig } from '../core/types.ts'
 import type { Shape } from '../core/grasp.ts'
@@ -113,8 +113,8 @@ export type Walk = {
   readonly at: number
   /** Which way to face after arriving (world yaw, radians; 0 = towards the default camera). */
   readonly face?: number
-  /** 'walk' (default) or 'run' (a jog: faster steps, bigger arm swing, more lean). */
-  readonly pace?: 'walk' | 'run'
+  /** 'walk' (default) or 'run' (a jog), or cartoon-sprint (distance-driven flight, heel recovery and arm swing). */
+  readonly pace?: 'walk' | 'run' | 'cartoon-sprint'
 }
 
 /** Look at a point, an object id, 'camera', or another actor (multi-actor scenes; the gaze follows them as they move). */
@@ -386,6 +386,8 @@ function checkActor(spec: SceneSpec, a: ActorSpec, where: string, fail: (m: stri
   for (const [i, l] of (a.looks ?? []).entries()) { inTime(at(`looks[${i}]`), l.start, l.end); ref(at(`looks[${i}].at`), l.at) }
   if ((a.walks ?? []).length && caps.actions.walk.support === 'unsupported') fail(`${at('walks')}: character "${a.character.id}" cannot walk (${caps.actions.walk.note})`)
   for (const [i, w] of (a.walks ?? []).entries()) {
+    if (w.pace !== undefined && !['walk', 'run', 'cartoon-sprint'].includes(w.pace)) fail('walks: invalid pace, use walk, run or cartoon-sprint')
+    if (w.pace === 'cartoon-sprint' && caps.motionPath === 'basic') fail('cartoon-sprint needs an articulated rig such as sticktoon')
     if (!(w.at >= 0 && w.at < spec.duration)) fail(`${at(`walks[${i}]`)}.at must be inside the scene`)
     if (w.to === 'table' && (i > 0 || !spec.table || (caps.motionPath === 'handling' && !(spec.objects ?? []).length))) fail(`${at(`walks[${i}]`)}.to = 'table' needs a table with objects and must be the first walk; give a floor point [x, z] otherwise`)
     ref(at(`walks[${i}].to`), w.to)
@@ -575,7 +577,7 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   const walks = sc.walks ?? []
   const first = walks[0]
   if (walks.some(w => isActorRef(w.to))) throw new Error('scene: walks towards actors are resolved by evaluateWorld()')
-  const extra: WalkSegment[] = walks.slice(1).map(w => ({ to: w.to === 'table' ? undefined : w.to as FloorPoint, at: w.at * fps, face: w.face, ...(w.pace === 'run' ? { run: true } : {}) }))
+  const extra: WalkSegment[] = walks.slice(1).map(w => ({ to: w.to === 'table' ? undefined : w.to as FloorPoint, at: w.at * fps, face: w.face, ...(w.pace === 'run' || w.pace === 'cartoon-sprint' ? { run: true } : {}) }))
   const basic = caps.motionPath === 'basic'
   // Motion plans are cached by what moves the body (the rig's measurements and joints, and the scene's motion
   // fields), so an appearance-only change (colours, hair, clothing look) reuses the plan instead of planning again.
@@ -587,7 +589,7 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   const perf = cached ?? (basic ? basicMotion(sc, rig, recipe, viewer, pointOf) : handlingPerformance(rig, {
     fps, frames, seed: sc.seed ?? 1, start, startHeading: sc.start?.facing,
     stand: first ? (first.to === 'table' ? 'auto' : first.to as FloorPoint) : start,
-    walkAt: first ? first.at * fps : 0, face: first?.face, walks: extra, ...(first?.pace === 'run' ? { run: true } : {}),
+    walkAt: first ? first.at * fps : 0, face: first?.face, walks: extra, ...(first?.pace === 'run' || first?.pace === 'cartoon-sprint' ? { run: true } : {}),
     objects, actions, supports: table ? [table] : [],
     looks: (sc.looks ?? []).map(l => ({ at: pointOf(l.at, (l.start + l.end) / 2), start: l.start * fps, end: l.end * fps, ...(isActorRef(l.at) ? { track: (t: number) => pointOf(l.at, t) } : {}) })),
     corrective: true,
@@ -637,11 +639,20 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   const walkLayer = walkOpt === 'none' ? undefined : walkOpt === 'cartoon'
     ? (tt: number, pose: Pose, base: Readonly<Record<string, Anchor>>) => (keyed ??= cartoonWalk(rig, CARTOON_WALK, motionAt, sc.duration, freeArm))(tt, pose, base)
     : walkStyleLayer(rig, typeof walkOpt === 'string' ? WALK_STYLES[walkOpt] : { ...WALK_STYLES.natural, ...walkOpt }, motionAt, freeArm)
+  const sprintWindows = walks.flatMap((walk, i) => walk.pace === 'cartoon-sprint'
+    ? [{ start: walk.at, end: walks[i + 1]?.at ?? Infinity }] : [])
+  const weight = (t: number) => sprintWindows.reduce((max, span) => Math.max(max,
+    smooth((t - span.start) / .14) * smooth((span.end - t) / .14)), 0)
+  let sprint: ReturnType<typeof cartoonWalk> | undefined
   const sample0 = (n0: number): SceneFrame => {
     const fr = sample1(n0)
-    if (!walkLayer) return fr
+    if (!walkLayer && !sprintWindows.length) return fr
     heldHand = fr.metrics.object && fr.metrics.hand ? fr.metrics.hand as 'L' | 'R' : undefined
-    const walked = walkLayer(fr.t, fr.pose, fr.world)
+    let walked = walkLayer?.(fr.t, fr.pose, fr.world)
+    if (sprintWindows.length && weight(fr.t) > 0) {
+      sprint ??= cartoonWalk(rig, CARTOON_WALK, motionAt, sc.duration, freeArm, weight)
+      walked = sprint(fr.t, walked?.pose ?? fr.pose, walked?.world ?? fr.world) ?? walked
+    }
     if (!walked) return fr
     const { pose, world } = walked, sockets: Record<string, V3> = {}
     for (const id of Object.keys(rig.sockets)) { const p = socketPoint(rig, world, id); if (p) sockets[id] = p }

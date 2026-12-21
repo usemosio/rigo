@@ -17,6 +17,8 @@ export type CarryCue = {
   readonly start: number
   readonly end: number
   /** Where to put it down (its centre; default: in front of the feet, on the floor). */
+  /** Keep holding through the final frame instead of setting down. */
+  readonly holdToEnd?: boolean
   readonly place?: V3
 }
 export type PullCue = {
@@ -36,6 +38,7 @@ export function twoHandProblems(carries: readonly CarryCue[], pulls: readonly Pu
   carries.forEach((c, i) => {
     const o = obj(c.object)
     if (!o) out.push(`carries[${i}].object "${c.object}" is not one of the scene objects`)
+    if (c.holdToEnd && (c.end !== duration || c.place)) out.push('holdToEnd requires end equal to duration and no place')
     if (!(c.start >= 0 && c.end <= duration + 1e-9 && c.end - c.start >= 2.6)) out.push(`carries[${i}]: needs at least 2.6 s inside the scene (pick up ~1.3 s, put down ~1.2 s); got ${c.start}–${c.end}`)
   })
   pulls.forEach((p, i) => {
@@ -80,21 +83,21 @@ export type TwoHandResult = { pose: Pose; world: Record<string, Anchor>; props: 
  * Apply carries and pulls at time t. `restOf` gives each object's rest pose; `frameAt` the motion's world at another
  * time (to fix the put-down point where the put-down starts).
  */
-export function applyTwoHands(rig: Rig, t: number, pose: Pose, world0: Readonly<Record<string, Anchor>>, props0: Readonly<Record<string, Anchor>>, carries: readonly CarryCue[], pulls: readonly PullCue[], objects: readonly TwoHandObject[], frameAt: (t: number) => Readonly<Record<string, Anchor>>): TwoHandResult | undefined {
+export function applyTwoHands(rig: Rig, t: number, pose: Pose, world0: Readonly<Record<string, Anchor>>, props0: Readonly<Record<string, Anchor>>, carries: readonly CarryCue[], pulls: readonly PullCue[], objects: readonly TwoHandObject[], frameAt: (t: number) => {pose: Pose; world: Readonly<Record<string, Anchor>>}, depths: Map<CarryCue, number>): TwoHandResult | undefined {
   const props: Record<string, Anchor> = { ...props0 }
   const objOf = (id: string) => objects.find(o => o.id === id)!
   const restOf = (o: TwoHandObject): Anchor => ({ p: o.at, q: qY(o.yaw ?? 0) })
   const h = rig.dims.height
   let changed = false
   // Objects already put down by an earlier carry stay where they were put.
-  for (const c of carries) if (t >= c.end) { props[c.object] = placeOf(c); changed = true }
+  for (const c of carries) if (!c.holdToEnd && t >= c.end) { props[c.object] = placeOf(c); changed = true }
   function carryPose(c: CarryCue, w: Readonly<Record<string, Anchor>>): Anchor {
     const o = objOf(c.object), b = bodyFrame(w), y = Math.max(h * 0.52, rig.dims.pelvisHeight + 0.18) + 0.02
     const reach = 0.16 + halfWidth(o.shape) * 0.6 + (rig.dims.torsoDepth ?? 0.15)
     return { p: [b.pel[0] + b.fwd[0] * reach, y, b.pel[2] + b.fwd[2] * reach], q: qY(b.yaw) }
   }
   function placeOf(c: CarryCue): Anchor {
-    const o = objOf(c.object), w = frameAt(c.end - 1.2), b = bodyFrame(w)
+    const o = objOf(c.object), w = frameAt(c.end - 1.2).world, b = bodyFrame(w)
     if (c.place) return { p: c.place, q: qY(b.yaw) }
     const reach = 0.3 + halfWidth(o.shape)
     return { p: [b.pel[0] + b.fwd[0] * reach, halfHeight(o.shape), b.pel[2] + b.fwd[2] * reach], q: qY(b.yaw) }
@@ -109,13 +112,13 @@ export function applyTwoHands(rig: Rig, t: number, pose: Pose, world0: Readonly<
   let open = 0.55
   if (active) {
     const c = active, o = objOf(c.object), rest = restOf(o), place = placeOf(c)
-    const tGrip = c.start + 0.7, tUp = c.start + 1.3, tDown = c.end - 1.2, tLet = c.end - 0.45
+    const tGrip = c.start + 0.7, tUp = c.start + 1.3, tDown = c.holdToEnd ? c.end + 1 : c.end - 1.2, tLet = tDown + .75
     // Deep enough that the shoulders come within arm's reach of the grip: a crude model of the crouch (pelvis drops and
     // moves back, the trunk leans forward), searched for the smallest depth that reaches.
     const arm = (rig.dims.upperArm + rig.dims.forearm) * 0.9, leg = rig.dims.pelvisHeight
     const LEAN = 1.3
     const low = (p: Anchor, at: number) => {
-      const w = frameAt(at), b = bodyFrame(w), trunk = Math.max(0.2, w['shoulder.R'].p[1] - w.pelvis.p[1])
+      const w = frameAt(at).world, b = bodyFrame(w), trunk = Math.max(0.2, w['shoulder.R'].p[1] - w.pelvis.p[1])
       const ahead = dot(sub(p.p, b.pel), b.fwd), gy = p.p[1] + halfHeight(o.shape) * 0.35
       for (let depth = 0; depth <= 0.8001; depth += 0.04) {
         const drop = depth * leg, L = LEAN * Math.min(1, depth / 0.42) * 0.85
@@ -124,7 +127,27 @@ export function applyTwoHands(rig: Rig, t: number, pose: Pose, world0: Readonly<
       }
       return 0.8
     }
-    const dUp = low(rest, c.start), dDown = low(place, tDown)
+    // Probe actual shoulders at contact once per cue. Both hands must reach even on a turn.
+    let dUp = depths.get(c)
+    if (o.shape.kind !== 'box') dUp = low(rest, c.start)
+    if (dUp === undefined) {
+      const base = frameAt(tGrip)
+      const reach = (rig.dims.upperArm + rig.dims.forearm) * .98
+      dUp = .8
+      for (let step = 0; step <= 40; step++) {
+        const depth = step / 50
+        const trial = applyPosture(rig, [{kind:'crouch', start:c.start, end:tUp+.05, depth, lean:LEAN, blend:.55}], tGrip, base.pose, base.world)
+        const candidate = trial?.world ?? base.world
+        const ok = (['L','R'] as const).every(side => {
+          const sign = side === 'L' ? 1 : -1
+          const goal = add(rest.p,qRotate(rest.q,[sign*(halfWidth(o.shape)+.003),halfHeight(o.shape)*.35,0]))
+          return Math.hypot(...sub(candidate['shoulder.'+side].p,goal)) <= reach
+        })
+        if (ok) { dUp = depth; break }
+      }
+      depths.set(c,dUp)
+    }
+    const dDown = c.holdToEnd ? 0 : low(place, tDown)
     if (dUp > 0) posture.push({ kind: 'crouch', start: c.start, end: tUp + 0.05, depth: dUp, lean: LEAN, blend: 0.55 })
     if (dDown > 0) posture.push({ kind: 'crouch', start: tDown - 0.05, end: c.end + 0.3, depth: dDown, lean: LEAN, blend: 0.55 })
     const lifted = carryPose(c, world0)
@@ -135,8 +158,8 @@ export function applyTwoHands(rig: Rig, t: number, pose: Pose, world0: Readonly<
     else if (t < tLet) { const u = smoother((t - tDown) / (tLet - tDown)); at = { p: lerp3(lifted.p, place.p, u), q: qSlerp(lifted.q, place.q, u) } }
     else at = place
     if (t > c.start - 0.05 && t < c.end + 0.05 || t >= c.end) { props[c.object] = at; changed = true }
-    const reachIn = smoother((t - c.start) / (tGrip - c.start)), letGo = 1 - smoother((t - tLet) / (c.end + 0.5 - tLet))
-    const right = bodyFrame(world0).right, hw = halfWidth(o.shape) + 0.012
+    const reachIn = smoother((t - c.start) / (tGrip - c.start)), letGo = c.holdToEnd ? 1 : 1 - smoother((t - tLet) / (c.end + 0.5 - tLet))
+    const right = o.shape.kind === 'box' ? qRotate(at.q, [-1, 0, 0]) : bodyFrame(world0).right, hw = halfWidth(o.shape) + 0.003
     const gp = add(at.p, [0, halfHeight(o.shape) * 0.35, 0])
     targets = { L: add(gp, scale(right, -hw)), R: add(gp, scale(right, hw)), w: Math.min(reachIn, letGo) }
     open = t > tGrip - 0.1 && t < tLet + 0.1 ? 0.18 : 0.75

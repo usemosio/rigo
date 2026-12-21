@@ -30,7 +30,7 @@ export type LocomotionOptions = {
   readonly armRest?: number
 }
 
-export type WalkSegment = { readonly to?: readonly [number, number]; readonly at: number; readonly face?: number; /** Jog instead of walking. */ readonly run?: boolean }
+export type WalkSegment = { readonly to?: readonly [number, number]; readonly at: number; readonly face?: number; /** Jog instead of walking. */ readonly run?: boolean; readonly chain?: boolean }
 
 export type LocomotionTrack = {
   readonly fps: number
@@ -123,7 +123,7 @@ export function bakeLocomotion(rig: Rig, opt: LocomotionOptions): LocomotionTrac
     // CHAIN_RADIUS of this walk's destination, the next one starts now, so the corner is walked as a curve instead of
     // stop, pivot, go (the robotic turn). A walk scheduled later (a deliberate pause) is not touched.
     const nx = active + 1
-    if (active >= 0 && nx < segs.length && tick >= 0 && segs[active].to && segs[nx].to && startTick[nx] > tick && startTick[nx] - tick <= CHAIN_WINDOW * hz && chainBend[nx] < CHAIN_MAX_BEND) {
+    if (active >= 0 && nx < segs.length && segs[nx].chain !== false && tick >= 0 && segs[active].to && segs[nx].to && startTick[nx] > tick && startTick[nx] - tick <= CHAIN_WINDOW * hz && chainBend[nx] < CHAIN_MAX_BEND) {
       bones.pelvis.getWorldPosition(p)
       const dest = segs[active].to!
       if (Math.hypot(p.x - dest[0], p.z - dest[1]) < CHAIN_RADIUS) { if (arrivedTicks[active] < 0) arrivedTicks[active] = tick; chained[active] = true; startTick[nx] = tick }

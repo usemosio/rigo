@@ -1,0 +1,35 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {scene,evaluateWorld} from '../src/scene/index.ts'
+import {runners,direct,lead} from '../examples/acting-benchmark/story.ts'
+
+test('cartoon defaults are opt-in and preserve explicit controls',()=>{
+ const character=runners[0]
+ const s=scene({character,duration:3,motionStyle:'cartoon',walkStyle:'none'})
+ assert.equal(s.acting,'cartoon')
+ assert.equal(s.walkStyle,'none')
+ assert.equal(scene({duration:3,character}).acting,undefined)
+ assert.throws(()=>scene({duration:3,character,motionStyle:'missing' as 'cartoon'}),/motionStyle/)
+ assert.throws(()=>scene({...direct(character),duration:20}),/holdToEnd/)
+})
+for(const character of runners)test('acting benchmark / '+character.id,()=>{
+ const s=direct(character)
+ assert.equal(s.walkStyle,'cartoon')
+ const w=evaluateWorld(s)
+ const at=(t:number)=>w.sampleAt(t+lead)
+ const last=at(14.96)
+ assert.ok(last.props.box.p[1]>.5)
+ assert.ok(last.actors.hero.world.pelvis.p[0]>2.46)
+ assert.ok(Math.abs(at(8.82).actors.hero.world.pelvis.p[0])<.06)
+ assert.ok(at(10.8).props.box.p[1]<.16)
+ for(const t of [11.7,12,12.5,13.6,14.96]){
+  const f=at(t)
+  for(const side of ['L','R']){
+   const g=f.actors.hero.sockets['grip.'+side]
+   const [x,y,z]=f.props.box.p
+   assert.ok(Math.abs(Math.hypot(g[0]-x,g[2]-z)-.18)<.025)
+   assert.ok(Math.abs(g[1]-y-.155*.35)<.035)
+  }
+ }
+ assert.deepEqual(at(14.96).actors.hero.world,last.actors.hero.world)
+})

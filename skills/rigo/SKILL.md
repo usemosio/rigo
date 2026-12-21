@@ -242,3 +242,5 @@ Rules: units are meters/frames; actor faces +Z (camera side) at yaw 0; anatomica
 world degrees (0 = from +Z, positive = from +X, i.e. the actor's left).
 Keep motion deterministic (use `ctx.t`, never `Math.random`/`Date`). Do not edit the library; extend it via
 `extensions` (verbs) and `adapters` (parts, sets, prop models) in your own files.
+
+For a reusable 15-second acting example see examples/acting-benchmark/story.ts. Set motionStyle:'cartoon' once for cartoon walking and acting defaults. Use pace:'sprint' on supported articulated rigs. For timed pauses set chain:false on the next walk. To leave with a box, set holdToEnd:true and end equal to the simulation duration on the carry. Keep one script across characters and inspect reach, grip and turn timing with the example audit.

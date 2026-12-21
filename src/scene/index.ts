@@ -107,14 +107,16 @@ export type WalkToActor = { readonly actor: string; readonly distance?: number }
 const isActorRef = (x: unknown): x is ActorRef => !!x && typeof x === 'object' && !Array.isArray(x) && typeof (x as ActorRef).actor === 'string'
 
 export type Walk = {
+  /** Set false to prevent a previous walk from pulling this cue forward. */
+  readonly chain?: boolean
   /** Where to walk: a floor point, 'table' (the spot in front of the table the arm reaches every object from) or another actor (multi-actor scenes). */
   readonly to: FloorPoint | 'table' | WalkToActor
   /** When the walk starts (seconds). */
   readonly at: number
   /** Which way to face after arriving (world yaw, radians; 0 = towards the default camera). */
   readonly face?: number
-  /** 'walk' (default) or 'run' (a jog), or cartoon-sprint (distance-driven flight, heel recovery and arm swing). */
-  readonly pace?: 'walk' | 'run' | 'cartoon-sprint'
+  /** 'walk' (default) or 'run' (a jog), or sprint (alias cartoon-sprint, distance-driven flight, heel recovery and arm swing). */
+  readonly pace?: 'walk' | 'run' | 'sprint' | 'cartoon-sprint'
 }
 
 /** Look at a point, an object id, 'camera', or another actor (multi-actor scenes; the gaze follows them as they move). */
@@ -204,6 +206,8 @@ export type SceneSpec = {
    * Default: none (the motion systems alone).
    */
   readonly acting?: 'cartoon' | ActingOptions
+  /** Cartoon defaults for acting and walking. Explicit acting and walkStyle settings take priority. */
+  readonly motionStyle?: 'cartoon'
   /**
    * How walks and turns are performed (feet stay where the motion system puts them): 'cartoon' (deep knee bend at each
    * landing, squash and stretch, big arm arcs; default for the cartoon, stickman and blocky foundations), 'natural'
@@ -298,6 +302,13 @@ export function scene(spec: SceneSpec): Scene {
   if (!(size[0] > 0 && size[1] > 0)) fail('size must be [width, height] in pixels')
   if (spec.character && spec.actors) fail('give either character (one actor) or actors (several), not both')
   if (!spec.character && !spec.actors) fail('character is required (a character() spec), or actors for a multi-actor scene')
+  // A profile supplies defaults. Existing explicit controls always win.
+  function profile<T extends SceneSpec | ActorSpec>(a: T): T {
+    if (a.motionStyle === undefined) return a
+    if (a.motionStyle !== 'cartoon') fail('unknown motionStyle, expected cartoon')
+    return { ...a, acting: a.acting ?? 'cartoon', walkStyle: a.walkStyle ?? 'cartoon' }
+  }
+  spec = profile(spec)
   const ids = new Set<string>()
   for (const o of spec.objects ?? []) { if (ids.has(o.id)) fail(`object id "${o.id}" is used twice`); ids.add(o.id) }
   let actorsOut: Record<string, ActorSpec> | undefined
@@ -306,6 +317,7 @@ export function scene(spec: SceneSpec): Scene {
     if (!names.length) fail('actors is empty')
     for (const id of names) if (!/^[A-Za-z][\w-]*$/.test(id)) fail(`actor id "${id}" must start with a letter (letters, digits, - and _)`)
     actorsOut = deriveHandovers(spec.actors, spec.duration, fail)
+    for (const id of names) if (actorsOut[id].motionStyle !== undefined) actorsOut[id] = profile(actorsOut[id])
     spec = { ...spec, actors: actorsOut }
     for (const id of names) checkActor(spec, spec.actors![id], `actors.${id}`, fail, ids, new Set(names), id)
     // One owner at a time: two actors may not handle the same object at overlapping times, except a give and its
@@ -386,8 +398,8 @@ function checkActor(spec: SceneSpec, a: ActorSpec, where: string, fail: (m: stri
   for (const [i, l] of (a.looks ?? []).entries()) { inTime(at(`looks[${i}]`), l.start, l.end); ref(at(`looks[${i}].at`), l.at) }
   if ((a.walks ?? []).length && caps.actions.walk.support === 'unsupported') fail(`${at('walks')}: character "${a.character.id}" cannot walk (${caps.actions.walk.note})`)
   for (const [i, w] of (a.walks ?? []).entries()) {
-    if (w.pace !== undefined && !['walk', 'run', 'cartoon-sprint'].includes(w.pace)) fail('walks: invalid pace, use walk, run or cartoon-sprint')
-    if (w.pace === 'cartoon-sprint' && caps.motionPath === 'basic') fail('cartoon-sprint needs an articulated rig such as sticktoon')
+    if (w.pace !== undefined && !['walk', 'run', 'sprint', 'cartoon-sprint'].includes(w.pace)) fail('walks: invalid pace, use walk, run, sprint or cartoon-sprint')
+    if ((w.pace === 'sprint' || w.pace === 'cartoon-sprint') && caps.motionPath === 'basic') fail('cartoon-sprint needs an articulated rig such as sticktoon')
     if (!(w.at >= 0 && w.at < spec.duration)) fail(`${at(`walks[${i}]`)}.at must be inside the scene`)
     if (w.to === 'table' && (i > 0 || !spec.table || (caps.motionPath === 'handling' && !(spec.objects ?? []).length))) fail(`${at(`walks[${i}]`)}.to = 'table' needs a table with objects and must be the first walk; give a floor point [x, z] otherwise`)
     ref(at(`walks[${i}].to`), w.to)
@@ -421,6 +433,8 @@ export type ActorSpec = {
   readonly speech?: readonly SpeechLine[]
   /** Experimental: acting style for this actor (see SceneSpec.acting). */
   readonly acting?: 'cartoon' | ActingOptions
+  /** Cartoon defaults for acting and walking. Explicit acting and walkStyle settings take priority. */
+  readonly motionStyle?: 'cartoon'
   /** How this actor walks (see SceneSpec.walkStyle; default: the scene's). */
   readonly walkStyle?: WalkStyleName | 'none' | Partial<WalkStyle>
   /** Default: the scene's seed + the actor's index. */
@@ -577,7 +591,7 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   const walks = sc.walks ?? []
   const first = walks[0]
   if (walks.some(w => isActorRef(w.to))) throw new Error('scene: walks towards actors are resolved by evaluateWorld()')
-  const extra: WalkSegment[] = walks.slice(1).map(w => ({ to: w.to === 'table' ? undefined : w.to as FloorPoint, at: w.at * fps, face: w.face, ...(w.pace === 'run' || w.pace === 'cartoon-sprint' ? { run: true } : {}) }))
+  const extra: WalkSegment[] = walks.slice(1).map(w => ({ to: w.to === 'table' ? undefined : w.to as FloorPoint, at: w.at * fps, chain: w.chain, face: w.face, ...(w.pace === 'run' || w.pace === 'sprint' || w.pace === 'cartoon-sprint' ? { run: true } : {}) }))
   const basic = caps.motionPath === 'basic'
   // Motion plans are cached by what moves the body (the rig's measurements and joints, and the scene's motion
   // fields), so an appearance-only change (colours, hair, clothing look) reuses the plan instead of planning again.
@@ -589,7 +603,7 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   const perf = cached ?? (basic ? basicMotion(sc, rig, recipe, viewer, pointOf) : handlingPerformance(rig, {
     fps, frames, seed: sc.seed ?? 1, start, startHeading: sc.start?.facing,
     stand: first ? (first.to === 'table' ? 'auto' : first.to as FloorPoint) : start,
-    walkAt: first ? first.at * fps : 0, face: first?.face, walks: extra, ...(first?.pace === 'run' || first?.pace === 'cartoon-sprint' ? { run: true } : {}),
+    walkAt: first ? first.at * fps : 0, face: first?.face, walks: extra, ...(first?.pace === 'run' || first?.pace === 'sprint' || first?.pace === 'cartoon-sprint' ? { run: true } : {}),
     objects, actions, supports: table ? [table] : [],
     looks: (sc.looks ?? []).map(l => ({ at: pointOf(l.at, (l.start + l.end) / 2), start: l.start * fps, end: l.end * fps, ...(isActorRef(l.at) ? { track: (t: number) => pointOf(l.at, t) } : {}) })),
     corrective: true,
@@ -639,7 +653,7 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   const walkLayer = walkOpt === 'none' ? undefined : walkOpt === 'cartoon'
     ? (tt: number, pose: Pose, base: Readonly<Record<string, Anchor>>) => (keyed ??= cartoonWalk(rig, CARTOON_WALK, motionAt, sc.duration, freeArm))(tt, pose, base)
     : walkStyleLayer(rig, typeof walkOpt === 'string' ? WALK_STYLES[walkOpt] : { ...WALK_STYLES.natural, ...walkOpt }, motionAt, freeArm)
-  const sprintWindows = walks.flatMap((walk, i) => walk.pace === 'cartoon-sprint'
+  const sprintWindows = walks.flatMap((walk, i) => walk.pace === 'sprint' || walk.pace === 'cartoon-sprint'
     ? [{ start: walk.at, end: walks[i + 1]?.at ?? Infinity }] : [])
   const weight = (t: number) => sprintWindows.reduce((max, span) => Math.max(max,
     smooth((t - span.start) / .14) * smooth((span.end - t) / .14)), 0)
@@ -733,9 +747,10 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
     return { ...fr, pose: r.pose, world: r.world, sockets, props }
   }
   const carries = sc.carries ?? [], pulls = sc.pulls ?? []
+  const depths = new Map<CarryCue, number>()
   const twoHands = (fr: SceneFrame): SceneFrame => {
     if (!carries.length && !pulls.length) return fr
-    const r = applyTwoHands(rig, fr.t, fr.pose, fr.world, fr.props, carries, pulls, (sc.objects ?? []) as unknown as TwoHandObject[], tt => posture(sample0(Math.round(tt * fps))).world)
+    const r = applyTwoHands(rig, fr.t, fr.pose, fr.world, fr.props, carries, pulls, (sc.objects ?? []) as unknown as TwoHandObject[], tt => posture(sample0(Math.round(tt * fps))), depths)
     if (!r) return fr
     const sockets: Record<string, V3> = {}
     for (const id of Object.keys(rig.sockets)) { const p = socketPoint(rig, r.world, id); if (p) sockets[id] = p }

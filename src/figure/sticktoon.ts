@@ -171,9 +171,9 @@ export function drawSticktoon(fr: SticktoonFrame): void {
   const at = (u: number, side: number): Pt => ({ x: A.x + ax.x * u + nx * side * hw(u), y: A.y + ax.y * u + ny * side * hw(u) })
   const center = (u: number, off = 0): Pt => ({ x: A.x + ax.x * u + nx * off, y: A.y + ax.y * u + ny * off })
   // Where the garment's front centre line lies (shifts toward the side the body faces).
-  const frontOff = (u: number) => -sinP * hw(u) * 0.78
-  // Note: canvas y grows downward while the spine axis points up; nx flips sides, so a body turned to screen right
-  // (sinP > 0) moves its front centre to the right on screen: nx * (−sinP · …) with nx = −uy ≈ +1 points right.
+  // The hem-to-neck axis points up in canvas coordinates, so its normal
+  // (-uy, ux) points right. Positive screen yaw shifts the placket right.
+  const frontOff = (u: number) => sinP * hw(u) * 0.78
   const coatPath = (): Path2D => {
     const p = new Path2D(), N = 16, cr = 0.22 * R
     const L: Pt[] = [], Rr: Pt[] = []

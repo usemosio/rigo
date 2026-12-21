@@ -15,6 +15,7 @@
 //  - a turn is led by the head; the body follows the path's curve.
 // Outside a move (standing, gestures, handling) the motion system's pose is used unchanged; the walk blends in and
 // out over a short time at the ends of each move.
+import { SPRINT_STEP, sprintFoot } from './cartoon-sprint.ts'
 import type { Pose, Rig } from '../core/types.ts'
 import type { Anchor } from '../core/math.ts'
 import { type Q, type V3, clamp, compose, cross, dot, invert, norm, qConj, qMul, qNorm, qRotate, qSlerp, qX, qY, qZ, smooth, sub, wrap } from '../core/math.ts'
@@ -76,7 +77,7 @@ const BOUNCE = loopCurve([[0, 0], [0.18, -0.35], [0.5, -1], [0.78, -0.45], [0.93
  * Build the cartoon walk for one actor. `motion(t)` gives the motion system's world joints at any time. The path,
  * its moves and footprints are computed once from it; the returned function is a pure function of time.
  */
-export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) => World, duration: number, free: (side: 'L' | 'R', t: number) => number) {
+export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) => World, duration: number, free: (side: 'L' | 'R', t: number) => number, sprintWeight?: (t: number) => number) {
   const d = rig.dims, leg = d.thigh + d.shin, HZ = 60, N = Math.ceil(duration * HZ) + 1
   // 1. The travelled path (pelvis over the floor), lightly smoothed, with its arc length.
   const raw = Array.from({ length: N }, (_, i) => { const w = motion(Math.min(duration, i / HZ)); return [w.pelvis.p[0], w.pelvis.p[2]] as [number, number] })
@@ -162,10 +163,16 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
   function one(m: Move, t: number, pose: Pose, base: World): { pose: Pose; world: Record<string, Anchor> } | undefined {
     // Blend in over the first 0.25 s of the move, out over the last 0.3 s after the closing step.
     const tEnd = m.t1 + m.stepDur * 0.6
-    const w = smooth((t - (m.t0 - 0.05)) / 0.25) * (1 - smooth((t - tEnd) / 0.3))
+    // A sprint is an opt-in layer. Fade back to the original gait at rest or on a turn.
+    const run = sprintWeight ? sprintWeight(t) * smooth((speed(atT(t).i) / leg - 2.1) / 1.6) : 0
+    const strength = sprintWeight ? run : 1
+    const w = strength * smooth((t - (m.t0 - 0.05)) / 0.25) * (1 - smooth((t - tEnd) / 0.3))
     if (w <= 1e-4) return undefined
     const stepDelay = (frames: number) => frames / 24 * (m.stepDur / 0.5) // a delay of `frames` at 24 fps on 12s, scaled
     const phi = phaseOf(m, t)
+    const stride = (distAt(t) - m.d0) / (SPRINT_STEP * leg)
+    const cycle = (stride / 2) % 1
+    const beat = Math.cos(2 * Math.PI * (stride - .27))
     const amp = smooth(Math.min(1, phi)) * (1 - smooth((phi - m.n) / 0.5)) // stride energy: none at rest
     const phaseAt = (dt: number) => phaseOf(m, t - dt)
     const dist = t <= m.t1 ? distAt(t) : m.d1, here = pointAt(dist)
@@ -183,10 +190,11 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
     const restY = rig.joints[0].rest.p[1]
     const headAhead = clamp(wrap(pointAt(dist + 0.8 * m.S).yaw - here.yaw), -1, 1) * p.headLead * amp
     const yaw = here.yaw
+    const lean = lerp(p.lean, .25, run)
     const side: V3 = [Math.cos(yaw), 0, -Math.sin(yaw)]
     const pelvisW: Anchor = {
-      p: [here.x + side[0] * swayX, restY - reachDrop * amp + bounce, here.z + side[2] * swayX],
-      q: qNorm(qMul(qMul(qMul(yawQ(yaw), qY(twist)), qZ(drop)), qX(p.lean * 0.4 * amp))),
+      p: [here.x + side[0] * swayX, lerp(restY - reachDrop * amp + bounce,restY + leg * (-.06 - .085 * beat), run), here.z + side[2] * swayX],
+      q: qNorm(qMul(qMul(qMul(yawQ(yaw), qY(twist)), qZ(drop)), qX(lean * 0.4 * amp))),
     }
     // Blend the pelvis with the motion system's.
     const bp = base.pelvis
@@ -199,11 +207,11 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
     // with the bounce and leading the turn.
     const cChest = cyc(phaseAt(stepDelay(2))), sChest = cChest.swingL ? 1 : -1
     const chestTwist = -sChest * p.hipTwist * p.counter * Math.cos(Math.PI * cChest.u) * amp
-    setQ('spine', qMul(qX(p.lean * 0.6 * amp), qY(-twist * 0.5)))
-    setQ('chest', qMul(qMul(qX(p.lean * 0.4 * amp), qY(chestTwist - twist * 0.5)), qZ(-drop * 0.8)))
+    setQ('spine', qMul(qX(lean * 0.6 * amp), qY(-twist * 0.5)))
+    setQ('chest', qMul(qMul(qX(lean * 0.4 * amp), qY(chestTwist - twist * 0.5)), qZ(-drop * 0.8)))
     const pHead = phaseAt(stepDelay(3))
     const nod = -BOUNCE(pHead + 0.1) * p.nod * amp
-    setQ('neck', qMul(qX(-p.lean * 0.6 * amp + nod * 0.4), qY(headAhead * 0.4 - chestTwist * 0.5)))
+    setQ('neck', qMul(qX(-lean * 0.6 * amp + nod * 0.4), qY(headAhead * 0.4 - chestTwist * 0.5)))
     setQ('head', qMul(qMul(qX(nod * 0.6), qY(headAhead * 0.6 - chestTwist * 0.3)), qZ(drop * 0.5)))
     // Arms: opposite the legs, widest just after the contact (in step with the feet); elbow 2 frames later, hand 2
     // more; the forward swing bends the elbow, the hand swings out in an arc.
@@ -212,8 +220,9 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
       const sg = s === 'L' ? 1 : -1
       const swingAt = (dt: number) => { const x = phaseAt(dt) - 0.08, cc = cyc(x), legFwd = cc.swingL ? 1 : -1; return sg * legFwd * Math.cos(Math.PI * cc.u) * amp } // + = arm forward
       const sw = swingAt(0), se = swingAt(stepDelay(2)), sh = swingAt(stepDelay(4))
-      const shoulder = qNorm(qMul(qZ(sg * (0.08 + p.armOut * Math.abs(sw))), qX(-p.arm * sw)))
-      const elbow = qX(-(0.2 + p.elbow * Math.max(0, se)))
+      const pump = sg * Math.cos(2 * Math.PI * (cycle - .035))
+      const shoulder = qNorm(qMul(qZ(sg * (0.08 + p.armOut * Math.abs(sw))), qX(lerp(-p.arm * sw, .29 + .91 * pump, run))))
+      const elbow = qX(-lerp(0.2 + p.elbow * Math.max(0, se), 1.29 - .28 * pump, run))
       const wrist = qX(0.25 * sh)
       for (const [id, q] of [[`shoulder.${s}`, shoulder], [`elbow.${s}`, elbow], [`wrist.${s}`, wrist]] as const) { const j = L(id); if (j) local[id] = { p: j.p, q: qSlerp(j.q, q, fw) } }
     }
@@ -224,6 +233,15 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
     for (const s of ['L', 'R'] as const) {
       const f = foot(m, phi, s), A0 = base[`ankle.${s}`]
       if (!A0 || !world[`hip.${s}`]) continue
+      if (run > 0) {
+        const arc = sprintFoot((cycle + (s === 'L' ? 0 : .5)) % 1)
+        const point = pointAt(dist + leg * arc.forward)
+        const gap = (s === 'L' ? 1 : -1) * d.stanceWidth * .53
+        f.x = point.x + Math.cos(point.yaw) * gap
+        f.z = point.z - Math.sin(point.yaw) * gap
+        f.lift = leg * arc.lift
+        f.pitch = arc.pitch
+      }
       const ankleQ = qNorm(qMul(yawQ(f.yaw), qX(f.pitch)))
       // The ankle sits above the heel; a toe-down pitch raises it about the toe, toe-up about the heel.
       const raise = f.pitch > 0 ? Math.sin(f.pitch) * d.footLength * 0.55 : 0

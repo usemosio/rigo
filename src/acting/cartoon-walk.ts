@@ -50,7 +50,7 @@ export type CartoonWalkParams = {
 
 export const CARTOON_WALK: CartoonWalkParams = {
   stepTime: 0.333, bounce: 0.075, lift: 0.2, hipTwist: 0.2, hipDrop: 0.09, sway: 0.35, counter: 1.2, lean: 0.12,
-  arm: 0.3, elbow: 0.4, armOut: 0.07, nod: 0.12, headLead: 0.6, stretch: 0.035,
+  arm: 0.43, elbow: 0.4, armOut: 0.07, nod: 0.12, headLead: 0.6, stretch: 0.035,
 }
 
 type World = Readonly<Record<string, Anchor>>
@@ -80,8 +80,19 @@ const BOUNCE = loopCurve([[0, 0], [0.18, -0.35], [0.5, -1], [0.78, -0.45], [0.93
 export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) => World, duration: number, free: (side: 'L' | 'R', t: number) => number, sprintWeight?: (t: number) => number) {
   const d = rig.dims, leg = d.thigh + d.shin, HZ = 60, N = Math.ceil(duration * HZ) + 1
   // 1. The travelled path (pelvis over the floor), lightly smoothed, with its arc length.
-  const raw = Array.from({ length: N }, (_, i) => { const w = motion(Math.min(duration, i / HZ)); return [w.pelvis.p[0], w.pelvis.p[2]] as [number, number] })
+  const headings: number[] = []
+  const raw = Array.from({ length: N }, (_, i) => {
+    const w = motion(Math.min(duration, i / HZ))
+    const f = qRotate(w.pelvis.q, [0, 0, 1])
+    headings.push(Math.atan2(f[0], f[2]))
+    return [w.pelvis.p[0], w.pelvis.p[2]] as [number, number]
+  })
   const xz = raw.map((_, i) => { let x = 0, z = 0, ws = 0; for (let k = -6; k <= 6; k++) { const j = Math.min(N - 1, Math.max(0, i + k)), w = 7 - Math.abs(k); x += raw[j][0] * w; z += raw[j][1] * w; ws += w } return [x / ws, z / ws] as [number, number] })
+  // Measure net travel over a stance, not arc length of the side-to-side weight shift.
+  const travel = (i: number) => {
+    const a = Math.max(0, i - 10), b = Math.min(N - 1, i + 10)
+    return Math.hypot(xz[b][0]-xz[a][0], xz[b][1]-xz[a][1]) * HZ / (b-a)
+  }
   const D = new Float64Array(N); for (let i = 1; i < N; i++) D[i] = D[i - 1] + Math.hypot(xz[i][0] - xz[i - 1][0], xz[i][1] - xz[i - 1][1])
   const atT = (t: number) => { const x = clamp(t * HZ, 0, N - 1), i = Math.min(N - 2, Math.floor(x)), u = x - i; return { i, u } }
   const distAt = (t: number) => { const { i, u } = atT(t); return lerp(D[i], D[i + 1], u) }
@@ -102,19 +113,21 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
   type Move = { t0: number; t1: number; d0: number; d1: number; S: number; n: number; stepDur: number; start: Record<'L' | 'R', Stand>; end: Record<'L' | 'R', Stand> }
   // Where the motion system's feet stand at a time (the first and last prints of a move land exactly there).
   const standAt = (t: number): Record<'L' | 'R', Stand> => { const w = motion(clamp(t, 0, duration)); const f = (s: 'L' | 'R') => { const a = w[`ankle.${s}`], fw = qRotate(a.q, [0, 0, 1]); return { x: a.p[0], z: a.p[2], yaw: Math.atan2(fw[0], fw[2]) } }; return { L: f('L'), R: f('R') } }
+  // Turning in place moves the pelvis even when the root has stopped.
+  const travelling = (i: number) => sprintWeight ? speed(i) >= .06 : travel(i) >= .26
   const moves: Move[] = []
   let i = 0
   while (i < N) {
-    while (i < N && speed(i) < 0.06) i++
+    while (i < N && !travelling(i)) i++
     if (i >= N) break
     let j = i; let still = 0
-    while (j < N - 1 && still < 0.35 * HZ) { j++; still = speed(j) < 0.06 ? still + 1 : 0 }
+    while (j < N - 1 && still < 0.35 * HZ) { j++; still = !travelling(j) ? still + 1 : 0 }
     const end = j - still, d0 = D[i], d1 = D[end], len = d1 - d0
     if (len > 0.15 * leg) {
       const t0 = i / HZ, t1 = end / HZ, v = len / Math.max(0.2, t1 - t0)
       const S0 = clamp(v * p.stepTime, 0.35 * leg, 1.05 * leg), n = Math.max(1, Math.round(len / S0)), S = len / n
-      const stepDur = S / Math.max(0.2, v)
-      moves.push({ t0, t1, d0, d1, S, n, stepDur, start: standAt(t0 - 0.05), end: standAt(t1 + stepDur + 0.6) })
+      const stepDur = Math.min(.38, S / Math.max(0.2, v))
+      moves.push({ t0, t1, d0, d1, S, n, stepDur, start: standAt(t0 - 0.05), end: standAt(t1 + stepDur * .6) })
       // The previous move ends standing where this one starts, if they are close.
       const prev = moves[moves.length - 2]
       if (prev && prev.t1 + prev.stepDur + 0.6 > t0 - 0.05) prev.end = standAt(Math.max(prev.t1, t0 - 0.05))
@@ -132,7 +145,7 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
   const print = (m: Move, k: number, side: 'L' | 'R'): Stand => {
     if (k <= 0) return m.start[side]
     if (k >= m.n - 1 && k >= (side === 'L' ? 1 : 2) && k + 2 > m.n + 1) return m.end[side] // this foot's last step
-    const dist = m.d0 + clamp(k, 0, m.n) * m.S, pt = pointAt(dist), s = side === 'L' ? 1 : -1, half = d.stanceWidth * 0.9
+    const dist = m.d0 + clamp(k, 0, m.n) * m.S, pt = pointAt(dist), s = side === 'L' ? 1 : -1, half = d.stanceWidth * 0.52
     return { x: pt.x + Math.cos(pt.yaw) * s * half, z: pt.z - Math.sin(pt.yaw) * s * half, yaw: pt.yaw }
   }
   // Foot of `side` at phase φ: steps alternate L (odd k) and R (even k); step k runs over [k-1, k), the closing step
@@ -143,22 +156,64 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
     let kk = first; while (kk + 2 <= last && phi >= kk) kk += 2
     const from = print(m, Math.max(0, kk - 2), side), to = print(m, Math.min(kk, m.n), side)
     if (phi < kk - 1) return { ...from, lift: 0, pitch: 0 } // standing on the previous print
-    const isClosing = kk === last, span = isClosing ? 0.5 : 1
-    const u = clamp((phi - (kk - 1)) / span)
+    const isClosing = kk === last
+    const u = clamp(phi - (kk - 1))
     if (u >= 1) return { ...to, lift: 0, pitch: 0 }
-    // Picks up slowly, moves fast, puts down fast: a late-heavy ease.
-    const e = smooth(Math.pow(u, 1.35))
-    const h = p.lift * leg * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.85)), 1.2) * (isClosing ? 0.5 : 1)
+    // Allow the trailing foot the full beat, including the half-step after arrival.
+    const e = smooth(Math.pow(u, 1.08))
+    const h = p.lift * leg * .55 * Math.pow(Math.sin(Math.PI * Math.pow(u, 1.02)), 1.2) * (isClosing ? .8 : 1)
     // Toe down early in the swing (the foot flops after the heel), toe up just before the heel lands.
     const pitch = 0.55 * Math.sin(Math.PI * Math.min(1, u / 0.6)) * (u < 0.6 ? 1 : 0) - 0.35 * smooth((u - 0.7) / 0.3) * (1 - smooth((u - 0.97) / 0.03))
     return { x: lerp(from.x, to.x, e), z: lerp(from.z, to.z, e), yaw: from.yaw + wrap(to.yaw - from.yaw) * e, lift: h, pitch }
   }
 
+  // At a stop, use the settled stance rather than chasing each balance correction.
+  // Turn on alternate feet as the pelvis passes through the requested facing.
+  const pauses = sprintWeight ? [] : moves.flatMap((m,i) => {
+    const next = moves[i+1]
+    const start = m.t1 + m.stepDur * .6, end = next ? next.t0 - .05 : duration
+    if (end - start < .52) return []
+    const j = Math.min(N-1, Math.round(start*HZ))
+    const last = Math.min(N-1,Math.round(end*HZ))
+    const yaw = headings[j]
+    let peak = j
+    for(let k=j+1;k<=last;k++) if(Math.abs(wrap(headings[k]-yaw))>Math.abs(wrap(headings[peak]-yaw))) peak=k
+    const angle = wrap(headings[peak]-yaw)
+    const turn = Math.abs(angle) > .45
+    let mid=j
+    while (mid<peak && Math.abs(wrap(headings[mid]-yaw))<Math.abs(angle)*.5) mid++
+    const span = Math.min(.72,end-start-.08)
+    const pivot = clamp(mid/HZ-span/2,start,end-span)
+    const ref = Math.min(last,Math.round((start+.4)*HZ))
+    const [x,z] = xz[ref]
+    function stance(a:number){
+      const at = (sign:number) => ({x:x+sign*Math.cos(a)*d.stanceWidth*.55,z:z-sign*Math.sin(a)*d.stanceWidth*.55,yaw:a})
+      return {L:at(1),R:at(-1)}
+    }
+    const from = stance(yaw), to = turn ? stance(yaw+angle) : from
+    m.end = from
+    if(next) next.start = to
+    return [{start,end,pivot,span,angle,from,to}]
+  })
   // Moves whose blends overlap are applied one after the other, each blending from the previous result.
   return (t: number, pose: Pose, base: World): { pose: Pose; world: Record<string, Anchor> } | undefined => {
     let out: { pose: Pose; world: Record<string, Anchor> } | undefined
     for (const m of movesAt(t)) { const r = one(m, t, out?.pose ?? pose, out?.world ?? base); if (r) out = r }
-    return out
+    const pause = pauses.find(p => t >= p.start && t <= p.end)
+    if (!pause) return out
+    const src = out ?? {pose,world:base}
+    const fixed = {...src.pose.local}
+    for (const s of ['L','R'] as const) {
+      const a = pause.from[s], b = pause.to[s]
+      const first = (pause.angle > 0) === (s === 'L')
+      const u = clamp((t-pause.pivot)*2/pause.span - (first ? 0 : 1))
+      const e = smooth(u), yaw = a.yaw + (b.yaw-a.yaw)*e
+      const lift = a===b ? 0 : .085*leg*Math.sin(Math.PI*u)**2
+      const aim: Anchor = {p:[lerp(a.x,b.x,e),d.ankleHeight+lift,lerp(a.z,b.z,e)],q:yawQ(yaw)}
+      placeLeg(src.world,src.pose.local,fixed,s,aim,[Math.sin(yaw),0,Math.cos(yaw)])
+    }
+    const adjusted = {...src.pose,local:fixed}
+    return { pose:adjusted, world:worldJoints(rig,adjusted) }
   }
   function one(m: Move, t: number, pose: Pose, base: World): { pose: Pose; world: Record<string, Anchor> } | undefined {
     // Blend in over the first 0.25 s of the move, out over the last 0.3 s after the closing step.
@@ -167,7 +222,8 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
     const run = sprintWeight ? sprintWeight(t) * smooth((speed(atT(t).i) / leg - 2.1) / 1.6) : 0
     const strength = sprintWeight ? run : 1
     const w = strength * smooth((t - (m.t0 - 0.05)) / 0.25) * (1 - smooth((t - tEnd) / 0.3))
-    if (w <= 1e-4) return undefined
+    const fromPause = t >= m.t0 - .05 && t < m.t0 + .2 && pauses.some(p => p.to === m.start)
+    if (w <= 1e-4 && !fromPause) return undefined
     const stepDelay = (frames: number) => frames / 24 * (m.stepDur / 0.5) // a delay of `frames` at 24 fps on 12s, scaled
     const phi = phaseOf(m, t)
     const stride = (distAt(t) - m.d0) / (SPRINT_STEP * leg)
@@ -181,15 +237,17 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
     const c = cyc(phi)
     const sgn = c.swingL ? 1 : -1 // + when the left foot swings (right foot standing)
     // Pelvis: path position, bounce, sway over the standing foot (largest at the passing), twist and drop.
-    const bounce = BOUNCE(phi) * p.bounce * leg * amp
+    const bounce = BOUNCE(phi) * p.bounce * leg * amp * .62
     const swayX = -sgn * p.sway * d.hipWidth * Math.sin(Math.PI * c.u) * amp
-    const twist = sgn * p.hipTwist * Math.cos(Math.PI * c.u) * amp // towards the leg that is forward
+    const twist = sgn * (sprintWeight ? 1 : .56) * p.hipTwist * Math.cos(Math.PI * c.u) * amp // towards the leg that is forward
     const drop = -sgn * p.hipDrop * Math.sin(Math.PI * c.u) * amp // the swing side goes down
     // Reach: lower the body as far as the longest stride needs (the legs must reach both prints at the contact).
     const reachDrop = leg - Math.sqrt(Math.max(0, leg * leg - Math.pow(0.55 * m.S, 2)))
     const restY = rig.joints[0].rest.p[1]
-    const headAhead = clamp(wrap(pointAt(dist + 0.8 * m.S).yaw - here.yaw), -1, 1) * p.headLead * amp
-    const yaw = here.yaw
+    const headAhead = (sprintWeight ? 1 : .35) * clamp(wrap(pointAt(dist + 0.8 * m.S).yaw - here.yaw), -1, 1) * p.headLead * amp
+    const direction = qRotate(base.pelvis.q,[0,0,1])
+    const facing = Math.atan2(direction[0],direction[2])
+    const yaw = sprintWeight ? here.yaw : facing + .28 * amp * clamp(wrap(here.yaw-facing),-.6,.6)
     const lean = lerp(p.lean, .25, run)
     const side: V3 = [Math.cos(yaw), 0, -Math.sin(yaw)]
     const pelvisW: Anchor = {
@@ -206,7 +264,7 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
     // Trunk: lean, shoulders opposing the hips (2 frames behind), roll with the hips; head 3 frames behind, nodding
     // with the bounce and leading the turn.
     const cChest = cyc(phaseAt(stepDelay(2))), sChest = cChest.swingL ? 1 : -1
-    const chestTwist = -sChest * p.hipTwist * p.counter * Math.cos(Math.PI * cChest.u) * amp
+    const chestTwist = -sChest * (sprintWeight ? 1 : .55) * p.hipTwist * p.counter * Math.cos(Math.PI * cChest.u) * amp
     setQ('spine', qMul(qX(lean * 0.6 * amp), qY(-twist * 0.5)))
     setQ('chest', qMul(qMul(qX(lean * 0.4 * amp), qY(chestTwist - twist * 0.5)), qZ(-drop * 0.8)))
     const pHead = phaseAt(stepDelay(3))
@@ -246,10 +304,21 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
       // The ankle sits above the heel; a toe-down pitch raises it about the toe, toe-up about the heel.
       const raise = f.pitch > 0 ? Math.sin(f.pitch) * d.footLength * 0.55 : 0
       const target: V3 = [f.x, d.ankleHeight + f.lift + raise, f.z]
-      const A: Anchor = { p: [lerp(A0.p[0], target[0], w), lerp(A0.p[1], target[1], w), lerp(A0.p[2], target[2], w)], q: qSlerp(A0.q, ankleQ, w) }
+      // Transfer the foot in an arc if two gaits disagree about the planted location.
+      const gap = Math.hypot(f.x-A0.p[0], f.z-A0.p[2])
+      const transfer = sprintWeight ? Math.min(.09*leg, .24*gap) * 4*w*(1-w) : 0
+      const contact = fromPause ? 1 : w
+      const A: Anchor = { p: [lerp(A0.p[0], target[0], contact), lerp(A0.p[1], target[1], contact) + transfer, lerp(A0.p[2], target[2], contact)], q: qSlerp(A0.q, ankleQ, contact) }
+      const fwd = qRotate(yawQ(sprintWeight ? f.yaw : yaw), [0, 0, 1])
+      placeLeg(world,local,fixed,s,A,norm([fwd[0] + side[0] * 0.15 * (s === 'L' ? 1 : -1), 0, fwd[2] + side[2] * 0.15 * (s === 'L' ? 1 : -1)]))
+    }
+    out = { ...out, local: fixed }
+    world = worldJoints(rig, out)
+    return { pose: out, world }
+  }
+  function placeLeg(world: World,local: Pose['local'],fixed: Record<string, Anchor>,s:'L'|'R',A:Anchor,pole:V3) {
       const hip = world[`hip.${s}`], knee = world[`knee.${s}`], ankle = world[`ankle.${s}`]
-      const fwd = qRotate(yawQ(f.yaw), [0, 0, 1])
-      const sol = solveTwoBone(hip.p, A.p, d.thigh, d.shin, norm([fwd[0] + side[0] * 0.15 * (s === 'L' ? 1 : -1), 0, fwd[2] + side[2] * 0.15 * (s === 'L' ? 1 : -1)]))
+      const sol = solveTwoBone(hip.p, A.p, d.thigh, d.shin, pole)
       const hipQ = qNorm(qMul(qFromTo(sub(knee.p, hip.p), sub(sol.mid, hip.p)), hip.q))
       const kneeA = qNorm(qMul(qMul(hipQ, qConj(hip.q)), knee.q))
       const kneeQ = qNorm(qMul(qFromTo(qRotate(kneeA, qRotate(qConj(knee.q), sub(ankle.p, knee.p))), sub(sol.end, sol.mid)), kneeA))
@@ -257,9 +326,5 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
       fixed[`hip.${s}`] = { p: local[`hip.${s}`].p, q: qNorm(qMul(qConj(parent.q), hipQ)) }
       fixed[`knee.${s}`] = { p: local[`knee.${s}`].p, q: qNorm(qMul(qConj(hipQ), kneeQ)) }
       fixed[`ankle.${s}`] = { p: local[`ankle.${s}`].p, q: qNorm(qMul(qConj(kneeQ), A.q)) }
-    }
-    out = { ...out, local: fixed }
-    world = worldJoints(rig, out)
-    return { pose: out, world }
   }
 }

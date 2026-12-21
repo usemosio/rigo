@@ -33,3 +33,24 @@ for(const character of runners)test('acting benchmark / '+character.id,()=>{
  }
  assert.deepEqual(at(14.96).actors.hero.world,last.actors.hero.world)
 })
+
+test('turn towards camera without reversing and keep both feet down during pickup',()=>{
+ for(const character of runners){
+  const w=evaluateWorld(direct(character))
+  const at=(i:number)=>w.sampleAt(lead+i/30).actors.hero
+  let prev:number|undefined
+  for(let i=60;i<=130;i++){
+   const [x,y,z,r]=at(i).world.pelvis.q
+   const heading=Math.atan2(2*(r*y+x*z),1-2*(x*x+y*y))
+   if(prev!==undefined){
+    assert.ok(Math.abs(heading-prev)<.12,character.id+' snapped at '+i)
+    assert.ok(heading-prev<.05,character.id+' reversed at '+i)
+   }
+   prev=heading
+  }
+  for(let i=335;i<377;i++){
+   const a=at(i)
+   for(const side of ['L','R'])assert.ok(a.sockets['sole.'+side][1]<.035,character.id+' lifted foot at '+i)
+  }
+ }
+})

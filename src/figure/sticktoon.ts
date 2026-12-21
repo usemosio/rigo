@@ -89,7 +89,7 @@ export type SticktoonFrame = {
   readonly costume: SticktoonCostume
   readonly world: Readonly<Record<string, { p: readonly number[]; q: readonly number[] }>>
   readonly face: Readonly<Record<string, number>>
-  readonly dims: { readonly pelvisHeight: number; readonly gripDistance: number; readonly footLength: number; readonly headCenter: number; readonly height: number }
+  readonly dims: { readonly ankleHeight: number; readonly pelvisHeight: number; readonly gripDistance: number; readonly footLength: number; readonly headCenter: number; readonly height: number }
   /** World point (figure coordinates) to canvas pixels, along the camera ray onto the card plane. */
   readonly P: (p: V) => Pt
   /** Pixels per metre for a point at this world position (perspective scale on the card). */
@@ -223,14 +223,26 @@ export function drawSticktoon(fr: SticktoonFrame): void {
       if (FS.feet === 'none') return
       // Foot: a flat black oval, longer in profile, pointing where the foot points.
       const toe = v3(0, 0, 1).applyQuaternion(Q(w[`ankle.${sd}`].q)); toe.y = 0; if (toe.lengthSq() < 1e-6) toe.copy(chestFwd); toe.normalize()
-      const ground = An.clone(); ground.y = Math.max(0, An.y - 0.03 * d.height * 0.5)
+      const ground = An.clone(); ground.y = Math.max(0, An.y - d.ankleHeight)
       const fwdS = toe.dot(right), fl = d.footLength * 1.15
       const len = fl * (0.42 + 0.22 * Math.abs(fwdS)) * scale(ground), hgt = 0.032 * d.height * scale(ground)
       const c0 = P(ground), tipP = P(ground.clone().addScaledVector(toe, fl * 0.3))
       const off = { x: tipP.x - c0.x, y: tipP.y - c0.y }
       g.beginPath()
-      if (FS.feet === 'shoe') g.ellipse(c0.x + off.x * 1.0, c0.y + off.y * 0.4 - hgt * 0.7, len * 1.15, hgt * 1.6, Math.atan2(off.y, Math.abs(off.x) + 1e-3) * 0.25 * Math.sign(off.x || 1), 0, Math.PI * 2)
-      else g.ellipse(c0.x + off.x * 0.8, c0.y + off.y * 0.4 - hgt * 0.3, len, hgt, Math.atan2(off.y, Math.abs(off.x) + 1e-3) * 0.25 * Math.sign(off.x || 1), 0, Math.PI * 2)
+      // Project the sole, then offset the oval by its vertical radius. Reading
+      // ankle pitch from the rig keeps heel and toe rotation visible in profile.
+      const shoe = FS.feet === 'shoe'
+      const forward = v3(0, 0, 1).applyQuaternion(Q(w[`ankle.${sd}`].q))
+      const angle = clamp(-forward.y * fwdS, -.47, .47)
+      const rx = len * (shoe ? 1.15 : 1), ry = hgt * (shoe ? 1.45 : .83)
+      const radius = Math.hypot(rx * Math.sin(angle), ry * Math.cos(angle))
+      const dx = off.x * (shoe ? 1 : .8)
+      const floor = An.clone()
+      floor.y = 0
+      // For a lifted foot the rotation centre is the ankle. Clamp only when
+      // the bottom of the silhouette would pass through the floor.
+      const cy = Math.min(a2.y + dx * Math.tan(angle), P(floor).y - radius)
+      g.ellipse(c0.x + dx, cy, rx, ry, angle, 0, Math.PI * 2)
       g.fillStyle = FS.feet === 'shoe' ? FS.footColor ?? ink : ink; g.fill()
       if (FS.feet === 'shoe' && LW > 0) { g.lineWidth = LW; g.strokeStyle = ink; g.stroke() }
     } })

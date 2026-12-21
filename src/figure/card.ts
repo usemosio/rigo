@@ -153,7 +153,7 @@ export function createCard(recipe: Recipe, rig: Rig): ActorAdapter {
     const onPlane = (p: V) => (cam ? cam.clone().addScaledVector(p.clone().sub(cam), k(p)) : p.clone().addScaledVector(view, -p.clone().sub(pel).dot(view)))
     const P = (p: V): Pt => { const q = onPlane(p); return { x: (q.clone().sub(pel).dot(right) + cardW / 2) * s, y: (cardH - (q.y - base)) * s } }
     if (pixel > 0) (g as CanvasRenderingContext2D).imageSmoothingEnabled = false
-    drawSticktoon({ g, fig, costume, t, world: world!, face: pose!.face, dims: { pelvisHeight: d.pelvisHeight, gripDistance: d.gripDistance, footLength: d.footLength, headCenter: d.headCenter, height: H }, P, scale: p => s * k(p), depth: p => p.clone().sub(pel).dot(view), right, view })
+    drawSticktoon({ g, fig, costume, t, world: world!, face: pose!.face, dims: { pelvisHeight: d.pelvisHeight, ankleHeight: d.ankleHeight, gripDistance: d.gripDistance, footLength: d.footLength, headCenter: d.headCenter, height: H }, P, scale: p => s * k(p), depth: p => p.clone().sub(pel).dot(view), right, view })
   }
   function draw(g: Ctx2, cw: number, ch: number, pel: V, base: number, right: V, view: V) {
     const w = world!, f = pose!.face

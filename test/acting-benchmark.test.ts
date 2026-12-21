@@ -54,3 +54,28 @@ test('turn towards camera without reversing and keep both feet down during picku
   }
  }
 })
+
+test('relaxed walking and pivots keep a support foot without losing sprint flight',()=>{
+ for(const character of runners){
+  const w=evaluateWorld(direct(character))
+  let flight=0,prev=0
+  for(let i=0;i<450;i++){
+   const a=w.sampleAt(lead+i/30).actors.hero
+   const soles=['L','R'].map(s=>a.sockets['sole.'+s][1])
+   if(i<60){
+    if(Math.min(...soles)>.02)flight++
+    continue
+   }
+   const contact=Math.min(...soles)
+   assert.ok(contact>=-.002 && contact<.005,character.id+' ground error at '+i+': '+contact)
+   if(i>=266) assert.ok(Math.max(...soles)<.06,character.id+' oversteps at '+i)
+   if(i<130){
+    const [x,y,z,r]=a.world.head.q
+    const angle=Math.atan2(2*(r*y+x*z),1-2*(x*x+y*y))
+    if(i>60)assert.ok(Math.abs(angle-prev)<.11,character.id+' head snap at '+i)
+    prev=angle
+   }
+  }
+  assert.ok(flight>5,character.id+' lost sprint')
+ }
+})

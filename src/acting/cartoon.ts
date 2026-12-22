@@ -52,8 +52,15 @@ export type ActingPoseName = keyof typeof ACTING_POSES
 
 /** A pose at a time (seconds): a library name, a name from `poses`, or a pose object. `hold`: back to idle after it. */
 export type ActingCue = { readonly pose: string | ActingPose; readonly at: number; readonly hold?: number }
+export type Reaction = { readonly kind: 'doubleTake' | 'cameraReturn'; readonly at: number; readonly duration: number; readonly side: 'L' | 'R' }
 export type ActingOptions = {
+  /** A second look toward the actor's left (+X when facing camera) or right. */
+  readonly reactions?: readonly Reaction[]
   readonly style: 'cartoon'
+  readonly screenPoints?: readonly import('./screen.ts').ScreenPoint[]
+  readonly protectFace?: boolean
+  /** Modulate acting from the character without retiming speech. */
+  readonly usePersonality?: boolean
   /** Explicit poses. With speech and `auto` (default true), every phrase also gets a pose; explicit cues win. */
   readonly cues?: readonly ActingCue[]
   readonly auto?: boolean
@@ -89,7 +96,7 @@ export type ActingOptions = {
   readonly quiet?: readonly { readonly start: number; readonly end: number }[]
 }
 
-type Line = { readonly start: number; readonly end?: number; readonly text?: string }
+type Line = { readonly beats?: readonly number[]; readonly start: number; readonly end?: number; readonly text?: string }
 const NAMES = Object.keys(ACTING_POSES) as ActingPoseName[]
 const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) } return h >>> 0 }
 
@@ -200,7 +207,7 @@ export type ActingFrame = { readonly pose: Pose; readonly world: Record<string, 
  * Build the acting layer for one character. `busy(side, t)` says when a hand belongs to a scripted action (the
  * layer then leaves that arm to the motion system). Returns a pure function that turns a frame into the acted frame.
  */
-export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[], seed: number, busy: (side: 'L' | 'R', t: number) => number, body: { readonly headScale?: readonly [number, number, number] } = {}) {
+export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[], seed: number, busy: (side: 'L' | 'R', t: number) => number, body: { readonly traits?: import('../core/personality.ts').Personality; readonly headScale?: readonly [number, number, number] } = {}) {
   // Keep the acting hands out of the head and the torso: how deep (metres) the forearm and hand of an arm are inside
   // the head ellipsoid or the trunk, for a candidate local pose (> 0: inside; the margin makes the hand rest on the surface).
   const d = rig.dims, hs3 = body.headScale ?? [1, 1, 1], MARGIN = 0.018
@@ -234,14 +241,21 @@ export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[]
     }
     return a
   }
-  const energy = clamp(o.energy ?? 1, 0, 1.5)
+  const profile=body.traits
+  const pace=(profile?.energy??.5)-.5, trust=(profile?.confidence??.5)-.5
+  const flair=(profile?.expressiveness??.5)-.5, stress=(profile?.tension??.3)-.3
+  const wobble=Math.max(0,flair)*Math.max(0,-trust)*10
+  const energy = clamp(o.energy ?? (1+pace*1.05), 0, 1.5)
   const quiet = o.quiet ?? []
   const explicit = [...(o.cues ?? []).flatMap(c => c.hold ? [c, { pose: 'idle', at: c.at + c.hold }] : [c]), ...quiet.filter(q => !(o.cues ?? []).some(c => Math.abs(c.at - q.start) < 0.05)).map(q => ({ pose: 'idle', at: q.start }))]
   // Explicit cues win: automatic ones within 0.6 s of an explicit cue, or inside a quiet window, are dropped.
   const auto = o.auto === false ? [] : cuesFromSpeech(lines, seed, o).filter(a => !explicit.some(c => Math.abs(c.at - a.at) < 0.6) && !quiet.some(q => a.at >= q.start - 0.1 && a.at <= q.end))
   const cues = [...auto, ...explicit].sort((a, b) => a.at - b.at)
   const library: Record<string, ActingPose> = { ...ACTING_POSES, ...(o.poses ?? {}) }
+  if (o.protectFace && !o.poses?.idea) library.idea = { ...library.idea, R:{abd:1.28,flex:.28,elbow:1.52,twist:1.48,hand:'point'} }
+  if (o.protectFace && !o.poses?.emphasis) library.emphasis = { ...library.emphasis, R:{abd:.76,flex:.42,elbow:1.18,twist:.82,hand:'fist'} }
   const poseOf = (c: ActingCue | undefined): ActingPose => !c ? library.idle : typeof c.pose === 'string' ? (library[c.pose] ?? library.idle) : c.pose
+  const beats = lines.flatMap(line => line.beats ?? [])
   const accents = o.accents ? accentsFromSpeech(lines) : []
   // Face life: eye darts and small brow shifts at seeded times 0.3–0.8 s apart (held between, eased in 0.08 s).
   const darts: { t: number; x: number; y: number; b: number }[] = []
@@ -282,6 +296,8 @@ export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[]
     const { i, from, to, ww } = stateAt(t)
     const P = (k: 'lean' | 'tilt' | 'turn' | 'nod' | 'headTilt' | 'headTurn' | 'stretch') => num(from, k) + (num(to, k) - num(from, k)) * ww
     // Moving hold: never perfectly still.
+    const elapsed=i<0?0:Math.max(0,t-cues[i].at)
+    const wob=wobble*Math.sin(9*elapsed)*Math.exp(-1.65*elapsed)
     const sway = 0.035 * energy * Math.sin(1.3 * t + ph), breath = Math.sin(2.1 * t + ph * 0.7)
     // Accents on stressed words: a quick nod and a brow pop.
     let acc = 0; for (const a of accents) { const d = t - a; if (d > -0.05 && d < 0.6) acc += Math.exp(-9 * Math.max(0, d)) * Math.sin(Math.PI * clamp((d + 0.05) / 0.25)) }
@@ -291,9 +307,28 @@ export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[]
     add('chest', qMul(qMul(qX(body * (P('lean') * 0.4 + 0.008 * breath)), qZ(body * P('tilt') * 0.5)), qY(body * (P('turn') * 0.5 + sway * 0.3))))
     add('neck', qX(0.08 * energy * acc))
     add('head', qMul(qMul(qX(P('nod') + 0.06 * energy * acc), qZ(P('headTilt') + sway * 0.8)), qY(P('headTurn'))))
+    if(profile){
+      add('spine',qMul(qZ(body*(.41*wob+.065*flair*Math.sin(3*t))),qX(body*(-.2*trust-.32*pace))))
+      add('head',qMul(qX(-.29*trust-.27*pace+.085*flair*Math.sin(t*7)),qZ(-.55*wob+.52*Math.min(0,pace))))
+      for(const side of ['L','R']){
+        const lid='lid.'+side
+        face[lid]=Math.max(face[lid]??0,Math.max(0,-pace-.17)*1.85)
+        face['brow.'+side]=(face['brow.'+side]??0)+.55*flair
+      }
+      face['eye.y']=(face['eye.y']??0)+.62*Math.min(0,trust)
+    }
     if (sideArms) for (const side of ['L', 'R'] as const) {
       const b = clamp(busy(side, t)); if (b >= 1) continue
-      const { arm, handT } = armAt(side, t)
+      const delay=Math.max(0,-pace)*.38+Math.max(0,-trust)*.26+(side==='L'?.14*wobble:0)
+      const { arm:baseArm, handT } = armAt(side,t-delay)
+      const extent=clamp(.98+.72*flair+.48*pace+.24*trust,.32,1.34)
+      const active=(from===library.idle?0:1)*(1-ww)+(to===library.idle?0:1)*ww
+      const support=side==='L'?Math.max(0,pace-.2)*active:0
+      const arm=profile?{...baseArm,
+        abd:clamp(baseArm.abd*extent+support*3+.49*trust+.17*wob+(side==='L'?.08:-.08)*wobble+.14*Math.max(0,pace)*Math.sin(8*t),.035,1.43),
+        flex:baseArm.flex*extent,
+        elbow:clamp(baseArm.elbow*extent+support*4+Math.max(0,-trust)*stress*3.5+.39*wob,.06,1.32)
+      }:baseArm
       // Hands keep a little life in the hold.
       const life = clearArm(side, { ...arm, flex: arm.flex + 0.05 * energy * Math.sin(1.7 * t + (side === 'L' ? 0 : 2) + ph), elbow: arm.elbow + 0.06 * energy * Math.sin(1.9 * t + (side === 'L' ? 1 : 3) + ph) }, pose, local)
       const q = armQ(side, life), k = 1 - b
@@ -316,6 +351,17 @@ export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[]
     for (const key of new Set([...Object.keys(fa), ...Object.keys(fb)])) face[key] = (face[key] ?? 0) + ((fa as Record<string, number>)[key] ?? 0) * (1 - ww) + ((fb as Record<string, number>)[key] ?? 0) * ww
     face['brow.L'] = (face['brow.L'] ?? 0) + 0.35 * energy * acc; face['brow.R'] = (face['brow.R'] ?? 0) + 0.35 * energy * acc
     if (darts.length) { const d = dartAt(t); face['eye.x'] = (face['eye.x'] ?? 0) + d.x; face['eye.y'] = (face['eye.y'] ?? 0) + d.y; face['brow.L'] += d.b; face['brow.R'] += d.b * 0.6 }
+    // Read confidence and restraint independently of the audio visemes.
+    if(profile){
+      const focus=clamp((profile.tension-.3)*2.5)*clamp((.5-profile.expressiveness)*2.5)
+      const ease=clamp((profile.confidence-.5)*2.4)*clamp((.5-profile.tension)*3)
+      const arch=.5+.5*Math.sin(3.1*t)
+      face.smile=clamp((face.smile??0)*(1-.92*focus)+.68*ease-.085*focus,-1,1)
+      face.browAngle=clamp((face.browAngle??0)*.45+.72*focus-.19*ease,-1,1)
+      face['brow.L']=clamp(face['brow.L']*(1-.82*focus)+ease*(.64+.33*arch)-.66*focus,-1,1)
+      face['brow.R']=clamp(face['brow.R']*(1-.82*focus)+.1*ease-.66*focus,-1,1)
+      face.squint=Math.max(face.squint??0,.43*focus)
+    }
     // Squash and stretch: stretch while moving into a pose, squash on landing, plus the pose's own.
     const moving = i >= 0 ? Math.max(0, Math.min(1, (t - cues[i].at) / 0.2)) : 1
     let elasticSS = 0
@@ -330,6 +376,73 @@ export function cartoonActing(rig: Rig, o: ActingOptions, lines: readonly Line[]
     const nextCue = cues[i + 1]
     const nextAntic = o.timing === 'elastic' && nextCue ? (() => { const e = Math.max(0.5, energy), dt = t - nextCue.at, antic = ELASTIC.antic / e; return dt > -antic && dt < 0 ? -0.1 * Math.sin(Math.PI * 0.5 * (dt + antic) / antic) ** 2 * Math.min(1.3, energy) : 0 })() : 0
     face['body.stretch'] = P('stretch') + (o.timing === 'smooth' || o.timing === 'elastic' ? 0 : 0.05 * energy * Math.sin(Math.PI * moving) * (moving < 1 ? 1 : 0)) + elasticSS + nextAntic - 0.03 * energy * acc + 0.006 * breath
+    // One preparation, stroke and release per stressed word. The other arm
+    // follows less strongly, while a hand already pointing or holding stays owned.
+    if (sideArms && energy > 0 && !held) beats.forEach((at,index) => {
+      const dt = t-at
+      if(dt < -.27 || dt > .44) return
+      const primary = index % 2 ? 'L' : 'R'
+      const active = busy(primary,t) > 0 ? (primary==='L'?'R':'L') : primary
+      for (const side of ['L','R'] as const) {
+        const main = side===active, lag = main ? 0 : .066
+        const pulse = (d:number) => smoother(clamp((d+.27)/.27)) * (1-smoother(clamp(d/.36)))
+        const strength = (1-clamp(busy(side,t))) * Math.min(1,energy) * (main?1:.48)
+        if(!strength) continue
+        const lift = index%2===0
+        const q = armQ(side,{abd:lift?.88:.62,flex:.44,elbow:lift?1.48:1.08,twist:.99})
+        for (const part of ['shoulder','elbow'] as const) {
+          const key=part+'.'+side, joint=local[key]
+          if (joint) local[key]={...joint,q:qSlerp(joint.q,q[part],strength*pulse(dt-lag-(part==='elbow'?.035:0)))}
+        }
+      }
+    })
+    // A short glance away, a sharper second look, then a delayed arm recoil.
+    // Keep the pelvis, planted feet, assigned hands and speech channels intact.
+    const reaction = o.reactions?.find(r => t > r.at && t < r.at + r.duration)
+    // Bridge an off-axis look to a camera hold. Keep the existing head pose
+    // at entry and hand control back once the camera look has settled.
+    if (reaction?.kind === 'cameraReturn' && energy > 0 && local.head && local.neck && local.spine && local.chest) {
+      const u = (t-reaction.at)/reaction.duration
+      const ramp = (a:number,b:number) => smoother(clamp((u-a)/(b-a)))
+      const turn = ramp(.10,.59), weight = Math.min(1,energy)*(1-ramp(.8,1))
+      const eyes = ramp(0,.21)
+      const side = reaction.side === 'L' ? 1 : -1
+      face['eye.x'] = (face['eye.x']??0)*(1-weight*eyes)-side*.44*weight*(eyes-turn)
+      const parent = qMul(qMul(local.spine.q,local.chest.q),local.neck.q)
+      const target = qMul(qY(side*1.1*(1-turn)),qX(.055*Math.sin(Math.PI*turn)))
+      local.head = {...local.head,q:qSlerp(local.head.q,qMul(qConj(parent),target),weight*ramp(0,.09))}
+    }
+    if (reaction?.kind === 'doubleTake' && energy > 0) {
+      const u = (t - reaction.at) / reaction.duration
+      const sign = reaction.side === 'L' ? 1 : -1
+      const ramp = (a:number,b:number) => smoother(clamp((u-a)/(b-a)))
+      const glance = ramp(.035,.25) - ramp(.31,.52)
+      const eyes = ramp(0,.105) - ramp(.265,.385)
+      face['eye.x'] = (face['eye.x']??0)*(1-eyes) - sign*.64*(eyes-glance)
+      const hit = ramp(.31,.47) - ramp(.63,1)
+      const arms = ramp(.32,.55) - ramp(.7,1)
+      const scale = Math.min(1.15,energy)
+      const lean = sign * scale * (.29 * hit - .095 * glance) * body
+      add('spine',qZ(lean*.56))
+      add('chest',qMul(qZ(lean*.44),qX(-.16*hit*body)))
+      if (local.head && local.neck && local.spine && local.chest) {
+        const parent = qMul(qMul(local.spine.q,local.chest.q),local.neck.q)
+        const target = qMul(qY(sign * (1.05 * hit)),qZ(-lean*.2))
+        const amount = clamp(scale * (ramp(.035,.25)-ramp(.7,1)))
+        local.head = {...local.head,q:qSlerp(local.head.q,qMul(qConj(parent),target),amount)}
+      }
+      if (sideArms) for (const side of ['L','R'] as const) {
+        const weight = clamp(arms*scale)*(1-clamp(busy(side,t)))
+        if (!weight) continue
+        const near = side === reaction.side
+        const q = armQ(side,{abd: near ? .98 : .78, flex: .24, elbow: near ? 1.36 : 1.75, twist: near ? 1.08 : .56})
+        for (const joint of ['shoulder','elbow'] as const) {
+          const id = joint+'.'+side, j = local[id]
+          if(j) local[id] = {...j,q:qSlerp(j.q,q[joint],weight)}
+        }
+      }
+      for(const side of ['L','R']) face['brow.'+side] = (face['brow.'+side]??0)+scale*(.47*hit-.16*glance)
+    }
     const out: Pose = { ...pose, local }
     const world = worldJoints(rig, out)
     const sockets: Record<string, V3> = {}
@@ -347,6 +460,21 @@ const HANDS = ['relaxed', 'open', 'spread', 'point', 'fist']
 /** Problems in acting options (empty when valid): unknown pose names, cue times, ranges. Used by scene(). */
 export function actingProblems(o: ActingOptions, duration: number): string[] {
   const out: string[] = []
+  const points = o.screenPoints ?? []
+  for (const [i,p] of points.entries()) {
+    if (!['L','R'].includes(p.hand) || !(p.start>=0 && p.start<p.end && p.end<=duration)
+        || p.target?.length!==3 || !p.target.every(Number.isFinite))
+      out.push('screenPoints['+i+'] needs a hand, an interval inside the scene and a finite target')
+    if (points.slice(0,i).some(q=>q.hand===p.hand && q.start<p.end && p.start<q.end))
+      out.push('screenPoints['+i+'] overlaps another cue on the same hand')
+  }
+  const reactions = o.reactions ?? []
+  for (const [i,r] of reactions.entries()) {
+    if (!['doubleTake','cameraReturn'].includes(r.kind) || !['L','R'].includes(r.side) || !Number.isFinite(r.at) || !Number.isFinite(r.duration) || r.at < 0 || r.duration <= 0 || r.at+r.duration > duration+1e-9)
+      out.push('reactions['+i+'] requires doubleTake or cameraReturn, L or R and a positive interval inside the scene')
+    if (reactions.slice(0,i).some(a => a.at < r.at+r.duration && r.at < a.at+a.duration))
+      out.push('reactions['+i+'] overlaps another reaction')
+  }
   if (o.style !== 'cartoon') out.push(`style "${String(o.style)}" is not supported (cartoon)`)
   if (o.energy !== undefined && !(o.energy >= 0 && o.energy <= 1.5)) out.push('energy must be in 0…1.5')
   if (o.timing !== undefined && !['snappy', 'smooth', 'elastic'].includes(o.timing)) out.push(`timing must be 'snappy', 'smooth' or 'elastic' (got ${JSON.stringify(o.timing)})`)

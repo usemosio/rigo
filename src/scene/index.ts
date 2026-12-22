@@ -1,3 +1,6 @@
+import {resolvePersonality} from '../core/personality.ts'
+import {screenArms} from '../acting/screen.ts'
+export {screenTarget,type ScreenPoint} from '../acting/screen.ts'
 // Scene authoring (entry: @usemosio/rigo/scene). An agent describes WHAT happens, in seconds: who the
 // character is, where it walks, which objects it takes, shows or drinks from, its gestures, where it looks,
 // its expressions and lines, and the camera. evaluateScene() turns that into a pure, deterministic function
@@ -24,7 +27,7 @@ export type { CarryCue, PullCue } from '../acting/two-hands.ts'
 export { POSTURE_KINDS, type PostureCue } from '../acting/posture.ts'
 import { applyFacs, headAt, isFacialExpression, unknownAus, FACIAL_EXPRESSIONS, HEAD_GESTURES, HEAD_GESTURE_NAMES, headGestureDuration, type FacsCue, type HeadCue } from '../acting/facs.ts'
 export { AU_CHANNELS, FACIAL_EXPRESSIONS, FACIAL_EXPRESSION_NAMES, HEAD_GESTURES, HEAD_GESTURE_NAMES, facsToChannels } from '../acting/facs.ts'
-export { ACTING_POSES, ACTING_POSE_NAMES, actingProblems, cuesFromSpeech, type ActingCue, type ActingOptions, type ActingPose, type ActingPoseName } from '../acting/cartoon.ts'
+export { ACTING_POSES, ACTING_POSE_NAMES, actingProblems, cuesFromSpeech, type Reaction, type ActingCue, type ActingOptions, type ActingPose, type ActingPoseName } from '../acting/cartoon.ts'
 import { evaluateShot, performance as shotPerformance, shot, fixedCamera } from '../shot.ts'
 import { sample as sampleShot } from '../core/sample.ts'
 import type { TrackTuple } from '../core/score.ts'
@@ -153,7 +156,7 @@ export type Phone = readonly [start: number, end: number, phone: string]
  * the mouth is approximated from the letters spread evenly between `start` and `end` (good for Indonesian and
  * other phonetic spellings; English is rougher). The audio itself is the host's: play it on its timeline.
  */
-export type SpeechLine = { readonly start: number; readonly end?: number; readonly text?: string; readonly phones?: readonly Phone[] }
+export type SpeechLine = { /** Absolute seconds of stressed words for cartoon gestures. */ readonly beats?: readonly number[]; readonly start: number; readonly end?: number; readonly text?: string; readonly phones?: readonly Phone[] }
 
 export type CameraAim = 'body' | 'chest' | 'head' | 'hand' | 'table' | Point
 /** Orthographic camera key: aim, visible height (metres), angle around the actor (radians, 0 = front). */
@@ -342,6 +345,10 @@ export function scene(spec: SceneSpec): Scene {
 function checkActor(spec: SceneSpec, a: ActorSpec, where: string, fail: (m: string) => never, ids: Set<string>, actors: Set<string> | undefined, self: string | undefined) {
   const at = (f: string) => where ? `${where}.${f}` : f
   if (!a.character) fail(`${at('character')} is required (a character() spec)`)
+  for (const line of a.speech ?? []) {
+    if (line.beats?.some((b,i,all)=>!Number.isFinite(b) || b<line.start || b>(line.end??spec.duration) || (i>0 && b<=all[i-1])))
+      fail(at('speech beats must increase within the line'))
+  }
   const caps = capabilities(withSceneDefaults(a.character))
   const inTime = (what: string, s0: number, s1: number) => { if (!(s0 >= 0 && s1 > s0 && s1 <= spec.duration + 1e-9)) fail(`${what}: start ${s0} / end ${s1} must satisfy 0 ≤ start < end ≤ duration (${spec.duration} s)`) }
   const ref = (what: string, x: unknown) => {
@@ -641,7 +648,12 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   const handOf = (x: SceneAction) => x.hand ?? (isGestureAction(x) ? 'R' : 'L')
   const busy = (side: 'L' | 'R', tt: number) => Math.max(0, ...(sc.actions ?? []).filter(x => handOf(x) === side).map(x => Math.min(clampU((tt - x.start! + 0.35) / 0.35), clampU((x.end + 0.35 - tt) / 0.35))))
   const headScale = (recipe as { style?: { figure?: { head?: { scale?: [number, number, number] } } } }).style?.figure?.head?.scale
-  const act = actingOpt ? cartoonActing(rig, actingOpt, sc.speech ?? [], sc.seed ?? 1, busy, { headScale }) : undefined
+  const traits=actingOpt?.usePersonality?resolvePersonality(spec.personality):undefined
+  const gait=traits?{...CARTOON_WALK,
+    cadence:1-.52*Math.max(0,.3-traits.tension)+.6*(traits.energy-.5)+.225*(.5-traits.confidence)+.12*(traits.tension-.3)-1.15*Math.max(0,traits.expressiveness-.6)*Math.max(0,.6-traits.confidence),
+    uneven:Math.max(0,traits.expressiveness-.6)*Math.max(0,.6-traits.confidence)*.74,
+    drive:.5+.7*traits.energy+.3*traits.expressiveness,poise:traits.confidence-.5}:CARTOON_WALK
+  const act = actingOpt ? cartoonActing(rig, actingOpt, sc.speech ?? [], sc.seed ?? 1, busy, { headScale, traits }) : undefined
   // Walk style (default 'natural'): how walks and turns are performed on top of the motion system: turns led by the
   // head, then the chest, then the hips; banking, lean, shoulder counter-rotation, arm swing with drag.
   const walkOpt = sc.walkStyle ?? (['cartoon', 'stickman', 'blocky', 'flat2d'].includes(spec.foundation ?? '') ? 'cartoon' : 'natural')
@@ -651,7 +663,7 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   // 'cartoon': the key-pose walk generator replaces the travelling body (built lazily: it reads the whole path once).
   let keyed: ReturnType<typeof cartoonWalk> | undefined
   const walkLayer = walkOpt === 'none' ? undefined : walkOpt === 'cartoon'
-    ? (tt: number, pose: Pose, base: Readonly<Record<string, Anchor>>) => (keyed ??= cartoonWalk(rig, CARTOON_WALK, motionAt, sc.duration, freeArm))(tt, pose, base)
+    ? (tt: number, pose: Pose, base: Readonly<Record<string, Anchor>>) => (keyed ??= cartoonWalk(rig, gait, motionAt, sc.duration, freeArm))(tt, pose, base)
     : walkStyleLayer(rig, typeof walkOpt === 'string' ? WALK_STYLES[walkOpt] : { ...WALK_STYLES.natural, ...walkOpt }, motionAt, freeArm)
   const sprintWindows = walks.flatMap((walk, i) => walk.pace === 'sprint' || walk.pace === 'cartoon-sprint'
     ? [{ start: walk.at, end: walks[i + 1]?.at ?? Infinity }] : [])
@@ -664,7 +676,7 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
     heldHand = fr.metrics.object && fr.metrics.hand ? fr.metrics.hand as 'L' | 'R' : undefined
     let walked = walkLayer?.(fr.t, fr.pose, fr.world)
     if (sprintWindows.length && weight(fr.t) > 0) {
-      sprint ??= cartoonWalk(rig, CARTOON_WALK, motionAt, sc.duration, freeArm, weight)
+      sprint ??= cartoonWalk(rig, gait, motionAt, sc.duration, freeArm, weight)
       walked = sprint(fr.t, walked?.pose ?? fr.pose, walked?.world ?? fr.world) ?? walked
     }
     if (!walked) return fr
@@ -750,13 +762,17 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   const depths = new Map<CarryCue, number>()
   const twoHands = (fr: SceneFrame): SceneFrame => {
     if (!carries.length && !pulls.length) return fr
-    const r = applyTwoHands(rig, fr.t, fr.pose, fr.world, fr.props, carries, pulls, (sc.objects ?? []) as unknown as TwoHandObject[], tt => posture(sample0(Math.round(tt * fps))), depths)
+    const r = applyTwoHands(rig, fr.t, fr.pose, fr.world, fr.props, carries, pulls, (sc.objects ?? []) as unknown as TwoHandObject[], tt => posture(sample0(Math.round(tt * fps))), depths, traits?.energy, !!actingOpt?.protectFace)
     if (!r) return fr
     const sockets: Record<string, V3> = {}
     for (const id of Object.keys(rig.sockets)) { const p = socketPoint(rig, r.world, id); if (p) sockets[id] = p }
     return { ...fr, pose: { ...r.pose, props: r.props }, world: r.world, sockets, props: r.props }
   }
-  const sample = (n: number): SceneFrame => finish(twoHands(posture(sample0(n))))
+  const sample = (n: number): SceneFrame => {
+    const fr=sample0(n)
+    const directed=actingOpt?.protectFace || actingOpt?.screenPoints?.length ? screenArms(rig,fr,actingOpt.screenPoints??[],!!actingOpt.protectFace,busy) : fr
+    return finish(twoHands(posture(directed)))
+  }
   const keys: readonly CameraKey[] = Array.isArray(sc.camera) ? [...sc.camera].sort((a, b) => a.at - b.at) : [{ at: 0, aim: 'body', size: rig.height * 1.3, angle: 0 }]
   const view = (n: number, aspect: number, adjust: ViewAdjust = {}): View => {
     const s = perf.sample(clampFrame(n)), t = clampFrame(n) / fps, w = s.world, m = s.metrics
@@ -888,3 +904,12 @@ function basicMotion(sc: Scene, rig: Rig, recipe: Recipe, viewer: () => Point, p
 }
 export { evaluateWorld, worldOf, type WorldEvaluation, type WorldFrame } from './world.ts'
 export { WALK_STYLES, type WalkStyle, type WalkStyleName } from '../acting/walk.ts'
+export { planNarration, type Intent } from '../acting/narration.ts'
+
+/** Position a cue within a spoken line. Offset in seconds allows anticipation or follow-through. */
+export function speechBeat(line: {start:number; end:number}, fraction=0, offset=0): number {
+  if (!line || ![line.start,line.end,fraction,offset].every(Number.isFinite) ||
+      line.start<0 || line.end<=line.start || fraction<0 || fraction>1)
+    throw new RangeError('Expected a timed speech line and a fraction from 0 to 1')
+  return Math.max(0,line.start+(line.end-line.start)*fraction+offset)
+}

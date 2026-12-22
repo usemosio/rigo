@@ -84,6 +84,9 @@ export type SticktoonCostume = {
 }
 
 export type SticktoonFrame = {
+  /** Optional scene layers in the same depth convention as the body. */
+  readonly layers?: readonly {z:number,draw:()=>void}[]
+  readonly holding?: boolean
   readonly g: Ctx2
   readonly fig: FigureSpec
   readonly costume: SticktoonCostume
@@ -209,7 +212,7 @@ export function drawSticktoon(fr: SticktoonFrame): void {
   const dot = (p: Pt, rad: number, color = ink) => { g.beginPath(); g.arc(p.x, p.y, Math.max(0.5, rad), 0, Math.PI * 2); g.fillStyle = color; g.fill() }
 
   type Item = { z: number; draw: () => void }
-  const items: Item[] = []
+  const items: Item[] = [...(fr.layers ?? [])]
 
   // ---------------------------------------------------------------- legs and feet
   const bottom = C.bottom
@@ -274,7 +277,7 @@ export function drawSticktoon(fr: SticktoonFrame): void {
       // Hanging arms splay out from the body with clear space between (the classic stick-cartoon rest); an arm
       // that holds, reaches or gestures keeps its true hand position, so props stay in the hand.
       const armLen = S.distanceTo(E) + E.distanceTo(hand)
-      const rest = clamp(((S.y - hand.y) / armLen - 0.78) / 0.15, 0, 1) * Math.abs(cosP) ** 0.5
+      const rest = fr.holding ? 0 : clamp(((S.y - hand.y) / armLen - 0.78) / 0.15, 0, 1) * Math.abs(cosP) ** 0.5
       if (rest > 0) {
         const out = Math.sign(lat || (sd === 'L' ? -1 : 1))
         const push = (p: Pt, k: number) => ({ x: p.x + nx * out * k * R * rest, y: p.y + ny * out * k * R * rest })

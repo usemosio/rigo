@@ -83,7 +83,7 @@ export type TwoHandResult = { pose: Pose; world: Record<string, Anchor>; props: 
  * Apply carries and pulls at time t. `restOf` gives each object's rest pose; `frameAt` the motion's world at another
  * time (to fix the put-down point where the put-down starts).
  */
-export function applyTwoHands(rig: Rig, t: number, pose: Pose, world0: Readonly<Record<string, Anchor>>, props0: Readonly<Record<string, Anchor>>, carries: readonly CarryCue[], pulls: readonly PullCue[], objects: readonly TwoHandObject[], frameAt: (t: number) => {pose: Pose; world: Readonly<Record<string, Anchor>>}, depths: Map<CarryCue, number>): TwoHandResult | undefined {
+export function applyTwoHands(rig: Rig, t: number, pose: Pose, world0: Readonly<Record<string, Anchor>>, props0: Readonly<Record<string, Anchor>>, carries: readonly CarryCue[], pulls: readonly PullCue[], objects: readonly TwoHandObject[], frameAt: (t: number) => {pose: Pose; world: Readonly<Record<string, Anchor>>}, depths: Map<CarryCue, number>, energy?: number, protectFace=false): TwoHandResult | undefined {
   const props: Record<string, Anchor> = { ...props0 }
   const objOf = (id: string) => objects.find(o => o.id === id)!
   const restOf = (o: TwoHandObject): Anchor => ({ p: o.at, q: qY(o.yaw ?? 0) })
@@ -92,8 +92,8 @@ export function applyTwoHands(rig: Rig, t: number, pose: Pose, world0: Readonly<
   // Objects already put down by an earlier carry stay where they were put.
   for (const c of carries) if (!c.holdToEnd && t >= c.end) { props[c.object] = placeOf(c); changed = true }
   function carryPose(c: CarryCue, w: Readonly<Record<string, Anchor>>): Anchor {
-    const o = objOf(c.object), b = bodyFrame(w), y = Math.max(h * 0.52, rig.dims.pelvisHeight + 0.18) + 0.02
-    const reach = 0.16 + halfWidth(o.shape) * 0.6 + (rig.dims.torsoDepth ?? 0.15)
+    const o = objOf(c.object), b = bodyFrame(w), y = Math.max(h * 0.52, rig.dims.pelvisHeight + 0.18) + .02 - (protectFace ? .032*smoother((1.5-h)/.18) : 0)
+    const reach = (energy === undefined ? .16 : .095) + (protectFace ? Math.min(.105, halfWidth(o.shape)*.6) : halfWidth(o.shape)*.6) + (rig.dims.torsoDepth ?? 0.15)
     return { p: [b.pel[0] + b.fwd[0] * reach, y, b.pel[2] + b.fwd[2] * reach], q: qY(b.yaw) }
   }
   function placeOf(c: CarryCue): Anchor {
@@ -116,7 +116,7 @@ export function applyTwoHands(rig: Rig, t: number, pose: Pose, world0: Readonly<
     // Deep enough that the shoulders come within arm's reach of the grip: a crude model of the crouch (pelvis drops and
     // moves back, the trunk leans forward), searched for the smallest depth that reaches.
     const arm = (rig.dims.upperArm + rig.dims.forearm) * 0.9, leg = rig.dims.pelvisHeight
-    const LEAN = 1.3
+    const LEAN = energy === undefined ? 1.3 : .88 + (protectFace ? .28*smoother((.15-halfHeight(o.shape))/.05) : 0)
     const low = (p: Anchor, at: number) => {
       const w = frameAt(at).world, b = bodyFrame(w), trunk = Math.max(0.2, w['shoulder.R'].p[1] - w.pelvis.p[1])
       const ahead = dot(sub(p.p, b.pel), b.fwd), gy = p.p[1] + halfHeight(o.shape) * 0.35
@@ -148,12 +148,12 @@ export function applyTwoHands(rig: Rig, t: number, pose: Pose, world0: Readonly<
       depths.set(c,dUp)
     }
     const dDown = c.holdToEnd ? 0 : low(place, tDown)
-    if (dUp > 0) posture.push({ kind: 'crouch', start: c.start, end: tUp + 0.05, depth: dUp, lean: LEAN, blend: 0.55 })
+    if (dUp > 0) posture.push({ kind: 'crouch', start: c.start, end: tUp + (protectFace ? -.025 + .035*smoother((.15-halfHeight(o.shape))/.05) : .05), depth: dUp, lean: LEAN, blend: 0.55 })
     if (dDown > 0) posture.push({ kind: 'crouch', start: tDown - 0.05, end: c.end + 0.3, depth: dDown, lean: LEAN, blend: 0.55 })
     const lifted = carryPose(c, world0)
     let at: Anchor
     if (t < tGrip) at = rest
-    else if (t < tUp) { const u = smoother((t - tGrip) / (tUp - tGrip)); at = { p: lerp3(rest.p, lifted.p, u), q: qSlerp(rest.q, lifted.q, u) } }
+    else if (t < tUp) { const phase=(t-tGrip)/(tUp-tGrip), u=smoother(phase+((energy??.5)-.5)*phase*(1-phase)); at = { p: lerp3(rest.p, lifted.p, u), q: qSlerp(rest.q, lifted.q, u) } }
     else if (t < tDown) at = lifted
     else if (t < tLet) { const u = smoother((t - tDown) / (tLet - tDown)); at = { p: lerp3(lifted.p, place.p, u), q: qSlerp(lifted.q, place.q, u) } }
     else at = place
@@ -184,6 +184,17 @@ export function applyTwoHands(rig: Rig, t: number, pose: Pose, world0: Readonly<
 
   let cur: Pose = pose, world: Record<string, Anchor> = { ...world0 }
   if (posture.length) { const r = applyPosture(rig, posture, t, cur, world); if (r) { cur = r.pose; world = r.world } }
+  // Counter the forward crouch during pickup, then fade back to directed gaze.
+  if (active && protectFace && world.head && world.neck) {
+    const w=smoother((t-active.start)/.52)*(1-smoother((t-active.start-1.86)/.44))
+    if(w>0){
+      const upright=qY(bodyFrame(world).yaw)
+      const head=cur.local.head
+      const q=qSlerp(head.q,qMul(qConj(world.neck.q),upright),.96*w)
+      cur={...cur,local:{...cur.local,head:{...head,q}}}
+      world=worldJoints(rig,cur)
+    }
+  }
   if (targets && targets.w > 0) {
     const local: Record<string, Anchor> = { ...cur.local }
     const b = bodyFrame(world)

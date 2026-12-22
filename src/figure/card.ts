@@ -126,7 +126,7 @@ export function createCard(recipe: Recipe, rig: Rig): ActorAdapter {
     let ppm: number
     const persp = camera as THREE.PerspectiveCamera, ortho = camera as THREE.OrthographicCamera
     if (persp.isPerspectiveCamera) { const dist = Math.max(0.2, camPos.distanceTo(pel)); ppm = buf.y / (2 * Math.tan((persp.fov * Math.PI) / 360) * dist / persp.zoom) }
-    else ppm = buf.y * ortho.zoom / Math.max(1e-3, ortho.top - ortho.bottom)
+    else ppm = root.matrixWorld.getMaxScaleOnAxis() * buf.y * ortho.zoom / Math.max(1e-3, ortho.top - ortho.bottom)
     ensureCanvas(ppm * cardH * 1.1)
     if (!canvas || !tex) return
     const key = `${t}|${camDir.x.toFixed(4)},${camDir.z.toFixed(4)}|${bucket}`

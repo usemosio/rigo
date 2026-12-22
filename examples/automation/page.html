@@ -1,0 +1,46 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wazapin · WhatsApp Automation</title>
+<style>
+@font-face{font-family:dm;src:url(data:font/ttf;base64,FONTDATA)}*{box-sizing:border-box}body{margin:0;background:#102b24;color:#10392e;font:24px dm;overflow-x:hidden}main{position:relative;width:1280px;height:720px;overflow:hidden;transform-origin:top left;background:#fff4dd}main *{position:absolute}#sun{width:690px;height:690px;left:-26px;top:108px;background:#ffdb88;border-radius:50%}#floor{background:#f6cc88;border-top:4px solid;top:622px;inset-inline:0;height:160px}#awning{display:flex;left:-20px;top:-12px;width:1320px}#awning i{position:relative;background:#087551;border-radius:0 0 48px 48px;height:86px;flex:1;box-shadow:0 7px #10392e1a}#awning i:nth-child(even){background:#fffdf2}
+#open{left:574px;top:161px;font-size:116px;line-height:.96;letter-spacing:-8px}#open div,#question div,#solution div,#end div{position:relative;white-space:nowrap}
+#open .tag{font-size:27px;background:#11392e;color:white;padding:9px 25px;border-radius:60px;letter-spacing:0;width:fit-content;margin-bottom:33px}
+#open .under{margin-top:26px;font-size:49px;letter-spacing:-2px;color:#a33a18}
+#storm{clip-path:circle(130% at 74% 40%);inset:0;background:#ffbc66}#storm:before{content:'';position:absolute;inset:0;background:repeating-conic-gradient(from 6deg at 28% 68%,transparent 0deg 12deg,#fff2ad5e 12deg 24deg)}
+#count{left:575px;top:66px;font-size:52px;letter-spacing:-2px}
+.message{width:483px;padding:25px 31px;border:4px solid #15382d;border-radius:32px 32px 32px 5px;font-size:35px;background:#fffdf5;letter-spacing:-1px;box-shadow:0 9px #11392e}
+.message b{display:block;position:relative;font-size:20px;letter-spacing:1px;color:#107852;margin-bottom:6px}
+#m1{left:590px;top:171px;transform:rotate(-3deg)}#m2{left:705px;top:339px;transform:rotate(3deg)}#m3{left:571px;top:493px;transform:rotate(-4deg)}
+.ping{background:#e04632;color:white;border:4px solid #fff;border-radius:100px;padding:8px 22px;font-size:41px;box-shadow:0 3px 0 #112c22;transform:rotate(13deg)}#p1{left:52px;top:98px}#p2{left:450px;top:23px}#p3{left:53px;top:354px}
+#problem{inset:0;background:#ffcb52}#question{left:566px;top:141px;font-size:89px;letter-spacing:-5px;line-height:1.05}#question .accent{font-size:110px;background:#12382f;color:#ffdb59;padding:0 26px 14px;margin-top:9px;transform:rotate(-4deg)}
+#green{inset:0;background:#073c30}#ring{height:615px;width:615px;left:-48px;top:62px;background:#56d7a4;border:28px solid #138665;border-radius:50%}
+#solution{left:540px;top:158px;color:white;letter-spacing:-5px;font-size:97px;line-height:1.03}
+#solution .sub{font-size:25px;letter-spacing:3px;color:#c3ff75;margin-bottom:29px}
+#solution .highlight{color:#c3ff75}
+#solution .logo{margin-top:30px;letter-spacing:-2px;font-size:46px}
+#chat{left:535px;top:72px;width:665px;height:563px;border:7px solid #102b24;border-radius:40px;background:#fbf4df;box-shadow:10px 12px #071f1a;overflow:hidden}
+#chat .top{inset:0 0 auto;height:108px;background:#ddffb6;font-size:34px;padding:29px 0 0 107px;letter-spacing:-1px}
+#chat .top i{left:25px;top:20px;width:66px;height:66px;background:#0b6546;color:white;border-radius:60px;font:40px dm;text-align:center;line-height:66px}
+#chat .top span{right:30px;top:37px;font-size:22px;color:#157452}
+#ask,#reply{padding:20px 25px;font-size:34px;letter-spacing:-1px;line-height:1.28;box-shadow:0 4px 0 #12382e20}
+#ask{top:150px;left:34px;background:#fff;border-radius:5px 26px 26px 26px}
+#reply{right:34px;top:266px;border-radius:26px 5px 26px 26px;background:#bbf494}
+#typing{right:40px;top:265px;background:#c6f5ae;display:flex;gap:10px;padding:22px;border-radius:30px}
+#typing i{position:relative;width:13px;height:13px;background:#266047;border-radius:50%}
+#auto{right:37px;top:433px;color:#157452;font-size:24px}
+#endbg{inset:0;background:#caff72}#endcircle{left:17px;top:95px;width:561px;height:561px;border-radius:50%;background:#fff5da}
+#end{left:566px;top:135px;letter-spacing:-6px;font-size:103px;line-height:1.01}
+#end .cta{margin-top:42px;letter-spacing:-1.8px;font-size:42px;background:#073c30;border-radius:100px;width:fit-content;color:white;padding:22px 42px}
+#end .brand{letter-spacing:-2px;font-size:44px;margin-bottom:30px}
+canvas{inset:0;pointer-events:none}
+#wipe{width:1700px;height:1900px;border-radius:50%;background:#caff72;top:-600px;left:0}
+footer{padding:12px 20px;display:flex;align-items:center;gap:16px;color:white;font-size:15px}button{border:0;font:inherit;background:#caff72;border-radius:22px;padding:10px 19px}input{flex:1;min-width:32px;accent-color:#caff72}
+</style>
+<main>
+<div id="sun"></div><div id="floor"></div><div id="awning"></div>
+<div id="open"><div class="tag">TOKO ONLINE</div><div>Baru buka</div><div>toko.</div><div class="under">Pesan sudah menumpuk!</div></div>
+<div id="storm"><div id="count">Pesan masuk</div><div class="message" id="m1"><b>DITA</b>Harganya berapa, Kak?</div><div class="message" id="m2"><b>YOGA</b>Stok biru masih ada?</div><div class="message" id="m3"><b>NISA</b>Ongkir ke Solo berapa?</div><div class="ping" id="p1">+7</div><div class="ping" id="p2">+14</div><div class="ping" id="p3">+23</div></div>
+<div id="problem"><div id="question"><div>Balas</div><div>satu-satu?</div><div class="accent">Kapan</div><div id="sell">jualannya?</div></div></div>
+<div id="green"><div id="ring"></div><div id="solution"><div class="sub">WAZAPIN</div><div>WhatsApp</div><div class="highlight">Automation</div><div class="logo">Balas otomatis.</div></div>
+<div id="chat"><div class="top"><i>W</i>Toko Dani<span>● Online</span></div><div id="ask">Kak, stok biru masih ada?</div><div id="typing"><i></i><i></i><i></i></div><div id="reply">Ada, Kak! Mau ukuran<br>M atau L?</div><div id="auto">✓✓　Dibalas otomatis</div></div></div>
+<div id="endbg"><div id="endcircle"></div><div id="end"><div class="brand">Wazapin</div><div>Kamu fokus</div><div>jualan.</div><div class="cta">Coba Wazapin　→</div></div></div>
+<canvas></canvas><div id="wipe"></div></main>
+<audio preload="auto" src="data:audio/wav;base64,AUDIODATA"></audio><footer><button>Putar + suara</button><input type="range" min="0" max="1999" value="0"><output>0 s</output></footer>

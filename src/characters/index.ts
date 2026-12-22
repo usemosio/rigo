@@ -5,3 +5,4 @@ export { FOUNDATIONS, GENERATOR, generateCharacter, fromFoundation, type Foundat
 export { STICKTOON_PRESETS, STICK_STYLES, type StickStyleName, STICKTOON_EXPRESSIONS, STICKTOON_EXPRESSION_NAMES, sticktoonCharacter, type SticktoonCostume, type SticktoonPreset, type SticktoonPresetName } from './sticktoon.ts'
 export { BUILTIN_FAMILIES, BUILTIN_CHARACTER_IDS, builtinCharacter, type BuiltinFamily } from './builtin.ts'
 export { capabilities, withSceneDefaults, SCENE_ACTIONS, type Capabilities, type SceneActionName, type SupportLevel } from './capabilities.ts'
+export {mascot,type MascotSpec} from './mascot.ts'

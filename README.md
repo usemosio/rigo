@@ -9,6 +9,8 @@ same in any order.
 *"Kopi Terakhir": four characters, two handovers, close-ups and dialogue. 26 s, rendered with
 [Mosio](https://mosio.ai) ([MP4](docs/media/kopi-terakhir.mp4), [source](examples/mosio/kopi-terakhir)).*
 
+[WhatsApp automation explainer](examples/automation) uses one Rigo actor, a Three.js phone and GSAP typography with lip-synced Indonesian narration.
+
 Rigo does for character animation what GSAP does for tweening in JavaScript. It handles the hard parts:
 - walking and foot planting;
 - reaching, grasping and handing objects between characters;
@@ -85,6 +87,8 @@ Diagnostics name the field to fix, for example "shoulders 1.08 m apart; bring th
 **36 built-in characters** (twelve families × three variations), ready to use: `builtinCharacter('kubo')`, `'robo-medis'`,
 `'nila-merah'`, `'selang-topi'`, `'malam-bara'`… 3D voxel, robot, clay, low-poly and toon figures, and drawn paper-cut,
 rubber-hose, noir, silhouette, caveman and meme cards. See `docs/API.md` (Built-in characters).
+
+Use [mascot and cartoon personality](examples/six/README.md) to give six actors the same speech and gestures. Set `acting.usePersonality` to vary posture, arm timing and gesture size.
 
 A character is versioned plain JSON. Generate one from a seed or set any field yourself:
 

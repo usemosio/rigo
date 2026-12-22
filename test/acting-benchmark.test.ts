@@ -79,3 +79,22 @@ test('relaxed walking and pivots keep a support foot without losing sprint fligh
   assert.ok(flight>5,character.id+' lost sprint')
  }
 })
+
+test('doubleTake mirrors, returns to baseline, preserves feet and supports seeking',()=>{
+ const run=(side?:'L'|'R')=>evaluateWorld(scene({duration:3, fps:30,actors:{hero:{
+  character:runners[0],acting:{style:'cartoon',reactions:side?[{kind:'doubleTake',side,at:1,duration:1}]:[]}
+ }}}))
+ const plain=run()
+ for(const side of ['L','R'] as const){
+  const ev=run(side)
+  const at=(t:number)=>ev.sampleAt(t).actors.hero
+  const peak=at(1.56)
+  for(const t of [2.2,.5,1,2]) assert.deepEqual(at(t).world,plain.sampleAt(t).actors.hero.world)
+  assert.deepEqual(at(1.56).world,peak.world)
+  for(const s of ['L','R'])assert.deepEqual(peak.sockets['sole.'+s],plain.sampleAt(1.56).actors.hero.sockets['sole.'+s])
+  assert.ok(peak.world.head.q[1]*(side==='L'?1:-1)>.3)
+ }
+ assert.throws(()=>scene({duration:2,character:runners[0],acting:{style:'cartoon',reactions:[
+  {kind:'doubleTake',side:'L',at:1,duration:1},{kind:'doubleTake',side:'R',at:1.5,duration:.4}
+ ]}}),/overlaps/)
+})

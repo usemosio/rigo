@@ -27,3 +27,13 @@ Pairs are [p95, maximum]. Foot motion tracks horizontal displacement when succes
 ## Limits
 
 The actors turn at different speeds. A single depth layer can hide the near hand behind the prop. Shock uses expression and head cues, not a custom full-body reaction. Stop uses existing locomotion braking. Point direction, palm readability and grip penetration still require visual review. No motion blur is applied so these issues stay visible.
+
+## Double take
+
+Set actor.acting to the following object. Times are simulation seconds, so add the warm-up to edit time as in story.ts.
+
+```ts
+{ style: 'cartoon', reactions: [{kind:'doubleTake', side:'L', at:7.94+lead, duration:.92}] }
+```
+
+Start while looking at the subject. L means the actor's left (screen right for a front-facing character). The head glances away and returns. Shoulders and arms follow, yielding to assigned hands. Pair with an expression for the face. The preset does not move the feet or synthesize audio. Avoid overlapping reactions. Walking or directed head overrides may mask this upper-body layer.

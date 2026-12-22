@@ -190,3 +190,39 @@ export function castFrom(ev: WorldEvaluation, o: CastOptions = {}, figureOf?: (e
 }
 
 export type { SceneFrame, WorldFrame, WorldEvaluation, SceneEvaluation } from '../scene/index.ts'
+
+/** Drive an actor or cast with the host's GSAP timeline. The property setter
+ * also runs on seeks with callbacks suppressed. No extra ticker or GSAP import. */
+export function addToTimeline(
+  timeline: { to(target: object, vars: { playhead: number; duration: number; ease: string; lazy: boolean }, position: number): unknown },
+  subject: Pick<Actor | Cast,'evaluate'>,
+  options: { duration:number; at?:number; from?:number; to?:number }
+) {
+  const {duration,at=0,from=0,to=from+duration}=options
+  if (![duration,at,from,to].every(Number.isFinite)||duration<=0||Math.min(at,from,to)<0)
+    throw new Error('Rigo timeline needs a positive duration and nonnegative finite times')
+  let time=from
+  const clock={
+    get playhead(){return time},
+    set playhead(value:number){time=value;subject.evaluate(value)}
+  }
+  clock.playhead=from
+  timeline.to(clock,{playhead:to,duration,ease:'none',lazy:false},at)
+  return clock
+}
+
+/** Pin a prop-local point to a world-space socket after host transforms.
+ * The host controls rotation, scale and visibility. Optional worldZ is for flat overlays. */
+export function pinProp(actor: Pick<Actor,'socket'>, socket: string, prop: THREE.Object3D,
+  {anchor = [0,0,0], worldZ}: {anchor?: readonly [number,number,number]; worldZ?: number} = {}) {
+  const offset = new THREE.Vector3(...anchor)
+  const point = new THREE.Vector3()
+  const delta = new THREE.Vector3()
+  return () => {
+    actor.socket(socket, point)
+    if (worldZ !== undefined) point.z = worldZ
+    prop.parent?.worldToLocal(point)
+    prop.position.copy(point).sub(delta.copy(offset).multiply(prop.scale).applyQuaternion(prop.quaternion))
+    prop.updateMatrix()
+  }
+}

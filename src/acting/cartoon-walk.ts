@@ -43,6 +43,12 @@ export type CartoonWalkParams = {
   /** Head nod with the bounce, and how much of the coming turn the head takes early. */
   readonly nod: number
   readonly headLead: number
+  /** Step frequency multiplier at fixed travel speed. */
+  readonly cadence?: number
+  /** Alternating swing bias. Leaves the contact portion unchanged in sprint. */
+  readonly uneven?: number
+  readonly drive?: number
+  readonly poise?: number
   /** Squash at the low, stretch at the high (body scale). */
   readonly stretch: number
 }
@@ -116,6 +122,8 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
     const pa = posAt(a), pb = posAt(b), p0 = posAt(dist)
     return { x: p0[0], z: p0[1], yaw: Math.atan2(pb[0] - pa[0], pb[1] - pa[1]) }
   }
+  const rate=clamp(p.cadence??1,.8,1.3)
+  const uneven=clamp(p.uneven??0,0,.12)
   // 2. Moves: stretches where the body travels; each gets a whole number of steps so it ends with the feet together.
   const speed = (i: number) => (D[Math.min(N - 1, i + 3)] - D[Math.max(0, i - 3)]) * HZ / (Math.min(N - 1, i + 3) - Math.max(0, i - 3) || 1)
   type Stand = { x: number; z: number; yaw: number }
@@ -134,7 +142,7 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
     const end = j - still, d0 = D[i], d1 = D[end], len = d1 - d0
     if (len > 0.15 * leg) {
       const t0 = i / HZ, t1 = end / HZ, v = len / Math.max(0.2, t1 - t0)
-      const S0 = clamp(v * p.stepTime, (sprintWeight ? .35 : .48) * leg, (sprintWeight ? 1.05 : .76) * leg), n = Math.max(1, Math.round(len / S0)), S = len / n
+      const S0 = clamp(v * p.stepTime, (sprintWeight ? .35 : .48) * leg, (sprintWeight ? 1.05 : .76) * leg), n = Math.max(1, Math.round(len / S0 * rate)), S = len / n
       const stepDur = Math.min(.38, S / Math.max(0.2, v))
       moves.push({ t0, t1, d0, d1, S, n, stepDur, start: standAt(t0 - 0.05), end: standAt(t1 + stepDur * .6) })
       // The previous move ends standing where this one starts, if they are close.
@@ -171,7 +179,10 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
     if (phi < kk - 1) return { ...from, lift: 0, pitch: 0 } // standing on the previous print
     const isClosing = kk === last
     // Keep a short double-support interval while weight crosses the stance.
-    const u = clamp((phi - (kk - 1) - .055) / .89)
+    // Only change swing timing. Keep planted prints fixed in world space.
+    const dwell=clamp(.055+.18*(1-rate)+(side==='L'?1:-1)*uneven,.015,.18)
+    const progress=clamp((phi-(kk-1)-dwell)/(1-2*dwell))
+    const u=progress+(rate-1)*progress*(1-progress)
     if (u >= 1) return { ...to, lift: 0, pitch: 0 }
     // Allow the trailing foot the full beat, including the half-step after arrival.
     const e = u*u*u*(10 + u*(-15 + 6*u))
@@ -268,7 +279,7 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
     if (w <= 1e-4 && !fromPause) return undefined
     const stepDelay = (frames: number) => frames / 24 * (m.stepDur / 0.5) // a delay of `frames` at 24 fps on 12s, scaled
     const phi = phaseOf(m, t)
-    const stride = (distAt(t) - m.d0) / (SPRINT_STEP * leg)
+    const stride = (distAt(t) - m.d0) * rate / (SPRINT_STEP * leg)
     const cycle = (stride / 2) % 1
     const beat = Math.cos(2 * Math.PI * (stride - .27))
     const amp = smooth(Math.min(1, phi)) * (1 - smooth((phi - m.n) / 0.5)) // stride energy: none at rest
@@ -292,7 +303,9 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
     const headAhead = clamp(sprintWeight ? wrap(pointAt(dist + 0.8 * m.S).yaw - here.yaw)
       : wrap(facingAt(t+.17)-facingAt(t)), -1, 1) * p.headLead * amp
     const yaw = sprintWeight ? here.yaw : facingAt(t)
+    const drive=p.drive??1, poise=p.poise??0
     const lean = lerp(p.lean * (sprintWeight ? 1 : .6 * effort), .25, run)
+    const posture=(.09*(1-drive)-.19*poise)*amp
     const side: V3 = [Math.cos(yaw), 0, -Math.sin(yaw)]
     const pelvisW: Anchor = {
       p: [here.x + side[0] * swayX, lerp(restY - reachDrop * amp + bounce - (sprintWeight ? 0 : .012 * leg),restY + leg * (-.06 - .085 * beat), run), here.z + side[2] * swayX],
@@ -309,12 +322,12 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
     // with the bounce and leading the turn.
     const cChest = cyc(phaseAt(stepDelay(2))), sChest = cChest.swingL ? 1 : -1
     const chestTwist = -sChest * (sprintWeight ? 1 : .55) * p.hipTwist * p.counter * Math.cos(Math.PI * cChest.u) * amp
-    setQ('spine', qMul(qX(lean * 0.6 * amp), qY(-twist * 0.5)))
+    setQ('spine', qMul(qX(lean * 0.6 * amp+posture), qY(-twist * 0.5)))
     setQ('chest', qMul(qMul(qX(lean * 0.4 * amp), qY(chestTwist - twist * 0.5)), qZ(-drop * 0.8)))
     const pHead = phaseAt(stepDelay(3))
     const nod = (sprintWeight ? 1 : .32) * -BOUNCE(pHead + 0.1) * p.nod * amp
     setQ('neck', qMul(qX(-lean * 0.6 * amp + nod * 0.4), qY(headAhead * 0.4 - chestTwist * 0.5)))
-    setQ('head', qMul(qMul(qX(nod * 0.6), qY(headAhead * 0.6 - chestTwist * 0.3)), qZ(drop * 0.5)))
+    setQ('head', qMul(qMul(qX(nod * 0.6*drive-.11*poise*amp), qY(headAhead * 0.6 - chestTwist * 0.3)), qZ(drop * 0.5)))
     // Arms: opposite the legs, widest just after the contact (in step with the feet); elbow 2 frames later, hand 2
     // more; the forward swing bends the elbow, the hand swings out in an arc.
     for (const s of ['L', 'R'] as const) {
@@ -323,8 +336,8 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
       const swingAt = (dt: number) => { const x = phaseAt(dt) - 0.08, cc = cyc(x), legFwd = cc.swingL ? 1 : -1; return sg * legFwd * Math.cos(Math.PI * cc.u) * amp } // + = arm forward
       const sw = swingAt(0), se = swingAt(stepDelay(2)), sh = swingAt(stepDelay(4))
       const pump = sg * Math.cos(2 * Math.PI * (cycle - .035))
-      const shoulder = qNorm(qMul(qZ(sg * (0.08 + p.armOut * Math.abs(sw))), qX(lerp(-p.arm * sw, .29 + .91 * pump, run))))
-      const elbow = qX(-lerp(0.2 + p.elbow * Math.max(0, se), 1.29 - .28 * pump, run))
+      const shoulder = qNorm(qMul(qZ(sg * (0.08 + .1*poise + p.armOut * Math.abs(sw)*drive)), qX(lerp(-p.arm * sw*drive, .29 + .91 * pump*drive, run))))
+      const elbow = qX(-lerp(0.2 + p.elbow * drive * Math.max(0, se), 1.29 - .28 * drive * pump, run))
       const wrist = qX(0.25 * sh)
       for (const [id, q] of [[`shoulder.${s}`, shoulder], [`elbow.${s}`, elbow], [`wrist.${s}`, wrist]] as const) { const j = L(id); if (j) local[id] = { p: j.p, q: qSlerp(j.q, q, fw) } }
     }
@@ -336,8 +349,10 @@ export function cartoonWalk(rig: Rig, p: CartoonWalkParams, motion: (t: number) 
       const f = foot(m, phi, s), A0 = base[`ankle.${s}`]
       if (!A0 || !world[`hip.${s}`]) continue
       if (run > 0) {
-        const arc = sprintFoot((cycle + (s === 'L' ? 0 : .5)) % 1)
-        const point = pointAt(dist + leg * arc.forward)
+        const phase = (cycle + (s === 'L' ? 0 : .5)) % 1
+        const flight=clamp((phase-.27)/.73)
+        const arc = sprintFoot(phase+(s==='L'?1:-1)*uneven*Math.sin(Math.PI*flight)**2)
+        const point = pointAt(dist + leg * arc.forward / rate)
         const gap = (s === 'L' ? 1 : -1) * d.stanceWidth * .53
         f.x = point.x + Math.cos(point.yaw) * gap
         f.z = point.z - Math.sin(point.yaw) * gap

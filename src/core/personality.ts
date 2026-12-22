@@ -17,6 +17,9 @@ export const NEUTRAL_PERSONALITY: Personality = { energy: 0.5, tension: 0.3, con
 
 export const PERSONALITIES = {
   neutral: NEUTRAL_PERSONALITY,
+  shy: { energy:.38, tension:.77, confidence:.05, age:.28, expressiveness:.45 },
+  serious: { energy:.55, tension:.72, confidence:.87, age:.32, expressiveness:.08 },
+  clumsy: { energy:.67, tension:.68, confidence:.32, age:.27, expressiveness:1 },
   confident: { energy: 0.6, tension: 0.15, confidence: 0.95, age: 0.3, expressiveness: 0.6 },
   nervous: { energy: 0.6, tension: 0.9, confidence: 0.15, age: 0.3, expressiveness: 0.55 },
   elderly: { energy: 0.3, tension: 0.35, confidence: 0.6, age: 0.95, expressiveness: 0.45 },

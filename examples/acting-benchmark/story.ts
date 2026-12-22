@@ -20,6 +20,7 @@ export function direct(character:typeof runners[number]){
  return scene({name:'Delivery',duration:15+lead,fps:30,size:[400,720],seed:7,motionStyle:'cartoon',
  objects:[{id:'box',shape:{kind:'box',size:[.36,.31,.28]},at:[1.45,.155,.72],yaw:1.1,look:'box',color:'#d18a42'}],
  actors:{hero:{character,...script,
+ acting:{style:'cartoon',reactions:[{kind:'doubleTake',at:lead+7.94,duration:.92,side:'L'}]},
  walks:script.walks.map((w,i)=>({...w,at:i?w.at+lead:0})),
  head:script.head.map(h=>({...h,at:h.at+lead})),
  actions:script.actions.map(shift),speech:script.speech.map(shift),looks:script.looks.map(shift),

@@ -2,7 +2,8 @@ import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import {gsap} from 'gsap'
 import {createActor,addToTimeline,pinProp} from '@usemosio/rigo/three'
-import {story} from './story.ts'
+import {domTargets} from '@usemosio/rigo/scene'
+import {direct} from './story.ts'
 
 const stage=document.querySelector('main')!,audio=document.querySelector('audio')!
 const host=location.search.includes('host')
@@ -17,7 +18,8 @@ const renderer=new T.WebGLRenderer({canvas:document.querySelector('canvas')!,alp
 renderer.setSize(1280,720)
 const scene=new T.Scene(),camera=new T.OrthographicCamera(-640,640,360,-360,.1,5000)
 camera.position.z=1500
-const dani=createActor(story,{blobShadows:false})
+const targets=domTargets(stage)
+const dani=createActor(direct(targets.target),{blobShadows:false})
 scene.add(dani.object,new T.AmbientLight(0xffffff,2))
 const sun=new T.DirectionalLight(0xffedd5,2.1);sun.position.set(3,4,6);scene.add(sun)
 const phone=new T.Group()
@@ -28,7 +30,8 @@ const badge=new T.Mesh(new T.CircleGeometry(6,24),new T.MeshBasicMaterial({color
 badge.position.z=4.2;phone.add(slab,lens,badge);scene.add(phone)
 const rig={x:317,y:623,scale:336,phone:1,tilt:.18}
 const tl=gsap.timeline({paused:true})
-addToTimeline(tl,dani,{duration:20})
+const performanceTrack=gsap.timeline({paused:true})
+addToTimeline(performanceTrack,dani,{duration:20})
 function enter(target:string,t:number,y=55,d=.46){
  tl.from(target,{y,opacity:0,duration:d,ease:'power3.out',stagger:.102},t)
 }
@@ -70,6 +73,10 @@ const shadow=new T.Mesh(new T.CircleGeometry(1,64),new T.MeshBasicMaterial({colo
 shadow.scale.set(118,13,1);scene.add(shadow)
 function renderAt(t:number){
  tl.time(Math.min(20,Math.max(0,t)),true)
+ targets.update({width:1280,height:720,origin:[rig.x,rig.y],pixelsPerUnit:rig.scale})
+ const time=Math.min(20,Math.max(0,t))
+ if(performanceTrack.time()===time)dani.evaluate(time)
+ else performanceTrack.time(time,true)
  dani.object.scale.setScalar(rig.scale)
  dani.object.position.set(rig.x-640,360-rig.y,0)
  dani.socket('sole.L',shadow.position)

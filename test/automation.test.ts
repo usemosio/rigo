@@ -50,3 +50,37 @@ test('speech cues follow line duration and preserve lead time',()=>{
  assert.equal(speechBeat({start:2,end:8},.5,-.25),4.75)
  assert.throws(()=>speechBeat({start:2,end:1}))
 })
+
+import {direct} from '../examples/automation/story.ts'
+import {domTargets} from '../src/scene/index.ts'
+import {actingProblems} from '../src/acting/cartoon.ts'
+test('changing just the reply moves head and pointing arm without changing speech or the other side',()=>{
+ const reply:[number,number,number]=[1.6,.4,0]
+ const ev=evaluateScene(direct(s=>s==='#reply'?reply:[1,1,0]))
+ const before=ev.sampleAt(15.55)
+ reply[1]=2
+ const after=ev.sampleAt(15.55)
+ assert.notDeepEqual(before.world.head.q,after.world.head.q)
+ assert.notDeepEqual(before.sockets['grip.L'],after.sockets['grip.L'])
+ assert.deepEqual(before.sockets['grip.R'],after.sockets['grip.R'])
+ assert.equal(before.pose.face['mouth.open'],after.pose.face['mouth.open'])
+ reply[1]=.4
+ assert.deepEqual(before.sockets,ev.sampleAt(15.55).sockets)
+})
+test('DOM projection follows layout scale and actor zoom without changing target identity',()=>{
+ const el={getBoundingClientRect:()=>({left:300,top:100,width:100,height:50})}
+ const viewport={querySelector:(s:string)=>s==='#a'?el:null,getBoundingClientRect:()=>({left:50,top:25,width:500,height:250})}
+ const targets=domTargets(viewport as unknown as Element)
+ const p=targets.target('#a')
+ targets.update({width:1000,height:500,origin:[200,400],pixelsPerUnit:200})
+ assert.deepEqual(p,[2,1,0])
+ targets.update({width:1000,height:500,origin:[200,400],pixelsPerUnit:400})
+ assert.equal(p,targets.target('#a'))
+ assert.deepEqual(p,[1,.5,0])
+ assert.throws(()=>targets.target('#missing'),/Missing/)
+})
+test('invalid direction windows and invalid expression names are refused',()=>{
+ for(const cue of [{start:2,end:1,look:'camera'},{start:0,end:2,expression:'typo'},{start:0,end:2,look:[NaN,0,1]}]){
+  assert.ok(actingProblems({direction:[cue as never]},3).length)
+ }
+})

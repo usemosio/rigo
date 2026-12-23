@@ -1,6 +1,6 @@
 import {resolvePersonality} from '../core/personality.ts'
 import {screenArms} from '../acting/screen.ts'
-export {screenTarget,type ScreenPoint} from '../acting/screen.ts'
+export {domTargets,type Direction,screenTarget,type ScreenPoint} from '../acting/screen.ts'
 // Scene authoring (entry: @usemosio/rigo/scene). An agent describes WHAT happens, in seconds: who the
 // character is, where it walks, which objects it takes, shows or drinks from, its gestures, where it looks,
 // its expressions and lines, and the camera. evaluateScene() turns that into a pure, deterministic function
@@ -770,7 +770,7 @@ export function evaluateScene(input: SceneSpec | Scene, /** @internal evaluateWo
   }
   const sample = (n: number): SceneFrame => {
     const fr=sample0(n)
-    const directed=actingOpt?.protectFace || actingOpt?.screenPoints?.length ? screenArms(rig,fr,actingOpt.screenPoints??[],!!actingOpt.protectFace,busy) : fr
+    const directed=actingOpt?.direction?.length || actingOpt?.protectFace || actingOpt?.screenPoints?.length ? screenArms(rig,fr,actingOpt.screenPoints??[],!!actingOpt.protectFace,busy,actingOpt.direction) : fr
     return finish(twoHands(posture(directed)))
   }
   const keys: readonly CameraKey[] = Array.isArray(sc.camera) ? [...sc.camera].sort((a, b) => a.at - b.at) : [{ at: 0, aim: 'body', size: rig.height * 1.3, angle: 0 }]

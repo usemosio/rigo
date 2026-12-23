@@ -12,6 +12,7 @@ import { type Q, type V3, QI, clamp, qMul, qNorm, qSlerp, qX, qY, qZ, smoother }
 import { socketPoint, worldJoints } from '../core/rig.ts'
 import { trunkDistance } from '../core/handling.ts'
 import { qConj, qRotate } from '../core/math.ts'
+import {validateDirection,type Direction} from './screen.ts'
 import { handShape, handPoseToChannels, type HandShapeName } from '../core/handmodel.ts'
 import { mixHand } from '../core/grasp.ts'
 
@@ -32,7 +33,13 @@ export type ActingPose = {
 
 const relaxed: Arm = { abd: 0.13, flex: 0.12, elbow: 0.32 }
 /** The pose library. Names are the vocabulary of `acting` cues. */
+const device:Arm={abd:.84,flex:.35,elbow:1.38,twist:1.12,hand:'fist'}
 export const ACTING_POSES = {
+  checkPhone:{R:device,L:relaxed,nod:.08},
+  phoneRecoil:{R:device,L:{abd:1.08,flex:.43,elbow:1.42,twist:1,hand:'open'},lean:-.19,headTilt:-.15,stretch:.03},
+  phoneShrug:{R:device,L:{abd:.83,flex:.49,elbow:1,twist:1,hand:'open'},lean:.11,headTilt:.18},
+  revealLeft:{R:relaxed,L:{abd:1.15,flex:.27,elbow:.86,twist:1.1,hand:'open'},headTilt:-.09},
+  inviteLeft:{R:{abd:.4,flex:.46,elbow:.83,hand:'open'},L:{abd:.91,flex:.36,elbow:.56,twist:.87,hand:'open'},lean:.1,headTilt:.09},
   idle: { L: relaxed, R: relaxed },
   present: { L: relaxed, R: { abd: 0.5, flex: 0.85, elbow: 0.7, twist: 0.7, hand: 'open' }, headTilt: -0.16, turn: -0.15, lean: 0.04, face: { 'brow.L': 0.45, 'brow.R': 0.45, smile: 0.4 } },
   presentBoth: { L: { abd: 0.55, flex: 0.7, elbow: 0.65, twist: 0.7, hand: 'open' }, R: { abd: 0.55, flex: 0.7, elbow: 0.65, twist: 0.7, hand: 'open' }, lean: -0.06, nod: -0.06, face: { 'brow.L': 0.55, 'brow.R': 0.55, smile: 0.5 }, stretch: 0.03 },
@@ -57,6 +64,7 @@ export type ActingOptions = {
   /** A second look toward the actor's left (+X when facing camera) or right. */
   readonly reactions?: readonly Reaction[]
   readonly style: 'cartoon'
+  readonly direction?:readonly Direction[]
   readonly screenPoints?: readonly import('./screen.ts').ScreenPoint[]
   readonly protectFace?: boolean
   /** Modulate acting from the character without retiming speech. */
@@ -460,6 +468,9 @@ const HANDS = ['relaxed', 'open', 'spread', 'point', 'fist']
 /** Problems in acting options (empty when valid): unknown pose names, cue times, ranges. Used by scene(). */
 export function actingProblems(o: ActingOptions, duration: number): string[] {
   const out: string[] = []
+  for(const [i,c] of (o.direction??[]).entries()){
+    if(!validateDirection(c,duration))out.push('Invalid direction cue '+i)
+  }
   const points = o.screenPoints ?? []
   for (const [i,p] of points.entries()) {
     if (!['L','R'].includes(p.hand) || !(p.start>=0 && p.start<p.end && p.end<=duration)

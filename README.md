@@ -1,5 +1,7 @@
 # Rigo by Mosio
 
+[Pocket short](examples/pocket) combines timed speech import, a rotating mascot and frame-by-frame overlap checks.
+
 **Procedural character animation for programmatic video.** Original characters that walk, talk, react, look at each
 other and hand things over, inside your own Three.js scene. Every frame is deterministic, so any frame renders the
 same in any order.

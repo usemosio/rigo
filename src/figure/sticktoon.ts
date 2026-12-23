@@ -4,6 +4,7 @@
 // vectors (no sprites): a round head with an even ink line, dot eyes and a line mouth that turn with the head, a
 // bean-shaped garment with costume details, curved line arms with dot hands, straight line legs and black oval feet.
 // Every costume piece is plain data (SticktoonCostume), so a profession is configuration, not code.
+import {smoother} from '../core/math.ts'
 import * as THREE from 'three'
 import type { FigureSpec, PartSpec } from '../author/figure.ts'
 
@@ -342,6 +343,8 @@ export function drawSticktoon(fr: SticktoonFrame): void {
     const cl = (u: number) => center(u, frontOff(u))
     if (C.coat?.spots) for (let i = 0; i < 14; i++) { const n1 = Math.sin(i * 12.9898) * 43758.5453, n2 = Math.sin(i * 78.233) * 43758.5453; const pt = center((n1 - Math.floor(n1)) * 0.95, ((n2 - Math.floor(n2)) * 2 - 1) * hw(0.5)); const sp = new Path2D(); sp.ellipse(pt.x, pt.y, 0.07 * R, 0.05 * R, i, 0, Math.PI * 2); g.fillStyle = C.coat.spots; g.fill(sp) }
     if (C.coat?.belt || coatK === 'tunic' || coatK === 'raincoat') { const b0 = at(0.45, -1.3), b1 = at(0.45, 1.3); line([b0, b1], 0.1 * R, C.coat?.belt ?? shadeC(coatC)); line([at(0.41, -1.3), at(0.41, 1.3)], LW * 0.5); line([at(0.49, -1.3), at(0.49, 1.3)], LW * 0.5) }
+    g.save()
+    if(!back) g.globalAlpha *= smoother((1.95-Math.abs(phi))/.53)
     if (coatK === 'raincoat' && !back) { line([cl(uH), cl(-0.1)], LW * 0.8); for (let i = 0; i < 4; i++) dot(center(uH * 0.85 - i * 0.22, frontOff(0.5) + 0.12 * R), 0.045 * R, shadeC(coatC)) }
     if (!back) {
       const comp = clamp(cosP, 0.2, 1) // panels narrow as the body turns
@@ -402,6 +405,7 @@ export function drawSticktoon(fr: SticktoonFrame): void {
       const k = cl(1.02), kp = new Path2D(), comp = clamp(cosP, 0.25, 1)
       kp.moveTo(k.x - nx * 0.34 * R * comp, k.y - ny * 0.34 * R * comp); kp.lineTo(k.x + nx * 0.34 * R * comp, k.y + ny * 0.34 * R * comp); kp.lineTo(k.x - ux * 0.4 * R, k.y - uy * 0.4 * R); kp.closePath(); fillStroke(kp, C.coat.neckerchief, LW * 0.7)
     }
+    g.restore()
     g.restore()
     fillStroke(path, null, LW)
   } })
@@ -473,8 +477,9 @@ function drawHead(fr: SticktoonFrame, hc: V, q: THREE.Quaternion, LW: number, in
   // Hair inside the head outline (cap of hair, fringe), clipped to the head.
   if (hair && hair.style !== 'none' && hair.style !== 'sprout' && !hijabC) {
     g.save(); g.clip(head)
-    const hp = new Path2D(), line0 = back ? 0.62 : hair.style === 'fringe' ? -0.28 : -0.42
-    hp.moveTo(-R * 1.2, line0 * R + turnS * 0.2 * R); hp.quadraticCurveTo(turnS * R * 0.6, (line0 - 0.28) * R, R * 1.2, line0 * R - turnS * 0.2 * R)
+    const fringe = hair.style === 'fringe' ? -0.28 : -0.42
+    const hp = new Path2D(), line0 = fringe + (0.72-fringe)*smoother((Math.abs(yaw)-1.18)/1.13)
+    hp.moveTo(-R * 1.2, line0 * R + turnS * 0.54 * R); hp.quadraticCurveTo(turnS * R * 0.6, (line0 - 0.28) * R, R * 1.2, line0 * R - turnS * 0.54 * R)
     hp.lineTo(R * 1.2, -R * 1.3); hp.lineTo(-R * 1.2, -R * 1.3); hp.closePath()
     g.fillStyle = hairC; g.fill(hp); g.restore()
   }
@@ -484,7 +489,7 @@ function drawHead(fr: SticktoonFrame, hc: V, q: THREE.Quaternion, LW: number, in
     for (let i = 0; i < 18; i++) { const n = Math.sin(i * 91.7) * 4375.5, u = n - Math.floor(n), a = Math.PI * (1.08 + 0.84 * (i / 17)) + (u - 0.5) * 0.12, l = R * (0.22 + 0.28 * u); line([{ x: Math.cos(a) * R * 0.86, y: Math.sin(a) * R * 0.86 }, { x: Math.cos(a + 0.18 * (u - 0.5)) * (R + l), y: Math.sin(a + 0.18 * (u - 0.5)) * (R + l) }], LW * 0.75, hairC) }
   }
   if (hair?.style === 'sprout' && !hijabC) for (const sd of [-1, 1]) { g.beginPath(); g.moveTo(sd * R * 0.08 + turnS * R * 0.2, -R * 0.98); g.quadraticCurveTo(sd * R * 0.05 + turnS * R * 0.2, -R * 1.38, sd * R * 0.32 + turnS * R * 0.2, -R * 1.42); g.lineWidth = LW * 0.9; g.strokeStyle = hairC; g.stroke() }
-  if (hair?.style === 'bun' && !hijabC) { const bx = back ? 0 : -turnS * R * 0.4; const bp = circle(bx - R * 0.15, -R * 1.02, R * 0.36); fill(bp, hairC) }
+  if (hair?.style === 'bun' && !hijabC) { const bx = -turnS * R * 0.4; const bp = circle(bx - R * 0.15, -R * 1.02, R * 0.36); fill(bp, hairC) }
 
   // Face (its own ink colour on dark heads).
   const outlineInk = ink
@@ -510,6 +515,8 @@ function drawHead(fr: SticktoonFrame, hc: V, q: THREE.Quaternion, LW: number, in
     }
     g.restore()
   } else if (!back && faceStyle !== 'none' && faceStyle !== 'blank') {
+    g.save(); g.clip(head)
+    g.globalAlpha *= smoother((1.95-Math.abs(yaw))/.36)
     const ey = 0.16, sp = 0.304, er = 0.078 * R
     const lidL = f['lid.L'] ?? 0, lidR = f['lid.R'] ?? 0, sq = f.squint ?? 0, sm = f.smile ?? 0
     const gx = clamp(f['eye.x'] ?? 0, -1, 1) * R * 0.05, gy = -clamp(f['eye.y'] ?? 0, -1, 1) * R * 0.04
@@ -517,6 +524,7 @@ function drawHead(fr: SticktoonFrame, hc: V, q: THREE.Quaternion, LW: number, in
     const eyes: { e: ReturnType<typeof feat>; sd: number }[] = []
     for (const sd of [1, -1] as const) { const e = feat(sd * sp, ey); if (e.vis > 0.05) eyes.push({ e, sd }) }
     for (const { e, sd } of eyes) {
+      g.save(); g.globalAlpha *= smoother((e.vis-.05)/.28)
       const lid = sd > 0 ? lidL : lidR, other = sd > 0 ? lidR : lidL
       const x = e.x + gx, y = e.y + gy, wR = er * 1.9 * e.fore
       if (sq > 0.5) { // happy closed: ∩
@@ -552,9 +560,10 @@ function drawHead(fr: SticktoonFrame, hc: V, q: THREE.Quaternion, LW: number, in
         }
       }
       if (C.glasses) { const gp = new Path2D(), gw = er * 3.4 * e.fore, gh = er * 2.6; gp.roundRect(x - gw, y - gh, gw * 2, gh * 2, er * 1.1); fill(gp, null, LW * 0.8) }
+      g.restore()
     }
     if (C.glasses && eyes.length === 2) { const [a, b] = eyes.map(o => o.e).sort((p, q) => p.x - q.x); line([{ x: a.x + er * 3.4 * a.fore, y: a.y }, { x: b.x - er * 3.4 * b.fore, y: b.y }], LW * 0.8) }
-    if (C.blush) for (const sd of [1, -1]) { const b = feat(sd * 0.5, -0.12); if (b.vis > 0.1) { g.save(); g.globalAlpha = 0.55; g.beginPath(); g.ellipse(b.x, b.y, R * 0.14 * b.fore, R * 0.08, 0, 0, Math.PI * 2); g.fillStyle = C.blush; g.fill(); g.restore() } }
+    if (C.blush) for (const sd of [1, -1]) { const b = feat(sd * 0.5, -0.12); if (b.vis > 0.1) { g.save(); g.globalAlpha *= 0.55; g.beginPath(); g.ellipse(b.x, b.y, R * 0.14 * b.fore, R * 0.08, 0, 0, Math.PI * 2); g.fillStyle = C.blush; g.fill(); g.restore() } }
     if (C.stubble) for (let i = 0; i < 26; i++) { const n1 = Math.sin(i * 12.9898) * 43758.5453, n2 = Math.sin(i * 78.233) * 43758.5453, u = (n1 - Math.floor(n1)) * 1.2 - 0.6, v = -0.42 - (n2 - Math.floor(n2)) * 0.38; if (u * u + v * v > 0.8) continue; const sp2 = feat(u, v); if (sp2.vis > 0.05) dot(sp2.x, sp2.y, R * 0.018, C.stubble) }
     // Mouth.
     const m = feat(0, -0.21)
@@ -590,6 +599,7 @@ function drawHead(fr: SticktoonFrame, hc: V, q: THREE.Quaternion, LW: number, in
         }
       }
     }
+    g.restore()
   }
 
   ink = outlineInk

@@ -913,3 +913,6 @@ export function speechBeat(line: {start:number; end:number}, fraction=0, offset=
     throw new RangeError('Expected a timed speech line and a fraction from 0 to 1')
   return Math.max(0,line.start+(line.end-line.start)*fraction+offset)
 }
+
+export {importAlignment} from './alignment.ts'
+export {auditAlpha,visualDiagnostics,type ScreenZone} from './diagnostics.ts'

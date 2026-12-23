@@ -1,0 +1,25 @@
+<!doctype html><meta charset=utf-8><style>
+@font-face{font-family:d;src:url(data:font/ttf;base64,FONTDATA)}
+*{box-sizing:border-box}body{margin:0;background:#211a33;color:#221934;font:28px d}
+main{width:1280px;height:720px;position:relative;overflow:hidden;transform-origin:top left;background:#ffca46}
+main *{position:absolute}canvas{inset:0;pointer-events:none}#dots{inset:0;background:radial-gradient(#522e3d33 2px,transparent 2px) 0 0/15px 15px;mask-image:linear-gradient(40deg,black,transparent 70%)}
+#disc{width:590px;height:590px;border-radius:50%;left:-16px;top:60px;background:#fff1ce}
+#ground{width:272px;height:29px;left:144px;top:614px;border-radius:100%;background:#27183238}
+#tag{left:620px;top:94px;border:3px solid;border-radius:50px;padding:8px 26px;font-size:22px;letter-spacing:4px}
+section{left:616px;top:211px;font:112px/.96 d;letter-spacing:-6px;white-space:nowrap}
+b{display:inline-block;position:relative!important;background:#261c37;color:#fff3da;padding:0 20px 13px;transform:rotate(-4deg);margin-top:18px;font-weight:400}
+#found{top:172px;font-size:92px}#found b{margin-left:186px}
+#desk{top:164px;font-size:90px}svg{width:480px;left:0;top:146px;overflow:visible}svg *{position:static}
+#last{top:183px}#progress{bottom:0;height:10px;width:100%;background:#271a33;transform-origin:left}
+button{display:block;margin:14px auto;background:#fff2ce;font:18px d;padding:12px 21px;border:0;border-radius:35px}
+</style>
+<main><div id=dots></div><div id=disc></div><div id=ground></div>
+<div id=tag>CATATAN NAYA &nbsp; / &nbsp; 01</div>
+<section id=hi>Hai,<br><b>semua!</b></section>
+<section id=lost>Kunci motor<br><b>di mana?</b></section>
+<section id=desk>Di meja?
+<svg viewBox="0 0 480 280" fill="#e67956" stroke="#251833" stroke-width="7" stroke-linejoin="round"><path d="M35 102H68L55 252H28Z M401 102H434L444 252H418Z"/><rect x="8" y="83" width="453" height="62" rx="10"/><path d="M15 95H455" stroke="#ffbc76"/><path d="M68 82V57H204V82Z" fill="#8870da"/><path d="M85 57V34H222V57Z" fill="#ffdf56"/><path d="M380 30Q425 23 413 52Q407 65 384 61M320 13H389V63Q389 82 369 82H340Q320 82 320 63Z" fill="#fff4d7"/><circle cx="242" cy="119" r="8" fill="#ffd74c"/></svg></section>
+<section id=found><span id=surprise style="position:relative">Ternyata…</span><br><b id=pocket>di saku!</b></section>
+<section id=last>Cek saku<br><b>dulu!</b></section>
+<canvas></canvas><div id=progress></div></main>
+<audio src="data:audio/wav;base64,AUDIODATA"></audio><button>Putar dengan suara</button>

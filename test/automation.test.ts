@@ -81,6 +81,6 @@ test('DOM projection follows layout scale and actor zoom without changing target
 })
 test('invalid direction windows and invalid expression names are refused',()=>{
  for(const cue of [{start:2,end:1,look:'camera'},{start:0,end:2,expression:'typo'},{start:0,end:2,look:[NaN,0,1]}]){
-  assert.ok(actingProblems({direction:[cue as never]},3).length)
+  assert.ok(actingProblems({style:'cartoon',direction:[cue as never]},3).length)
  }
 })
